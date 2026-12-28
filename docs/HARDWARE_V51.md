@@ -69,17 +69,27 @@ Accessed via **`[SETUP]` → `SYSTEM MIDI` → `[F3] SYNC`**.
 
 ### 1. V51 as Clock Master (`Sync Mode = INTERNAL`, `Sync Out = ON`)
 
+- **`Sync Mode` options:** Confirmed on hardware that the V51 has only `INTERNAL` and `EXTERNAL` (**no `AUTO` option**).
 - Transmits `0xF8` (Timing Clock, 24 PPQN) continuously at very tight jitter:
   - Measured at ~120.72 BPM over 96 ticks: `mean = 20.69 ms`, **`stdDev = 0.49 ms`**, `min = 19.80 ms`, `max = 21.90 ms`.
-- **Important quirk:** Sends **zero** `Start (0xFA)`, `Continue (0xFB)`, `Stop (0xFC)`, or `SPP (0xF2)` messages.
-- **Implication for M6 (`MidiClockIn`):** We can track BPM directly from `0xF8`, and lock exact beat phase via a **4-hit integer-tick Beat-Lock** (`φ = round(circularMean(hitTick mod 24)) mod 24`), locking onto the exact hardware beat tick without erasing true sub-tick early/late bias.
+- **Confirmed quirk (re-verified in M1 app):** Toggling the V51's **`CLICK`** button ON/OFF emits **zero** `Start (0xFA)`, `Continue (0xFB)`, `Stop (0xFC)`, or `SPP (0xF2)` messages — only a free-running `0xF8` BPM clock.
+- **Revised strategy:** Primary mode is **`MidiClockOut` (`Sync Mode = EXTERNAL`)** so beat phase is exact over pure MIDI with zero calibration and no audio-based or musician-learned sync. `MidiClockIn` (M6) will show live BPM only when `0xF8` arrives without `0xFA`.
 
 ### 2. Webapp as Clock Master (`Sync Mode = EXTERNAL`)
 
 - Browser sending lookahead `0xFA` (Start), `0xF8` (24 PPQN), and `0xFC` (Stop) cleanly starts, stops, and updates the V51 click tempo.
 - **Quirk:** The V51's `CLICK` button must be armed first before the webapp Start/Stop buttons take effect. Tempo cannot be changed from the V51 knob while in `EXTERNAL` mode.
 - In `Sync Mode = INTERNAL`, outgoing `0xFA`/`0xF8` from the webapp is ignored (expected).
+- **Planned auto-switching (M3):** Opt-in `RolandV51SyncAdapter` (behind vendor-neutral `HardwareSyncAdapter`) will switch `Sync Mode` to `EXTERNAL` via Roland SysEx `DT1` when the click starts and restore `INTERNAL` on click stop or tab exit (`pagehide` / `beforeunload`).
 
 ### 3. GM Metronome Notes (Ruled Out)
 
 - Sending Ch10 Note `33` (GM Metronome Click) and Note `34` (GM Metronome Bell) triggered **tom** and **tom-rim** kit sounds respectively — **not** internal click sounds. Do not use Notes 33/34 for click output.
+
+### 4. SysEx Reference (Pending Official PDF Lookup)
+
+- Official documentation: <https://www.roland.com/global/support/by_product/v51/owners_manuals/> (`[English] V51 MIDI Implementation [PDF]`).
+- Before enabling any `DT1` write (requiring `requestMIDIAccess({ sysex: true })`), we will confirm and verify **read-only via `RQ1` first**:
+  - Exact V51 **Model ID** bytes (also cross-checked with Universal MIDI Identity Inquiry `F0 7E 7F 06 01 F7`).
+  - Exact 4-byte Parameter Address and value encoding for **`Sync Mode`** (`INTERNAL` / `EXTERNAL`).
+  - Optional: active kit **pad-slot → MIDI note table** addresses for a future `HardwareKitReader`.
