@@ -13,10 +13,10 @@ Consistent conventions across all sessions and milestones.
 
 ## Architecture & Module Purity
 
-- Keep `src/core/timing/**` 100% pure: deterministic functions over plain data, zero browser globals, zero I/O, zero clocks (`Date.now()` / `performance.now()`). Pass timestamps explicitly as arguments.
-- Keep all hardware/browser APIs inside thin adapter files (`webMidiTransport.ts`, `webAudioClock.ts`, `indexedDbSessionStore.ts`, `localStorageSettingsStore.ts`).
+- Keep `src/core/timing/**` and `src/core/notation/**` 100% pure: deterministic functions over plain data, zero browser globals, zero I/O, zero clocks (`Date.now()` / `performance.now()`). Pass timestamps explicitly as arguments (`src/core/notation/**` may import types only from `src/core/clock`).
+- Keep all hardware/browser APIs inside thin adapter files (`webMidiTransport.ts`, `webAudioClock.ts`, `midiClockOut.ts`, `midiClockIn.ts`, `indexedDbSessionStore.ts`, `localStorageSettingsStore.ts`).
 - UI components in `src/ui/**` receive typed view-models and callbacks from `src/app/` hooks; they never talk to Web MIDI, Web Audio, or IndexedDB directly.
-- Chart components in `src/ui/charts/` accept pure pre-computed data (`HistogramData`, `DriftPoint[]`) so visual libraries remain swappable.
+- Chart and notation components in `src/ui/charts/` and `src/ui/notation/` accept pure pre-computed data (`HistogramData`, `DriftPoint[]`, `DrumBar`) so visual libraries remain swappable.
 
 ## Naming & Formatting
 
@@ -29,7 +29,8 @@ Consistent conventions across all sessions and milestones.
 - Run tests in Node (`environment: 'node'`) with zero hardware requirements.
 - Test `src/core/midi` against real recorded byte sequences from `docs/HARDWARE_V51.md` (including `CC#88` pairing, `CC#4` hi-hat state, `Poly Aftertouch` filtering, and `0xF8`/`0xFA`/`0xFC`/`0xFE`).
 - Test `src/core/timing` with synthetic hit streams covering exact hits, uniform early/late bias, high-jitter fills, straight vs. triplet auto-detection, wrap-around/outlier boundaries, and empty inputs.
-- Use `MockMidiTransport` (and fake IndexedDB in M5) rather than mocking internal implementation details.
+- Test `src/core/notation` purely in Node covering PAS voice mapping, bitmask spelling invariants across `3/4, 4/4, 5/4, 6/8`, rolling window settling/freeze logic, whole-bar rests, and `[unknown]` fallbacks.
+- Use `MockMidiTransport`, `TakeReplayMidiTransport` / `CompositeMidiTransport` (and fake IndexedDB in M5) rather than mocking internal implementation details.
 
 ## UI, CSS Modules & Semantic Theme Tokens
 

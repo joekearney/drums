@@ -35,9 +35,10 @@ No global Node.js install is required. Everything runs from `.tools/node/` (giti
 ## Documentation
 
 - [AGENTS.md](AGENTS.md) — Guide for future coding sessions & verification workflow
-- [docs/PLAN.md](docs/PLAN.md) — Iterative milestone plan (M0–M9) & architecture decision records
+- [docs/PLAN.md](docs/PLAN.md) — Iterative milestone plan (M0–M10) & architecture decision records
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Module boundaries, contracts & storage schema
 - [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md) — Coding, testing, UI & commit conventions
 - [docs/HARDWARE_V51.md](docs/HARDWARE_V51.md) — Verified Roland TD516 / V51 MIDI & Clock reference
+- [docs/NOTATION.md](docs/NOTATION.md) — Played-rhythm drum notation (VexFlow v5 + Leland SMuFL, pure bitmask speller, M10a/M10b)
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Deferred GitHub Pages deployment guide (`drums.joekearney.co.uk` / `.ch`)
 - [docs/STANDALONE_DESKTOP.md](docs/STANDALONE_DESKTOP.md) — Deferred Tauri + native CoreAudio & multi-channel Scarlett 16i16 routing plan

@@ -23,7 +23,7 @@ M10 renders **what was actually played** as 5-line PAS drum notation, built dire
 
 **Chosen stack:** **VexFlow v5 (`vexflow/core`, MIT)** + MuseScore's **Leland SMuFL font (`.woff2`, SIL OFL 1.1)**, lazy-loaded via dynamic `import()` inside `src/ui/notation/` behind a pure per-bar `<DrumBarSvg>` component interface.
 
-- **Lightweight:** `vexflow-core` (~328 KB minified / ~100 KB gzipped) + `Leland.woff2` (~50–90 KB); zero impact on the initial app bundle when notation is closed.
+- **Lightweight:** `vexflow-core` (`~645 KB` minified / `~194 KB` gzipped lazy chunk) + `leland.woff2` (`36 KB`); zero impact on the initial app bundle when notation is closed.
 - **Full SVG DOM control:** Clean `<g>` elements per note allow instant `data-theme` (`dark` / `light` / `high-contrast`) theming via `var(--color-...)` tokens and direct per-note timing-zone coloring without re-engraving.
 - **Permissive licensing:** MIT engine + SIL OFL 1.1 font (zero copyleft obligations).
 - **Per-bar isolation:** Rendering one self-contained `<DrumBarSvg>` per measure lets both Post-Take Analysis (memoized multi-bar strip) and Live-ish Practice (re-engraving only the active bar) share the exact same renderer.
@@ -107,12 +107,12 @@ Because drum hits are impulses (zero sustain) and `src/core/timing` already snap
 ### `[unknown]` / `[?]` Fallback Triggers
 
 - **Same-pad slot collisions:** Tight pairs (`10–35 ms` apart on the same pad) collapse cleanly (or mark as a flam); `3+` same-pad hits crammed onto one slot or severely scattered beat clusters emit a beat-level **`[?]`** (`unknown-beat`) placeholder while keeping the rest of the bar legible.
-- **Bar-level fallback (`[untranscribed · N hits]`):** Emitted as `unknown-bar` when `detectWrapAround()` ([diagnostics.ts](../src/core/timing/diagnostics.ts)) flags heavy wrap-around for that bar or when bar outlier density exceeds a configurable threshold (default `> 40%`). Clicking an `unknown-bar` still opens its raw hits in `OutlierInspector`.
+- **Bar-level fallback (`[untranscribed · N hits]`):** Emitted as `unknown-bar` when `detectWrapAround()` ([diagnostics.ts](../src/core/timing/diagnostics.ts)) flags heavy wrap-around for that bar or when bar outlier density exceeds a configurable threshold (default `> 40%`). Clicking an `unknown-bar` opens its raw hits in `OutlierInspector` (in `PostTakeAnalysisPanel`), opens an inline raw-hit drawer in `LiveNotationStrip`, and shows a static `"Raw hits shown below"` hint when already inside `OutlierInspector`.
 
 ## Styling & Interaction
 
 - **Timing-zone coloring enabled by default:** Early notes render blue (`--color-notation-early`), **on-time notes render black ink (`--color-notation-on-time: #0f172a`)** so color only flags timing deviations, and late notes render orange (`--color-notation-late`), plus dashed outlier rings and a toggle to switch to **Monochrome** sheet music.
-- **Paper surface default (M10a):** Sheet music renders on a white paper surface (`--color-notation-paper: #ffffff`) with dark ink and high-contrast timing-zone notehead colors by default; dark-mode sheet music styling is deferred for a follow-up pass. Note that VexFlow v5 renders Leland SMuFL glyphs as SVG `<text>` elements, so CSS rules apply `fill` to both `text` and `path` (keeping `stroke: none` on `<text>`).
+- **Paper surface default (M10a):** Sheet music renders on a seamless continuous white paper surface (`--color-notation-paper: #ffffff`) across multi-bar rows (`Stave(0, 18, width)`, `BarlineType.NONE` on the right edge, cleared VexFlow inline SVG widths) with dark ink, high-contrast timing-zone notehead colors, and collapsed whole-bar rests anchored on `D5` by default; dark-mode sheet music styling is deferred for a follow-up pass. Note that VexFlow v5 renders Leland SMuFL glyphs as SVG `<text>` elements, so CSS rules apply `fill` to both `text` and `path` (keeping `stroke: none` on `<text>`).
 - **Tooltips / inspection:** Hovering or tapping a notehead displays exact `±ms`, `% of subdivision`, `velocity7`, pad label, and `hiHatCc4` (matching `HitStripCanvas` inspection behavior).
 - **Theme safety:** Zero hardcoded palette hex values in `src/ui/notation/*.module.css` or SVG attributes; adapts automatically via semantic `--color-notation-*` tokens in [src/styles/tokens.css](../src/styles/tokens.css).
 

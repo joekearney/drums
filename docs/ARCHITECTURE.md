@@ -44,7 +44,7 @@ flowchart TD
 
 ## Module Contracts
 
-### `src/core/midi` (Implemented in M1, extended in M2)
+### `src/core/midi` (Implemented in M1, extended in M2 & Live Simulation)
 
 - `MidiTransport`: hardware-agnostic transport interface implemented by `WebMidiTransport`, `MockMidiTransport`, `TakeReplayMidiTransport`, and `CompositeMidiTransport`.
   - `connect(options?: { sysex?: boolean }) / disconnect()` _(opt-in `sysex`, default `false`; `connectGeneration` guard ignores stale async `requestMIDIAccess()` resolutions after `disconnect()`, preventing React StrictMode duplicate listeners)_
@@ -66,7 +66,7 @@ flowchart TD
 - Hierarchical resolution: `MidiNote → PadArticulation { id, label, groupId, defaultIncluded, channel? } → InstrumentGroup`.
 - Groups: `kick | snare | hihat-stick | hihat-foot | toms | cymbals | other`.
 - Built-in presets: `roland-v51-td516` and `general-midi-drums`; `hihat-foot` defaults to `defaultIncluded: false`.
-- `MidiLearnController`: captures next `note-hit` (ignoring `poly-aftertouch`, `cc`, `note-off`, `clock-tick`, `sysex`) to bind/remap a MIDI note to an articulation (persisted in `localStorage` via `src/app/kitPreferencesStorage.ts`).
+- `MidiLearnController`: captures next `note-hit` (ignoring `poly-aftertouch`, `cc`, `note-off`, `clock-tick`, `sysex`) to bind/remap a MIDI note to an articulation (persisted in `localStorage` via `LocalStorageSettingsStore` in `src/core/storage/`).
 - 3-tier hardware kit reader:
   - `HardwareKitReader`: vendor-neutral interface for deriving pad/group assignments from a connected module.
   - `rolandSysex`: shared Roland `RQ1`/`DT1` framing, checksum, 7-bit address math, ASCII decoder, and 2/4-nibble codec (reusable across V51, V71, TD-50X, TD-27).
@@ -139,7 +139,7 @@ flowchart TD
 }
 ```
 
-- **`localStorage`** (`LocalStorageSettingsStore`): unified preferences store preserving exact keys (`drums.clockPrefs.v1`, `drums.kitPrefs.v1`, `drums.practicePrefs.v1`, plus `drums.demoTakeSeeded.v1` one-time seed flag) for clock mode/MIDI output/tempo/audio/latency (`clockMode` defaults to `'web-audio'`, `midiOutputId` defaults to `''` for backwards compatibility), kit profile/overrides, and practice display settings.
+- **`localStorage`** (`LocalStorageSettingsStore`): unified preferences store preserving exact keys (`drums.clockPrefs.v1`, `drums.kitPrefs.v1`, `drums.practicePrefs.v1` including `showLiveNotation` defaulting to `false`, plus `drums.demoTakeSeeded.v1` one-time seed flag) for clock mode/MIDI output/tempo/audio/latency (`clockMode` defaults to `'web-audio'`, `midiOutputId` defaults to `''` for backwards compatibility), kit profile/overrides, and practice display settings.
 - **Built-in Demo Take** (`demoTake.ts`): `DEMO_TAKE` (`id: 'demo-semiquaver-100-bpm'`, `createdAt: '2020-01-01T00:00:00.000Z'`, 93 hits at 100 BPM in 4/4 under `roland-v51-td516`) with `ensureDemoTakeSeeded(repo, settingsStore)` seeding it once as the oldest history entry without re-seeding after user deletion.
 
 ### `src/ui/charts` (M4, M5 & M7 Implemented)
@@ -159,11 +159,6 @@ flowchart TD
   - `rollingWindow.ts` (M10b): `computeRollingWindowBounds()` & `buildRollingNotationWindow()` partitioning live `QuantizedHit[]` into a 2–4 bar rolling window with a `150 ms` settling grace window past each barline, caching frozen completed `DrumBar` instances and supporting count-in negative beats.
 - `src/ui/notation/`:
   - `vexflowLoader.ts`: cached dynamic `import('vexflow/core')` + bundled `@vexflow-fonts/leland/leland.woff2?url` loader.
-  - `DrumBarSvg`: memoized per-bar SVG renderer on a white paper surface (`--color-notation-*` tokens; on-time notes rendered in black ink so color flags only early/late notes), exposing `BarMeasureGeometry` (note start/end X + per-beat anchors) and optional GPU-composited playhead slot.
+  - `DrumBarSvg`: memoized per-bar SVG renderer on a seamless continuous white paper surface (`--color-notation-*` tokens; `Stave(0, 18, width)`, `BarlineType.NONE` on the right edge, cleared VexFlow inline SVG `width`/`height`; on-time notes rendered in black ink so color flags only early/late notes). Collapses completely empty bars via `isWholeBarRest()` into a single-voice whole-bar rest (whole rest anchored on `D5`, half/dotted-half on `B4` to avoid double-stacked rests). Exposes `BarMeasureGeometry` (note start/end X + per-beat anchors) and an optional GPU-composited playhead slot.
   - `NotationStrip`: expandable responsive 2–4 bars/row multi-bar view inside `PostTakeAnalysisPanel`, synced with `OutlierInspector` bar zoom.
-  - `LiveNotationStrip` (M10b): optional toggleable (default off via `showLiveNotation` in `drums.practicePrefs.v1`) rolling 2–4 bar strip in `LivePracticePanel` with memoized frozen bars, ~50 ms throttled active-bar updates, count-in Beat 1 parking, and 60 fps `requestAnimationFrame` `translate3d` beat playhead.
-
-### Planned Notation Modules (M10 — see [docs/NOTATION.md](NOTATION.md))
-
-- `src/core/notation` _(planned — M10a)_: 100% pure TypeScript with the same ESLint purity constraints as `src/core/timing/**` (zero React, zero browser globals, zero `midi`/`clock`/`storage` imports; imports types only from `src/core/kit`, `src/core/timing`, and `TimeSignature` from `src/core/clock`). Houses `DrumVoiceId` PAS mapping, `12`-tick bitmask rhythm speller, `[unknown]` bar/beat fallback classifier, and `transcribeTakeToBars()`.
-- `src/ui/notation` _(planned — M10a/M10b)_: isolated React + CSS Modules + lazy-loaded VexFlow v5 (`vexflow/core`) + Leland SMuFL (`.woff2`) adapter rendering pure per-bar `<DrumBarSvg>` view-models with semantic `--color-*` tokens, default timing-zone notehead coloring (plus monochrome toggle), and (in M10b) a 60 fps CSS-transform beat playhead driven by `getBeatAtTimeMs(perfMs)`.
+  - `LiveNotationStrip` (M10b): optional toggleable (default off via `showLiveNotation` in `drums.practicePrefs.v1`) rolling 2–4 bar strip in `LivePracticePanel` with memoized frozen bars, ~50 ms throttled active-bar updates, count-in Beat 1 parking, 60 fps `requestAnimationFrame` `translate3d` beat playhead, `1 s` idle pause after the last hit, live scroll-back (`startBarOverride` / `maxStartBarIndex` / `isFollowingLive` backed by untrimmed `liveNotationHits`), and an inline clickable raw-hit drawer for `unknown-bar` / `unknown-beat` bars.
