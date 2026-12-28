@@ -1,0 +1,30 @@
+export {
+  BeatTimeline,
+  DEFAULT_BPM,
+  DEFAULT_TIME_SIGNATURE,
+  MAX_BPM,
+  MIN_BPM,
+  TIME_SIGNATURE_PRESETS,
+  bpmToBeatDurationMs,
+  clampBpm,
+  classifyBeatAccent,
+  computeAutoLatencyMs,
+  timeSignatureKey,
+} from './beatTimeline';
+export { NoopHardwareSyncAdapter, type HardwareSyncAdapter } from './hardwareSyncAdapter';
+export { MockClock, type MockClockOptions } from './mockClock';
+export { WebAudioClock, type WebAudioClockOptions } from './webAudioClock';
+export type {
+  AudioOutputDeviceInfo,
+  BeatAccent,
+  BeatEvent,
+  BeatListener,
+  BeatSnapshot,
+  BpmChangeListener,
+  ClickSubdivision,
+  ClockMode,
+  ClockSource,
+  ClockState,
+  ClockStateListener,
+  TimeSignature,
+} from './types';

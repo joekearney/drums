@@ -65,17 +65,20 @@ flowchart TD
   - `rolandSysex`: shared Roland `RQ1`/`DT1` framing, checksum, 7-bit address math, ASCII decoder, and 2/4-nibble codec (reusable across V51, V71, TD-50X, TD-27).
   - `V51KitReader`: V51-specific implementation (`Model ID 01 06 01`) reading `[Current]` Kit #, `[KitCommon]` name & tempo, and `[KitMidi]` **39** pad note slots (`00 00..01 1B`) + 28 per-pad channels (`01 38..01 53`, total 212 bytes = `00 00 01 54`). Writes incoming `DT1` payloads into the target buffer by address offset to automatically deduplicate duplicate RX frames and reassemble split multi-packet responses. Falls back cleanly to presets + MIDI Learn when SysEx is unavailable or on non-Roland kits.
 
-### `src/core/clock` (Planned — M3 & M6)
+### `src/core/clock` (M3 Implemented; M6 Planned)
 
 - `ClockSource`:
-  - `start() / stop() / setBpm(bpm)`
+  - `start() / stop() / setBpm(bpm) / setTimeSignature(ts) / setSubdivision(sub) / setVolume(v) / setMuted(m) / setManualOffsetMs(ms)`
   - `getBeatAtTimestamp(tsMs: number): BeatSnapshot`
-  - `onBeat(cb) / onBpmChange(cb)`
+  - `getState(): ClockState`
+  - `onBeat(cb: BeatListener) / onBpmChange(cb) / onStateChange(cb)`
+- `BeatTimeline` (pure TS): piecewise-linear tempo segment timeline supporting live mid-session BPM changes without phase jumps, negative pre-downbeat hits, `3/4 | 4/4 | 5/4 | 6/8` time signatures, accent classification (`downbeat | secondary | beat | subdivision`), and manual latency offset.
 - `HardwareSyncAdapter` (optional vendor-neutral hook; `NoopHardwareSyncAdapter` default — V51 MIDI Implementation v2.00 confirms `Sync Mode` is **not** exposed via SysEx).
 - Clock implementations:
-  - `WebAudioClock` (M3 — **primary/default**): lookahead Web Audio click scheduler routed to V51 USB audio via `setSinkId()`; V51 stays in `INTERNAL` mode permanently. Uses Chrome's built-in `AudioContext.baseLatency + outputLatency` automatically (no calibration wizard; optional manual `ms` tweak in Settings only).
-  - `MidiClockOut` (M6): lookahead `0xFA`/`0xF8` for pure-MIDI V51 `EXTERNAL` sync (toggled on the module).
-  - `MidiClockIn` (M6): strictly standard MIDI 1.0 (`0xFA` Start + `0xF8` 24 PPQN + `0xFC` Stop); reports live BPM only if `0xF8` arrives without `0xFA`.
+  - `WebAudioClock` (M3 — **primary/default**): lookahead Web Audio click scheduler (`25 ms` interval / `100 ms` lookahead) routed to V51 USB audio via `setSinkId()`; V51 stays in `INTERNAL` mode permanently. Aligns audio time to the `performance.now()` timeline via `AudioContext.getOutputTimestamp()` with fallback to `baseLatency + outputLatency` (no calibration wizard; optional manual `ms` tweak in Settings only). Schedules visual `onBeat` callbacks at the audible timestamp rather than ahead of time.
+  - `MockClock` (M3): deterministic `BeatTimeline`-backed `ClockSource` for unit testing.
+  - `MidiClockOut` (M6 — planned): lookahead `0xFA`/`0xF8` for pure-MIDI V51 `EXTERNAL` sync (toggled on the module).
+  - `MidiClockIn` (M6 — planned): strictly standard MIDI 1.0 (`0xFA` Start + `0xF8` 24 PPQN + `0xFC` Stop); reports live BPM only if `0xF8` arrives without `0xFA`.
 
 ### `src/core/timing` (Planned — M4)
 

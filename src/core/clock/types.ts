@@ -1,0 +1,80 @@
+export type ClockMode = 'web-audio' | 'midi-clock-out' | 'midi-clock-in';
+
+export interface TimeSignature {
+  readonly numerator: 3 | 4 | 5 | 6;
+  readonly denominator: 4 | 8;
+}
+
+export type ClickSubdivision = 1 | 2 | 3 | 4;
+
+export type BeatAccent = 'downbeat' | 'secondary' | 'beat' | 'subdivision';
+
+export interface BeatEvent {
+  /** Monotonic beat index since clock start (0, 1, 2, ...). */
+  readonly beatIndex: number;
+  /** 0-indexed bar number. */
+  readonly barIndex: number;
+  /** 1-indexed beat within the current bar (1..numerator). */
+  readonly beatInBar: number;
+  /** 0-indexed subdivision within the beat (0 = main beat, 1..subdivision-1 = off-beats). */
+  readonly subdivisionIndex: number;
+  readonly subdivision: ClickSubdivision;
+  readonly accent: BeatAccent;
+  readonly bpm: number;
+  /** Audible timestamp on the performance.now() timeline (compensated for output latency + manual offset). */
+  readonly audiblePerfTimeMs: number;
+}
+
+export interface BeatSnapshot {
+  readonly isRunning: boolean;
+  /** Continuous beat position since start (0.0 = Beat 1 of Bar 1; 1.5 = halfway between Beat 2 and Beat 3). */
+  readonly beatPosition: number;
+  readonly barIndex: number;
+  /** 1-indexed continuous beat within the bar (1.0 .. < numerator + 1). */
+  readonly beatInBar: number;
+  readonly bpm: number;
+  readonly beatDurationMs: number;
+  readonly timeSignature: TimeSignature;
+}
+
+export interface AudioOutputDeviceInfo {
+  readonly deviceId: string;
+  readonly label: string;
+  readonly isDefault: boolean;
+}
+
+export interface ClockState {
+  readonly mode: ClockMode;
+  readonly isRunning: boolean;
+  readonly bpm: number;
+  readonly timeSignature: TimeSignature;
+  readonly subdivision: ClickSubdivision;
+  readonly volume: number;
+  readonly muted: boolean;
+  readonly manualOffsetMs: number;
+  readonly autoLatencyMs: number;
+  readonly sinkId: string;
+  readonly supportsSetSinkId: boolean;
+  readonly currentBar: number;
+  readonly currentBeatInBar: number;
+}
+
+export type BeatListener = (event: BeatEvent) => void;
+export type BpmChangeListener = (bpm: number) => void;
+export type ClockStateListener = () => void;
+
+export interface ClockSource {
+  start(): Promise<void> | void;
+  stop(): void;
+  setBpm(bpm: number): void;
+  setTimeSignature(ts: TimeSignature): void;
+  setSubdivision(subdivision: ClickSubdivision): void;
+  setVolume(volume: number): void;
+  setMuted(muted: boolean): void;
+  setManualOffsetMs(offsetMs: number): void;
+  getBeatAtTimestamp(tsMs: number): BeatSnapshot;
+  getState(): ClockState;
+  onBeat(listener: BeatListener): () => void;
+  onBpmChange(listener: BpmChangeListener): () => void;
+  onStateChange(listener: ClockStateListener): () => void;
+}
