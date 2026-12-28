@@ -77,6 +77,8 @@ export type RollingWindowSec = 0 | 15 | 30 | 60;
 
 export interface StoredClockPreferences {
   readonly schemaVersion: 1;
+  readonly clockMode: ClockMode;
+  readonly midiOutputId: string;
   readonly bpm: number;
   readonly timeSignature: TimeSignature;
   readonly subdivision: ClickSubdivision;

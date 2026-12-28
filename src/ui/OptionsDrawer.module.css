@@ -145,6 +145,11 @@
   color: var(--color-text-faint);
 }
 
+.hintWarning {
+  font-size: 0.6875rem;
+  color: var(--color-warning-text);
+}
+
 .segmented {
   display: inline-flex;
   border-radius: var(--radius-md);

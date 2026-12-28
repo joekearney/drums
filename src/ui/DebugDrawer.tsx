@@ -169,44 +169,93 @@ export function DebugDrawer({ clock, midi, practice, onClose }: DebugDrawerProps
 
         <div className={styles.card}>
           <div className={styles.cardHeader}>
-            <span className={styles.eyebrow}>Audio &amp; Latency</span>
-            <button
-              type="button"
-              onClick={() => void clock.refreshAudioOutputs()}
-              className={styles.linkBtn}
-            >
-              Refresh Outputs
-            </button>
+            <span className={styles.eyebrow}>
+              {clock.mode === 'web-audio' ? 'Audio & Latency' : 'Clock & Latency'}
+            </span>
+            {clock.mode === 'web-audio' && clock.supportsSetSinkId && (
+              <button
+                type="button"
+                onClick={() => void clock.refreshAudioOutputs()}
+                className={styles.linkBtn}
+              >
+                Refresh Outputs
+              </button>
+            )}
           </div>
 
-          <select
-            aria-label="Audio output device"
-            value={clock.sinkId}
-            disabled={!clock.supportsSetSinkId}
-            onChange={(e) => void clock.setSinkId(e.target.value)}
-            className={styles.select}
-          >
-            <option value="">System Default</option>
-            {clock.audioOutputs.map((out) => (
-              <option key={out.deviceId} value={out.deviceId}>
-                {out.label}
-                {isPreferredAudioOutput(out.label) ? ' ★' : ''}
-              </option>
-            ))}
-          </select>
+          {clock.mode === 'web-audio' ? (
+            <>
+              {clock.supportsSetSinkId && clock.audioOutputs.length > 0 ? (
+                <select
+                  aria-label="Audio output device"
+                  value={clock.sinkId}
+                  onChange={(e) => void clock.setSinkId(e.target.value)}
+                  className={styles.select}
+                >
+                  <option value="">System Default</option>
+                  {clock.audioOutputs.map((out) => (
+                    <option key={out.deviceId} value={out.deviceId}>
+                      {out.label}
+                      {isPreferredAudioOutput(out.label) ? ' ★' : ''}
+                    </option>
+                  ))}
+                </select>
+              ) : clock.supportsSetSinkId ? (
+                <p className={styles.hint}>
+                  Browser output enumeration is redacted without mic permission. Clicks use the
+                  system default audio output (route V51 via macOS/Android audio settings).
+                </p>
+              ) : (
+                <p className={styles.hintWarning}>
+                  This browser does not support <code>AudioContext.setSinkId()</code>. On Android
+                  Chrome, default USB audio routes directly to the V51 in <code>GENERIC</code> mode.
+                </p>
+              )}
+              {clock.sinkError && <p className={styles.hintError}>{clock.sinkError}</p>}
 
-          {!clock.supportsSetSinkId && (
-            <p className={styles.hintWarning}>
-              This browser does not support <code>AudioContext.setSinkId()</code>. On Android
-              Chrome, default USB audio routes directly to the V51 in <code>GENERIC</code> mode.
-            </p>
+              <div className={styles.latencyRow}>
+                <span className={styles.monoMuted}>Auto (base + output):</span>
+                <span className={styles.latencyValue}>{clock.autoLatencyMs.toFixed(1)} ms</span>
+              </div>
+            </>
+          ) : clock.mode === 'midi-clock-out' ? (
+            <>
+              <div className={styles.latencyRow}>
+                <span className={styles.monoMuted}>Clock mode:</span>
+                <span className={styles.monoMuted}>MIDI Clock Out (0xFA + 0xF8)</span>
+              </div>
+              <div className={styles.latencyRow}>
+                <span className={styles.monoMuted}>Output port:</span>
+                <span className={styles.latencyValue}>
+                  {clock.resolvedMidiOutputName ?? 'None connected'}
+                </span>
+              </div>
+              {clock.clockError && <p className={styles.hintError}>{clock.clockError}</p>}
+            </>
+          ) : (
+            <>
+              <div className={styles.latencyRow}>
+                <span className={styles.monoMuted}>Clock mode:</span>
+                <span className={styles.monoMuted}>MIDI Clock In (strict MIDI 1.0)</span>
+              </div>
+              <div className={styles.latencyRow}>
+                <span className={styles.monoMuted}>Sync status:</span>
+                <span className={styles.latencyValue}>
+                  {clock.externalSyncStatus === 'locked'
+                    ? 'Phase locked'
+                    : clock.externalSyncStatus === 'free-running'
+                      ? 'Free-running (no 0xFA)'
+                      : 'Idle'}
+                </span>
+              </div>
+              <div className={styles.latencyRow}>
+                <span className={styles.monoMuted}>Detected BPM:</span>
+                <span className={styles.latencyValue}>
+                  {clock.detectedBpm !== null ? `${clock.detectedBpm.toFixed(1)} bpm` : '—'}
+                </span>
+              </div>
+            </>
           )}
-          {clock.sinkError && <p className={styles.hintError}>{clock.sinkError}</p>}
-
-          <div className={styles.latencyRow}>
-            <span className={styles.monoMuted}>Auto (base + output):</span>
-            <span className={styles.latencyValue}>{clock.autoLatencyMs.toFixed(1)} ms</span>
-          </div>
 
           <div className={styles.latencyRow}>
             <label htmlFor="debug-manual-offset">Manual Offset (ms)</label>
@@ -232,8 +281,9 @@ export function DebugDrawer({ clock, midi, practice, onClose }: DebugDrawerProps
           </div>
 
           <p className={styles.hint}>
-            Clock aligns live via <code>AudioContext.getOutputTimestamp()</code>; use manual offset
-            only for fine-tuning hardware delay.
+            {clock.mode === 'web-audio'
+              ? 'Clock aligns live via AudioContext.getOutputTimestamp(); use manual offset only for fine-tuning hardware delay.'
+              : 'Use manual offset only for fine-tuning USB/hardware latency.'}
           </p>
         </div>
       </div>

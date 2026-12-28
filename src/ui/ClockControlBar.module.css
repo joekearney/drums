@@ -96,6 +96,65 @@
   color: var(--color-danger-text);
 }
 
+.beaconBtnWaiting {
+  border-color: var(--color-border-default);
+  background-color: var(--color-bg-inset);
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.beaconBtnWaiting:hover {
+  background-color: var(--color-bg-inset);
+}
+
+.syncBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-default);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.syncBannerHint {
+  font-size: 0.6875rem;
+  color: var(--color-text-muted);
+}
+
+.syncBannerAccent {
+  border-color: var(--color-accent-border);
+  background-color: var(--color-accent-bg);
+  color: var(--color-accent-text);
+}
+
+.syncBannerSuccess {
+  border-color: var(--color-success-border);
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+}
+
+.syncBannerWarning {
+  border-color: var(--color-warning-border);
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.syncBannerDanger {
+  border-color: var(--color-danger-border);
+  background-color: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
+
+.syncBannerMuted {
+  border-color: var(--color-border-subtle);
+  background-color: var(--color-bg-inset);
+  color: var(--color-text-muted);
+}
+
 .beaconFlash {
   position: absolute;
   inset: 0;
@@ -318,11 +377,33 @@
   padding-right: 0.25rem;
 }
 
+.bpmReadout {
+  min-width: 5rem;
+  padding: 0.1rem 0.25rem;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 2.15rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 768px) {
+  .bpmReadout {
+    text-align: right;
+  }
+}
+
 .utilityRow {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 0.75rem;
+}
+
+.utilityRowCompact {
+  justify-content: flex-end;
 }
 
 .sliderSection {

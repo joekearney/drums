@@ -1,4 +1,10 @@
-import { TIME_SIGNATURE_PRESETS, timeSignatureKey, type ClickSubdivision } from '../core/clock';
+import {
+  TIME_SIGNATURE_PRESETS,
+  timeSignatureKey,
+  type ClickSubdivision,
+  type ClockMode,
+} from '../core/clock';
+import { findPreferredDrumPort } from '../core/midi';
 import { getSubdivisionLabel, type SubdivisionMode } from '../core/timing';
 import type { ClockControllerState } from '../app/useClock';
 import type { MidiSessionState } from '../app/useMidiSession';
@@ -14,6 +20,24 @@ export interface OptionsDrawerProps {
 
 const QUANT_MODES: readonly SubdivisionMode[] = ['auto', 1, 2, 3, 4, 6];
 
+const CLOCK_MODE_OPTIONS: ReadonlyArray<{ value: ClockMode; label: string; hint: string }> = [
+  {
+    value: 'web-audio',
+    label: 'Web Audio Click',
+    hint: 'Default. Plays click via Web Audio; V51 stays in Sync Mode = INTERNAL.',
+  },
+  {
+    value: 'midi-clock-out',
+    label: 'V51 External Sync (MIDI Out)',
+    hint: 'Sends 0xFA Start + 0xF8 Clock (24 PPQN). On V51: set Sync Mode = EXTERNAL and arm CLICK (V51 ignores Stop and locks its tempo knob).',
+  },
+  {
+    value: 'midi-clock-in',
+    label: 'MIDI Clock In',
+    hint: 'Follows standard MIDI 1.0 (0xFA Start + 0xF8 Clock + 0xFC Stop). Free-running 0xF8 (V51 INTERNAL) shows live BPM only without beat phase lock.',
+  },
+];
+
 export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerProps) {
   const activeTsKey = timeSignatureKey(clock.timeSignature);
   const detectedLabel = getSubdivisionLabel(
@@ -21,6 +45,10 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
     practice.terminology,
   );
   const usesBars = clock.accentDownbeat || practice.countInEnabled;
+  const activeClockOption =
+    CLOCK_MODE_OPTIONS.find((opt) => opt.value === clock.mode) ?? CLOCK_MODE_OPTIONS[0]!;
+  const connectedOutputs = midi.outputs.filter((p) => p.state === 'connected');
+  const preferredOutputId = findPreferredDrumPort(connectedOutputs)?.id ?? null;
 
   const clickSubdivOptions: ReadonlyArray<{ value: ClickSubdivision; label: string }> = [
     { value: 1, label: 'Beats only' },
@@ -42,6 +70,56 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
         {/* Section 1: Metronome */}
         <div className={styles.section}>
           <h3 className={styles.sectionHeading}>Metronome</h3>
+
+          <div className={styles.rowStack}>
+            <div className={styles.labelGroup}>
+              <span className={styles.label}>Clock mode</span>
+              <span className={styles.hint}>{activeClockOption.hint}</span>
+            </div>
+            <div className={styles.pillWrap} role="group" aria-label="Clock mode">
+              {CLOCK_MODE_OPTIONS.map((opt) => {
+                const selected = clock.mode === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => clock.setClockMode(opt.value)}
+                    className={`${styles.pillBtn} ${selected ? styles.pillBtnActive : ''}`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {clock.mode === 'midi-clock-out' && (
+            <div className={styles.row}>
+              <div className={styles.labelGroup}>
+                <span className={styles.label}>MIDI output port</span>
+                <span className={clock.resolvedMidiOutputName ? styles.hint : styles.hintWarning}>
+                  {clock.resolvedMidiOutputName
+                    ? `Sending to ${clock.resolvedMidiOutputName}`
+                    : 'No connected MIDI output port found'}
+                </span>
+              </div>
+              <select
+                aria-label="MIDI output port"
+                value={clock.midiOutputId}
+                onChange={(e) => clock.setMidiOutputId(e.target.value)}
+                className={styles.select}
+              >
+                <option value="">Auto (prefer V51 / Roland)</option>
+                {connectedOutputs.map((out) => (
+                  <option key={out.id} value={out.id}>
+                    {out.name}
+                    {out.id === preferredOutputId ? ' ★' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className={styles.row}>
             <div className={styles.labelGroup}>
@@ -99,52 +177,56 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
             </div>
           )}
 
-          <div className={styles.row}>
-            <div className={styles.labelGroup}>
-              <span className={styles.label}>Click subdivision</span>
-              <span className={styles.hint}>Audible click only</span>
-            </div>
-            <select
-              aria-label="Click subdivision"
-              value={clock.subdivision}
-              onChange={(e) => clock.setSubdivision(Number(e.target.value) as ClickSubdivision)}
-              className={styles.select}
-            >
-              {clickSubdivOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          {clock.mode === 'web-audio' && (
+            <>
+              <div className={styles.row}>
+                <div className={styles.labelGroup}>
+                  <span className={styles.label}>Click subdivision</span>
+                  <span className={styles.hint}>Audible click only</span>
+                </div>
+                <select
+                  aria-label="Click subdivision"
+                  value={clock.subdivision}
+                  onChange={(e) => clock.setSubdivision(Number(e.target.value) as ClickSubdivision)}
+                  className={styles.select}
+                >
+                  {clickSubdivOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <div className={styles.row}>
-            <div className={styles.labelGroup}>
-              <span className={styles.label}>Click volume</span>
-              <span className={styles.hint}>Set to 0% to mute</span>
-            </div>
-            <div className={styles.volumeControl}>
-              <input
-                type="range"
-                aria-label="Click volume"
-                min={0}
-                max={1}
-                step={0.05}
-                value={clock.muted ? 0 : clock.volume}
-                onChange={(e) => {
-                  const vol = Number(e.target.value);
-                  clock.setVolume(vol);
-                  if (vol > 0 && clock.muted) {
-                    clock.setMuted(false);
-                  }
-                }}
-                className={styles.volumeSlider}
-              />
-              <span className={styles.volumeValue}>
-                {Math.round((clock.muted ? 0 : clock.volume) * 100)}%
-              </span>
-            </div>
-          </div>
+              <div className={styles.row}>
+                <div className={styles.labelGroup}>
+                  <span className={styles.label}>Click volume</span>
+                  <span className={styles.hint}>Set to 0% to mute</span>
+                </div>
+                <div className={styles.volumeControl}>
+                  <input
+                    type="range"
+                    aria-label="Click volume"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={clock.muted ? 0 : clock.volume}
+                    onChange={(e) => {
+                      const vol = Number(e.target.value);
+                      clock.setVolume(vol);
+                      if (vol > 0 && clock.muted) {
+                        clock.setMuted(false);
+                      }
+                    }}
+                    className={styles.volumeSlider}
+                  />
+                  <span className={styles.volumeValue}>
+                    {Math.round((clock.muted ? 0 : clock.volume) * 100)}%
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Section 2: Timing & Display */}

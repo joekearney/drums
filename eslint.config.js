@@ -36,7 +36,14 @@ export default tseslint.config(
               message: 'src/core modules must not import React.',
             },
             {
-              group: ['**/ui/**', '**/app/**', '../ui/**', '../app/**', '../../ui/**', '../../app/**'],
+              group: [
+                '**/ui/**',
+                '**/app/**',
+                '../ui/**',
+                '../app/**',
+                '../../ui/**',
+                '../../app/**',
+              ],
               message: 'src/core modules must not import from src/ui or src/app.',
             },
           ],
@@ -57,7 +64,14 @@ export default tseslint.config(
               message: 'src/core/timing must not import React.',
             },
             {
-              group: ['**/ui/**', '**/app/**', '../ui/**', '../app/**', '../../ui/**', '../../app/**'],
+              group: [
+                '**/ui/**',
+                '**/app/**',
+                '../ui/**',
+                '../app/**',
+                '../../ui/**',
+                '../../app/**',
+              ],
               message: 'src/core/timing must not import from src/ui or src/app.',
             },
             {
@@ -98,7 +112,14 @@ export default tseslint.config(
               message: 'src/core/kit must not import React.',
             },
             {
-              group: ['**/ui/**', '**/app/**', '../ui/**', '../app/**', '../../ui/**', '../../app/**'],
+              group: [
+                '**/ui/**',
+                '**/app/**',
+                '../ui/**',
+                '../app/**',
+                '../../ui/**',
+                '../../app/**',
+              ],
               message: 'src/core/kit must not import from src/ui or src/app.',
             },
             {
@@ -130,6 +151,7 @@ export default tseslint.config(
                 '**/core/midi/webMidiTransport*',
                 '**/core/storage/indexedDb*',
                 '**/core/clock/webAudioClock*',
+                '**/core/clock/midiClock*',
               ],
               message:
                 'src/ui must not import concrete I/O adapters directly; go through src/app/ hooks and public type exports.',

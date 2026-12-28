@@ -36,7 +36,7 @@ flowchart TD
 | `src/core/clock/**`   | `core/midi` interfaces, Web Audio API (isolated in `webAudioClock.ts`) | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                       |
 | `src/core/storage/**` | Pure schemas, IndexedDB/`localStorage` (isolated in adapter files)     | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                       |
 | `src/app/**`          | All `src/core/*` modules, React hooks                                  | Direct DOM rendering                                                                                                                                                                                  |
-| `src/ui/**`           | `src/app/` hooks, public types/constants from `src/core/*/index.ts`    | Concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`)                                                                                                                             |
+| `src/ui/**`           | `src/app/` hooks, public types/constants from `src/core/*/index.ts`    | Concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`, `midiClock*`)                                                                                                               |
 
 ## Module Contracts
 
@@ -66,20 +66,22 @@ flowchart TD
   - `rolandSysex`: shared Roland `RQ1`/`DT1` framing, checksum, 7-bit address math, ASCII decoder, and 2/4-nibble codec (reusable across V51, V71, TD-50X, TD-27).
   - `V51KitReader`: V51-specific implementation (`Model ID 01 06 01`) reading `[Current]` Kit #, `[KitCommon]` name & tempo, and `[KitMidi]` **39** pad note slots (`00 00..01 1B`) + 28 per-pad channels (`01 38..01 53`, total 212 bytes = `00 00 01 54`). Writes incoming `DT1` payloads into the target buffer by address offset to automatically deduplicate duplicate RX frames and reassemble split multi-packet responses. Falls back cleanly to presets + MIDI Learn when SysEx is unavailable or on non-Roland kits.
 
-### `src/core/clock` (M3 Implemented; M6 Planned)
+### `src/core/clock` (M3 & M6 Implemented)
 
 - `ClockSource`:
   - `start() / stop() / setBpm(bpm) / setTimeSignature(ts) / setSubdivision(sub) / setAccentDownbeat(enabled) / setVolume(v) / setMuted(m) / setManualOffsetMs(ms)`
   - `getBeatAtTimestamp(tsMs: number): BeatSnapshot`
-  - `getState(): ClockState`
+  - `getState(): ClockState` (includes `midiOutputId`, `resolvedMidiOutputName`, `externalSyncStatus: MidiClockInStatus`, `detectedBpm`)
+  - Optional `getDiagnostics?(): ClockDiagnostics` and `dispose?(): void`
   - `onBeat(cb: BeatListener) / onBpmChange(cb) / onStateChange(cb)`
+- `MidiClockInStatus`: `'idle' | 'free-running' | 'locked'`.
 - `BeatTimeline` (pure TS): piecewise-linear tempo segment timeline supporting live mid-session BPM changes without phase jumps, negative pre-downbeat hits, `3/4 | 4/4 | 5/4 | 6/8` time signatures, accent classification (`downbeat | secondary | beat | subdivision`), and manual latency offset.
 - `HardwareSyncAdapter` (optional vendor-neutral hook; `NoopHardwareSyncAdapter` default — V51 MIDI Implementation v2.00 confirms `Sync Mode` is **not** exposed via SysEx).
 - Clock implementations:
   - `WebAudioClock` (M3 — **primary/default**): lookahead Web Audio click scheduler (`25 ms` interval / `100 ms` lookahead) routed to V51 USB audio via `setSinkId()` (awaited before `resume()` on startup); V51 stays in `INTERNAL` mode permanently. Defaults to `accentDownbeat: false` (straight metronome sound without bar differentiation; toggleable in Options). Anchors `BeatTimeline` directly on `AudioContext` time (`audioTimeSec * 1000`) and converts incoming MIDI timestamps live via `AudioContext.getOutputTimestamp()` with fallback to `baseLatency + outputLatency` (no calibration wizard; optional manual `ms` tweak in Debug → Audio & Latency). Exposes read-only `getDiagnostics(): ClockDiagnostics`.
   - `MockClock` (M3): deterministic `BeatTimeline`-backed `ClockSource` for unit testing.
-  - `MidiClockOut` (M6 — planned): lookahead `0xFA`/`0xF8` for pure-MIDI V51 `EXTERNAL` sync (toggled on the module).
-  - `MidiClockIn` (M6 — planned): strictly standard MIDI 1.0 (`0xFA` Start + `0xF8` 24 PPQN + `0xFC` Stop); reports live BPM only if `0xF8` arrives without `0xFA`.
+  - `MidiClockOut` (M6): lookahead MIDI 1.0 clock master (`20 ms` interval / `80 ms` lookahead / `40 ms` start lead) transmitting `0xFA` (Start) + 24 PPQN `0xF8` (Timing Clock) + `0xFC` (Stop) over a selected `MidiTransport` output (auto-preferring V51/Roland). Anchors `BeatTimeline` on exact scheduled MIDI timestamps and supports phase-preserving mid-session BPM changes.
+  - `MidiClockIn` (M6): strictly standard MIDI 1.0 clock follower (`0xFA` Start + 24 PPQN `0xF8` + `0xFC` Stop; ignores `0xFB` Continue). Uses origin-shifted OLS linear regression with step-change detection and proportional phase-error correction over `BeatTimeline` to stay locked on jittered incoming ticks. When free-running `0xF8` arrives without `0xFA`, reports `externalSyncStatus = 'free-running'` and live `detectedBpm` only — never starts `BeatTimeline`, emits beats, or enables quantization.
 
 ### `src/core/timing` (Implemented in M4, extended in M5)
 
@@ -125,7 +127,7 @@ flowchart TD
 }
 ```
 
-- **`localStorage`** (`LocalStorageSettingsStore`): unified preferences store preserving exact keys (`drums.clockPrefs.v1`, `drums.kitPrefs.v1`, `drums.practicePrefs.v1`) for clock tempo/audio/latency, kit profile/overrides, and practice display settings.
+- **`localStorage`** (`LocalStorageSettingsStore`): unified preferences store preserving exact keys (`drums.clockPrefs.v1`, `drums.kitPrefs.v1`, `drums.practicePrefs.v1`) for clock mode/MIDI output/tempo/audio/latency (`clockMode` defaults to `'web-audio'`, `midiOutputId` defaults to `''` for backwards compatibility), kit profile/overrides, and practice display settings.
 
 ### `src/ui/charts` (M4 & M5 Implemented)
 

@@ -1,5 +1,7 @@
 export type ClockMode = 'web-audio' | 'midi-clock-out' | 'midi-clock-in';
 
+export type MidiClockInStatus = 'idle' | 'free-running' | 'locked';
+
 export interface TimeSignature {
   readonly numerator: 3 | 4 | 5 | 6;
   readonly denominator: 4 | 8;
@@ -56,11 +58,16 @@ export interface ClockState {
   readonly autoLatencyMs: number;
   readonly sinkId: string;
   readonly supportsSetSinkId: boolean;
+  readonly midiOutputId: string;
+  readonly resolvedMidiOutputName: string | null;
+  readonly externalSyncStatus: MidiClockInStatus;
+  readonly detectedBpm: number | null;
   readonly currentBar: number;
   readonly currentBeatInBar: number;
 }
 
 export interface ClockDiagnostics {
+  readonly mode?: ClockMode;
   readonly contextState: string;
   readonly sampleRate: number | null;
   readonly currentTimeSec: number | null;
@@ -69,6 +76,10 @@ export interface ClockDiagnostics {
   readonly autoLatencyMs: number;
   readonly manualOffsetMs: number;
   readonly sinkId: string;
+  readonly midiOutputId?: string | null;
+  readonly resolvedMidiOutputName?: string | null;
+  readonly externalSyncStatus?: MidiClockInStatus;
+  readonly detectedBpm?: number | null;
   readonly perfNowMs: number;
   readonly outputTimestampContextTimeSec: number | null;
   readonly outputTimestampPerfTimeMs: number | null;
@@ -93,6 +104,8 @@ export interface ClockSource {
   setManualOffsetMs(offsetMs: number): void;
   getBeatAtTimestamp(tsMs: number): BeatSnapshot;
   getState(): ClockState;
+  getDiagnostics?(): ClockDiagnostics;
+  dispose?(): void;
   onBeat(listener: BeatListener): () => void;
   onBpmChange(listener: BpmChangeListener): () => void;
   onStateChange(listener: ClockStateListener): () => void;

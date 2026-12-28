@@ -18,7 +18,7 @@ export function App() {
   const [debugOpen, setDebugOpen] = useState(false);
 
   const midi = useMidiSession();
-  const clock = useClock({ spacebarEnabled: !historyOpen });
+  const clock = useClock({ transport: midi.transport, spacebarEnabled: !historyOpen });
   const history = useSessionHistory();
 
   const { saveTake } = history;

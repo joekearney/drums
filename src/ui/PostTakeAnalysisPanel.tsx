@@ -723,7 +723,14 @@ export function PostTakeAnalysisPanel({
               Kit profile: <strong>{takeProfile.name}</strong>
             </span>
             <span>
-              Clock: <strong>{take.clockMode}</strong>
+              Clock:{' '}
+              <strong>
+                {take.clockMode === 'midi-clock-out'
+                  ? 'MIDI Clock Out'
+                  : take.clockMode === 'midi-clock-in'
+                    ? 'MIDI Clock In'
+                    : 'Web Audio'}
+              </strong>
             </span>
             <span>
               Time signature:{' '}

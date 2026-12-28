@@ -171,9 +171,17 @@ export class MockClock implements ClockSource {
       autoLatencyMs: this.autoLatencyMs,
       sinkId: '',
       supportsSetSinkId: false,
+      midiOutputId: '',
+      resolvedMidiOutputName: null,
+      externalSyncStatus: 'idle',
+      detectedBpm: null,
       currentBar: this.currentBar,
       currentBeatInBar: this.currentBeatInBar,
     };
+  }
+
+  dispose(): void {
+    this.stop();
   }
 
   onBeat(listener: BeatListener): () => void {

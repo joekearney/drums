@@ -35,13 +35,64 @@ export function ClockControlBar({ clock, practice, onAnalyseTake }: ClockControl
   const beats = Array.from({ length: clock.timeSignature.numerator }, (_, i) => i + 1);
   const isSixEight = clock.timeSignature.numerator === 6 && clock.timeSignature.denominator === 8;
   const pulseKey = clock.isRunning && clock.lastBeatEvent ? clock.lastBeatEvent.beatIndex : 'idle';
+  const isExternalClock = clock.mode === 'midi-clock-in';
+  const isMidiOut = clock.mode === 'midi-clock-out';
+
+  let syncBannerClass = styles.syncBannerMuted ?? '';
+  let syncBannerText: string | null = null;
+  let syncBannerHint: string | null = null;
+
+  if (isMidiOut) {
+    if (clock.clockError) {
+      syncBannerClass = styles.syncBannerDanger ?? '';
+      syncBannerText = clock.clockError;
+    } else if (clock.resolvedMidiOutputName) {
+      syncBannerClass = styles.syncBannerAccent ?? '';
+      syncBannerText = `MIDI Clock Out → ${clock.resolvedMidiOutputName}`;
+      if (!clock.isRunning) {
+        syncBannerHint = 'V51: Sync Mode = EXTERNAL, arm CLICK';
+      }
+    } else {
+      syncBannerClass = styles.syncBannerWarning ?? '';
+      syncBannerText = 'MIDI Clock Out — no connected MIDI output port';
+    }
+  } else if (isExternalClock) {
+    if (clock.externalSyncStatus === 'free-running') {
+      syncBannerClass = styles.syncBannerWarning ?? '';
+      syncBannerText = 'Waiting for MIDI Start (0xFA) — live BPM only';
+    } else if (clock.externalSyncStatus === 'locked') {
+      syncBannerClass = styles.syncBannerSuccess ?? '';
+      syncBannerText = 'MIDI Clock In · Phase locked (0xFA + 0xF8)';
+    } else {
+      syncBannerClass = styles.syncBannerMuted ?? '';
+      syncBannerText = 'MIDI Clock In · Waiting for MIDI Start (0xFA) + Clock (0xF8)';
+    }
+  }
 
   return (
     <section className={styles.panel} aria-label="Metronome and live timing cockpit">
+      {syncBannerText && (
+        <div className={`${styles.syncBanner} ${syncBannerClass}`} role="status">
+          <span>{syncBannerText}</span>
+          {syncBannerHint && <span className={styles.syncBannerHint}>{syncBannerHint}</span>}
+        </div>
+      )}
+
       <div className={styles.heroRow}>
         {/* Left: Unified Start/Stop + flashing beat indicator */}
         <div className={styles.beatZone}>
-          {clock.accentDownbeat ? (
+          {isExternalClock && !clock.isRunning ? (
+            <button
+              type="button"
+              disabled
+              aria-label="Waiting for external MIDI Start"
+              className={`${styles.beaconBtn} ${styles.beaconBtnWaiting}`}
+            >
+              <span className={styles.beaconLabel}>
+                {clock.externalSyncStatus === 'free-running' ? 'BPM' : 'Wait'}
+              </span>
+            </button>
+          ) : clock.accentDownbeat ? (
             <button
               type="button"
               onClick={clock.toggle}
@@ -145,94 +196,112 @@ export function ClockControlBar({ clock, practice, onAnalyseTake }: ClockControl
           )}
         </div>
 
-        {/* Right: Editable bpm */}
+        {/* Right: Editable bpm (read-only detected bpm in external MIDI Clock In mode) */}
         <div className={styles.bpmZone}>
-          <input
-            type="number"
-            aria-label="Tempo bpm"
-            min={30}
-            max={300}
-            step={1}
-            value={clock.bpm}
-            onChange={(e) => {
-              const val = Number(e.target.value);
-              if (Number.isFinite(val) && val > 0) {
-                clock.setBpm(val);
-              }
-            }}
-            className={styles.bpmInput}
-          />
-          <span className={styles.bpmUnit}>bpm</span>
+          {isExternalClock ? (
+            <>
+              <span
+                aria-label="External tempo bpm"
+                className={`${styles.bpmReadout} ${clock.detectedBpm === null ? styles.toneIdle : ''}`}
+              >
+                {clock.detectedBpm !== null ? clock.detectedBpm.toFixed(1) : '—'}
+              </span>
+              <span className={styles.bpmUnit}>bpm (ext)</span>
+            </>
+          ) : (
+            <>
+              <input
+                type="number"
+                aria-label="Tempo bpm"
+                min={30}
+                max={300}
+                step={1}
+                value={clock.bpm}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (Number.isFinite(val) && val > 0) {
+                    clock.setBpm(val);
+                  }
+                }}
+                className={styles.bpmInput}
+              />
+              <span className={styles.bpmUnit}>bpm</span>
+            </>
+          )}
         </div>
       </div>
 
       {/* Slim tempo slider row */}
-      <div className={styles.utilityRow}>
-        <div className={styles.sliderSection}>
-          <button
-            type="button"
-            onClick={() => clock.nudgeBpm(-5)}
-            className={styles.nudgeBtn}
-            aria-label="Decrease tempo by 5 BPM"
-          >
-            -5
-          </button>
-
-          <div className={styles.sliderWrap}>
-            <input
-              type="range"
-              aria-label="Tempo slider"
-              min={BPM_SLIDER_MIN}
-              max={BPM_SLIDER_MAX}
-              step={1}
-              value={Math.max(BPM_SLIDER_MIN, Math.min(BPM_SLIDER_MAX, clock.bpm))}
-              onChange={(e) => clock.setBpm(Number(e.target.value))}
-              className={styles.bpmSlider}
-            />
-            <div className={styles.tickRow} aria-label="Tempo presets">
-              {BPM_TICKS.map((tick, idx) => {
-                const fraction = (tick - BPM_SLIDER_MIN) / (BPM_SLIDER_MAX - BPM_SLIDER_MIN);
-                return (
-                  <button
-                    key={tick}
-                    type="button"
-                    onClick={() => clock.setBpm(tick)}
-                    style={{ left: `calc(8px + (100% - 16px) * ${fraction})` }}
-                    className={`${styles.tickBtn} ${
-                      Math.round(clock.bpm) === tick ? styles.tickBtnActive : ''
-                    } ${idx % 2 === 1 ? styles.tickAlt : ''}`}
-                  >
-                    <span className={styles.tickMark} />
-                    <span>{tick}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => clock.nudgeBpm(5)}
-            className={styles.nudgeBtn}
-            aria-label="Increase tempo by 5 BPM"
-          >
-            +5
-          </button>
-        </div>
-
-        {practice.totalRecordedHits > 0 && (
-          <div className={styles.utilityActions}>
-            {!clock.isRunning && onAnalyseTake && (
-              <button type="button" onClick={onAnalyseTake} className={styles.analyseBtn}>
-                Analyse
+      {(!isExternalClock || practice.totalRecordedHits > 0) && (
+        <div className={`${styles.utilityRow} ${isExternalClock ? styles.utilityRowCompact : ''}`}>
+          {!isExternalClock && (
+            <div className={styles.sliderSection}>
+              <button
+                type="button"
+                onClick={() => clock.nudgeBpm(-5)}
+                className={styles.nudgeBtn}
+                aria-label="Decrease tempo by 5 BPM"
+              >
+                -5
               </button>
-            )}
-            <button type="button" onClick={practice.clearTake} className={styles.resetBtn}>
-              Reset
-            </button>
-          </div>
-        )}
-      </div>
+
+              <div className={styles.sliderWrap}>
+                <input
+                  type="range"
+                  aria-label="Tempo slider"
+                  min={BPM_SLIDER_MIN}
+                  max={BPM_SLIDER_MAX}
+                  step={1}
+                  value={Math.max(BPM_SLIDER_MIN, Math.min(BPM_SLIDER_MAX, clock.bpm))}
+                  onChange={(e) => clock.setBpm(Number(e.target.value))}
+                  className={styles.bpmSlider}
+                />
+                <div className={styles.tickRow} aria-label="Tempo presets">
+                  {BPM_TICKS.map((tick, idx) => {
+                    const fraction = (tick - BPM_SLIDER_MIN) / (BPM_SLIDER_MAX - BPM_SLIDER_MIN);
+                    return (
+                      <button
+                        key={tick}
+                        type="button"
+                        onClick={() => clock.setBpm(tick)}
+                        style={{ left: `calc(8px + (100% - 16px) * ${fraction})` }}
+                        className={`${styles.tickBtn} ${
+                          Math.round(clock.bpm) === tick ? styles.tickBtnActive : ''
+                        } ${idx % 2 === 1 ? styles.tickAlt : ''}`}
+                      >
+                        <span className={styles.tickMark} />
+                        <span>{tick}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => clock.nudgeBpm(5)}
+                className={styles.nudgeBtn}
+                aria-label="Increase tempo by 5 BPM"
+              >
+                +5
+              </button>
+            </div>
+          )}
+
+          {practice.totalRecordedHits > 0 && (
+            <div className={styles.utilityActions}>
+              {!clock.isRunning && onAnalyseTake && (
+                <button type="button" onClick={onAnalyseTake} className={styles.analyseBtn}>
+                  Analyse
+                </button>
+              )}
+              <button type="button" onClick={practice.clearTake} className={styles.resetBtn}>
+                Reset
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

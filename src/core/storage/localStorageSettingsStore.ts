@@ -3,6 +3,7 @@ import {
   DEFAULT_TIME_SIGNATURE,
   clampBpm,
   type ClickSubdivision,
+  type ClockMode,
   type TimeSignature,
 } from '../clock';
 import type { NoteTerminology, SubdivisionMode } from '../timing';
@@ -20,6 +21,8 @@ export const PRACTICE_PREFS_STORAGE_KEY = 'drums.practicePrefs.v1';
 
 export const DEFAULT_CLOCK_PREFERENCES: StoredClockPreferences = {
   schemaVersion: 1,
+  clockMode: 'web-audio',
+  midiOutputId: '',
   bpm: DEFAULT_BPM,
   timeSignature: DEFAULT_TIME_SIGNATURE,
   subdivision: 1,
@@ -46,6 +49,10 @@ export const DEFAULT_PRACTICE_PREFERENCES: StoredPracticePreferences = {
   terminology: 'uk',
   rollingWindowSec: 30,
 };
+
+function isValidClockMode(value: unknown): value is ClockMode {
+  return value === 'web-audio' || value === 'midi-clock-out' || value === 'midi-clock-in';
+}
 
 function isValidTimeSignature(value: unknown): value is TimeSignature {
   if (typeof value !== 'object' || value === null) return false;
@@ -133,6 +140,13 @@ export class LocalStorageSettingsStore {
     }
     return {
       schemaVersion: 1,
+      clockMode: isValidClockMode(obj.clockMode)
+        ? obj.clockMode
+        : DEFAULT_CLOCK_PREFERENCES.clockMode,
+      midiOutputId:
+        typeof obj.midiOutputId === 'string'
+          ? obj.midiOutputId
+          : DEFAULT_CLOCK_PREFERENCES.midiOutputId,
       bpm: typeof obj.bpm === 'number' ? clampBpm(obj.bpm) : DEFAULT_CLOCK_PREFERENCES.bpm,
       timeSignature: isValidTimeSignature(obj.timeSignature)
         ? obj.timeSignature

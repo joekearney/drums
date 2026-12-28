@@ -106,6 +106,7 @@ export interface GroupToggleState {
 export type HardwareSyncStatus = 'idle' | 'syncing' | 'success' | 'error';
 
 export interface MidiSessionState {
+  readonly transport: MidiTransport;
   readonly connectionState: MidiConnectionState;
   readonly sysexEnabled: boolean;
   readonly error: string | null;
@@ -204,7 +205,10 @@ function summarizeEvent(
 
 export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionState {
   const initialPrefs = useMemo(() => loadKitPreferences(), []);
-  const transportRef = useRef<MidiTransport | null>(injectedTransport ?? null);
+  const transportRef = useRef<MidiTransport | null>(null);
+  if (!transportRef.current) {
+    transportRef.current = injectedTransport ?? new WebMidiTransport();
+  }
   const ownedTransport = injectedTransport === undefined;
   const learnRef = useRef(new MidiLearnController());
   const readerRef = useRef(new V51KitReader());
@@ -751,6 +755,7 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
   const overrideCount = useMemo(() => Object.keys(activeOverrides).length, [activeOverrides]);
 
   return {
+    transport: transportRef.current,
     connectionState,
     sysexEnabled,
     error,

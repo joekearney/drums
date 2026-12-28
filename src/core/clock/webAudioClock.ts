@@ -249,6 +249,7 @@ export class WebAudioClock implements ClockSource {
     const ctx = this.ctx;
     if (!ctx) {
       return {
+        mode: this.mode,
         contextState: 'uninitialized',
         sampleRate: null,
         currentTimeSec: null,
@@ -306,6 +307,7 @@ export class WebAudioClock implements ClockSource {
     }
 
     return {
+      mode: this.mode,
       contextState: ctx.state,
       sampleRate: ctx.sampleRate,
       currentTimeSec: Math.round(ctx.currentTime * 10000) / 10000,
@@ -341,6 +343,10 @@ export class WebAudioClock implements ClockSource {
       autoLatencyMs: this.autoLatencyMs,
       sinkId: this.sinkId,
       supportsSetSinkId: this.supportsSetSinkId,
+      midiOutputId: '',
+      resolvedMidiOutputName: null,
+      externalSyncStatus: 'idle',
+      detectedBpm: null,
       currentBar: this.currentBar,
       currentBeatInBar: this.currentBeatInBar,
     };

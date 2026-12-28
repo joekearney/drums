@@ -425,12 +425,17 @@ export function usePracticeSession(
       capturedAtIso: new Date().toISOString(),
       clockDiagnostics: clock.getDiagnostics(),
       clockState: {
+        mode: clock.mode,
         isRunning: clock.isRunning,
         bpm: clock.bpm,
         timeSignature: `${clock.timeSignature.numerator}/${clock.timeSignature.denominator}`,
         subdivision: clock.subdivision,
         currentBar: clock.currentBar,
         currentBeatInBar: clock.currentBeatInBar,
+        midiOutputId: clock.midiOutputId,
+        resolvedMidiOutputName: clock.resolvedMidiOutputName,
+        externalSyncStatus: clock.externalSyncStatus,
+        detectedBpm: clock.detectedBpm,
       },
       midi: {
         connectionState: midi.connectionState,

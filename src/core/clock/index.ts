@@ -12,6 +12,8 @@ export {
   timeSignatureKey,
 } from './beatTimeline';
 export { NoopHardwareSyncAdapter, type HardwareSyncAdapter } from './hardwareSyncAdapter';
+export { MidiClockIn, type MidiClockInOptions } from './midiClockIn';
+export { MIDI_CLOCK_PPQN, MidiClockOut, type MidiClockOutOptions } from './midiClockOut';
 export { MockClock, type MockClockOptions } from './mockClock';
 export { WebAudioClock, type WebAudioClockOptions } from './webAudioClock';
 export type {
@@ -27,5 +29,6 @@ export type {
   ClockSource,
   ClockState,
   ClockStateListener,
+  MidiClockInStatus,
   TimeSignature,
 } from './types';

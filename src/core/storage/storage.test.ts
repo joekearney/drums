@@ -424,13 +424,44 @@ describe('LocalStorageSettingsStore', () => {
 
     store.saveClockPreferences({
       ...DEFAULT_CLOCK_PREFERENCES,
+      clockMode: 'midi-clock-out',
+      midiOutputId: 'v51-out',
       bpm: 132,
       accentDownbeat: true,
       volume: 0.5,
     });
+    expect(store.loadClockPreferences().clockMode).toBe('midi-clock-out');
+    expect(store.loadClockPreferences().midiOutputId).toBe('v51-out');
     expect(store.loadClockPreferences().bpm).toBe(132);
     expect(store.loadClockPreferences().accentDownbeat).toBe(true);
     expect(store.loadClockPreferences().volume).toBe(0.5);
+
+    // Legacy drums.clockPrefs.v1 without clockMode / midiOutputId loads cleanly with defaults.
+    kv.setItem(
+      CLOCK_PREFS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: 1,
+        bpm: 110,
+        timeSignature: { numerator: 4, denominator: 4 },
+        subdivision: 1,
+        accentDownbeat: false,
+        volume: 0.7,
+        muted: false,
+        manualOffsetMs: 0,
+        sinkId: '',
+      }),
+    );
+    const legacyPrefs = store.loadClockPreferences();
+    expect(legacyPrefs.clockMode).toBe('web-audio');
+    expect(legacyPrefs.midiOutputId).toBe('');
+    expect(legacyPrefs.bpm).toBe(110);
+
+    // Invalid clockMode falls back safely to 'web-audio'.
+    kv.setItem(
+      CLOCK_PREFS_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_CLOCK_PREFERENCES, clockMode: 'bogus-clock' }),
+    );
+    expect(store.loadClockPreferences().clockMode).toBe('web-audio');
 
     store.saveKitPreferences({
       ...DEFAULT_KIT_PREFERENCES,
