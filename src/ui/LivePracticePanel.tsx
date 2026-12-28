@@ -84,36 +84,6 @@ export function LivePracticePanel({ clock, practice }: LivePracticePanelProps) {
             </span>
           </div>
         </div>
-
-        {practice.showLegend && (
-          <div className={styles.legend} aria-label="Chart legend">
-            <span className={styles.legendItem}>
-              <span className={styles.dotEarly} />
-              Early (&lt; −10 ms)
-            </span>
-            <span className={styles.legendItem}>
-              <span className={styles.bandGood} />
-              Good (±10 ms)
-            </span>
-            <span className={styles.legendItem}>
-              <span className={styles.dotLate} />
-              Late (&gt; +10 ms)
-            </span>
-            <span className={styles.legendItem}>
-              <span className={styles.spreadSwatch}>
-                <span className={styles.spreadMeanTick} />
-              </span>
-              ±1σ spread around μ (~68% of hits)
-            </span>
-            <span className={styles.legendItem}>
-              <span className={styles.boundarySwatch}>
-                <span className={styles.dashEarly} />
-                <span className={styles.dashLate} />
-              </span>
-              1/32 boundary (early / late)
-            </span>
-          </div>
-        )}
       </div>
     </section>
   );

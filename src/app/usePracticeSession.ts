@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { resolveKitNote, type InstrumentGroupId } from '../core/kit';
+import { getInstrumentGroup, resolveKitNote, type InstrumentGroupId } from '../core/kit';
 import {
   analyzeTimingHits,
   classifyTimingZone,
@@ -41,8 +41,12 @@ export interface PracticeStripPoint {
   readonly id: number;
   readonly timestampMs: number;
   readonly errorMs: number;
+  readonly errorPctOfSubdivision: number;
+  readonly bpmAtHit: number;
+  readonly gridBeatPosition: number;
   readonly velocity7: number;
   readonly groupId: InstrumentGroupId;
+  readonly groupLabel: string;
   readonly padLabel: string;
   readonly zone: TimingZone;
   readonly isOutlier: boolean;
@@ -59,8 +63,6 @@ export interface PracticeSessionState {
   readonly setTerminology: (terminology: NoteTerminology) => void;
   readonly rollingWindowSec: RollingWindowSec;
   readonly setRollingWindowSec: (windowSec: RollingWindowSec) => void;
-  readonly showLegend: boolean;
-  readonly setShowLegend: (show: boolean) => void;
   readonly isCountingIn: boolean;
   readonly displayBar: number | null;
   readonly analysis: TimingAnalysis;
@@ -123,7 +125,6 @@ export function usePracticeSession(
   const [rollingWindowSec, setRollingWindowSec] = useState<RollingWindowSec>(
     initialPrefs.rollingWindowSec,
   );
-  const [showLegend, setShowLegend] = useState<boolean>(initialPrefs.showLegend);
   const [recordedHits, setRecordedHits] = useState<readonly RecordedTakeHit[]>([]);
   const [activeCountInBeats, setActiveCountInBeats] = useState<number>(0);
   const [stopTimeMs, setStopTimeMs] = useState<number | null>(null);
@@ -147,9 +148,8 @@ export function usePracticeSession(
       showHitStrip,
       terminology,
       rollingWindowSec,
-      showLegend,
     });
-  }, [subdivisionMode, countInEnabled, showHitStrip, terminology, rollingWindowSec, showLegend]);
+  }, [subdivisionMode, countInEnabled, showHitStrip, terminology, rollingWindowSec]);
 
   useEffect(() => {
     const wasRunning = prevRunningRef.current;
@@ -272,16 +272,23 @@ export function usePracticeSession(
       terminology,
     );
 
-    const points: PracticeStripPoint[] = nextAnalysis.hits.map((q, index) => ({
-      id: includedIds[index] ?? index,
-      timestampMs: q.hit.timestampMs,
-      errorMs: q.errorMs,
-      velocity7: q.hit.velocity7,
-      groupId: q.hit.groupId ?? 'other',
-      padLabel: q.hit.padLabel ?? `Note ${q.hit.midiNote}`,
-      zone: classifyTimingZone(q.errorMs),
-      isOutlier: q.isOutlier,
-    }));
+    const points: PracticeStripPoint[] = nextAnalysis.hits.map((q, index) => {
+      const gid = q.hit.groupId ?? 'other';
+      return {
+        id: includedIds[index] ?? index,
+        timestampMs: q.hit.timestampMs,
+        errorMs: q.errorMs,
+        errorPctOfSubdivision: q.errorPctOfSubdivision,
+        bpmAtHit: q.hit.bpmAtHit,
+        gridBeatPosition: q.gridBeatPosition,
+        velocity7: q.hit.velocity7,
+        groupId: gid,
+        groupLabel: getInstrumentGroup(gid).label,
+        padLabel: q.hit.padLabel ?? `Note ${q.hit.midiNote}`,
+        zone: classifyTimingZone(q.errorMs),
+        isOutlier: q.isOutlier,
+      };
+    });
 
     const latest =
       nextAnalysis.hits.length > 0
@@ -433,8 +440,6 @@ export function usePracticeSession(
     setTerminology,
     rollingWindowSec,
     setRollingWindowSec,
-    showLegend,
-    setShowLegend,
     isCountingIn,
     displayBar,
     analysis,

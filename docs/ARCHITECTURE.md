@@ -88,8 +88,8 @@ flowchart TD
 - Quantizer (`quantizer.ts`): `quantizeHit` / `quantizeHits` snap to nearest slot on `SubdivisionGrid` (`1 | 2 | 3 | 4 | 6`), emitting signed `errorMs`, `errorPctOfSubdivision`, `subdivisionDurationMs`, snapped `barIndex` (early Beat 1 pickups stay in bar `0`), and `isOutlier`.
 - Auto-subdivision (`subdivisionDetector.ts`): `detectSubdivision` compares Straight (`4`/beat) vs. Triplet (`3` or `6`/beat) using RMS error with a mild Straight prior (and `SEXTUPLET_MAX_PCT_RMS` guard so high-jitter straight fills stay on `4`), plus manual override (`1 | 2 | 3 | 4 | 6`).
 - Stats & histograms (`stats.ts`):
-  - `computeTimingStats` → `TimingStats`: `count`, `meanMs`, `stdDevMs`, `medianMs`, `iqrMs`, `pctWithin10ms`, `pctWithin20ms`, `outlierCount`, and matching `% of subdivision` metrics.
-  - `buildTimingHistogram` → `HistogramData`: odd-count symmetric bins centered at `0` (Early ← `0` → Late) with `underflowCount`, `overflowCount`, `mean`, `stdDev`, and `median`.
+  - `computeTimingStats` → `TimingStats`: `count`, `meanMs`, `stdDevMs`, `medianMs`, `q1Ms`, `q3Ms`, `iqrMs`, `pctWithin10ms`, `pctWithin20ms`, `outlierCount`, and matching `% of subdivision` metrics.
+  - `buildTimingHistogram` → `HistogramData`: odd-count symmetric bins centered at `0` (Early ← `0` → Late) with `underflowCount`, `overflowCount`, `mean`, `stdDev`, `median`, `q1`, and `q3`.
   - `computeDriftByBar` → `DriftPoint[]`: per-bar `{ barIndex, meanMs, stdDevMs, medianMs, count }`.
   - `analyzeTimingHits` → `TimingAnalysis` orchestrating detection, quantization, stats, `ms`/`%` histograms, and drift.
   - Display & window helpers (`stats.ts`): `computeChartRangeMs` (starts at a tempo-relative `±30–50 ms` and expands adaptively with wider hits), `computeMusicalBoundaries` (UK/US `NoteTerminology`, keeping `1/32` concise), `computeNiceAxisTicks` (symmetric round x-axis ticks down to `10 ms` steps), `getSubdivisionLabel`, and `trimHitsToRecentWindow` (hit-driven rolling window that pauses when stopped).
@@ -125,6 +125,6 @@ flowchart TD
 ### `src/ui/charts` (M4 Implemented; M5 Planned)
 
 - `themeColors.ts`: reads semantic `--color-timing-*` and `--color-group-*` CSS tokens cleanly for canvas rendering.
-- `HitStripCanvas` (M4): optional (default on) frameless HTML5 `<canvas>` driven by `requestAnimationFrame` while running (pauses scrolling `1 s` after last hit; static frame when stopped) with DPR scaling, `ResizeObserver`, `data-theme` `MutationObserver`, round vertical axis labels, beat-aligned vertical gridlines (bold bar lines only when `accentDownbeat` is enabled), and early/late color-matched horizontal musical boundaries.
-- `TimingHistogramSvg` (M4): purpose-built React SVG symmetric histogram (`0 ms` center, green `±10 ms` good band, subtle `±1σ` band, round axis ticks via `computeNiceAxisTicks`, median marker, early/late color-matched dashed musical boundaries, underflow/overflow edge pills) accepting pure `HistogramData` props.
+- `HitStripCanvas` (M4): optional (default on) frameless HTML5 `<canvas>` driven by `requestAnimationFrame` while running (pauses scrolling `1 s` after last hit; static frame when stopped) with DPR scaling, `ResizeObserver`, `data-theme` `MutationObserver`, round vertical axis labels, beat-aligned vertical gridlines (bold bar lines only when `accentDownbeat` is enabled), early/late color-matched horizontal musical boundaries, and hover/tap hit inspection tooltips.
+- `TimingHistogramSvg` (M4): purpose-built React SVG symmetric histogram (`0 ms` center, green `±10 ms` good band, `[Q1, Q3]` IQR horizontal interval bar + Median tick, round axis ticks via `computeNiceAxisTicks`, early/late color-matched dashed musical boundaries, underflow/overflow edge pills) accepting pure `HistogramData` props.
 - `DriftTimelineSvg` (M5 — planned): React SVG bar-by-bar drift timeline accepting pure `DriftPoint[]` props.

@@ -5,8 +5,12 @@ export interface HitStripPoint {
   readonly id: number;
   readonly timestampMs: number;
   readonly errorMs: number;
+  readonly errorPctOfSubdivision: number;
+  readonly bpmAtHit: number;
+  readonly gridBeatPosition: number;
   readonly velocity7: number;
   readonly groupId: InstrumentGroupId;
+  readonly groupLabel: string;
   readonly padLabel: string;
   readonly zone: TimingZone;
   readonly isOutlier: boolean;

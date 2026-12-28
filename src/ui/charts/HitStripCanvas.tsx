@@ -1,5 +1,11 @@
-import { useEffect, useRef } from 'react';
-import type { InstrumentGroupId } from '../../core/kit';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+} from 'react';
 import { classifyTimingZone, computeNiceAxisTicks, type MusicalBoundary } from '../../core/timing';
 import {
   getTimingZoneColor,
@@ -12,7 +18,7 @@ import styles from './HitStripCanvas.module.css';
 export interface HitStripLastReadout {
   readonly errorMs: number;
   readonly padLabel: string;
-  readonly groupId: InstrumentGroupId;
+  readonly groupId: HitStripPoint['groupId'];
 }
 
 export interface HitStripBeatSnapshot {
@@ -36,9 +42,18 @@ export interface HitStripCanvasProps {
   readonly lastHitReadout?: HitStripLastReadout | null;
 }
 
+interface RenderedHitMarker {
+  readonly point: HitStripPoint;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+}
+
 const DEFAULT_WINDOW_MS = 8000;
 const DEFAULT_RANGE_MS = 50;
 const IDLE_PAUSE_MS = 1000;
+const HOVER_HIT_RADIUS_PX = 18;
+const CLICK_HIT_RADIUS_PX = 24;
 const PADDING_LEFT = 76;
 const PADDING_RIGHT = 52;
 const PADDING_TOP = 18;
@@ -48,6 +63,12 @@ function formatSignedMs(value: number): string {
   const rounded = Math.round(value * 10) / 10;
   const safe = rounded === 0 ? 0 : rounded;
   return `${safe > 0 ? '+' : ''}${safe.toFixed(1)} ms`;
+}
+
+function formatSignedPct(value: number): string {
+  const rounded = Math.round(value);
+  const safe = rounded === 0 ? 0 : rounded;
+  return `${safe > 0 ? '+' : ''}${safe}%`;
 }
 
 function drawFrame(
@@ -64,7 +85,10 @@ function drawFrame(
   fallbackBpm: number,
   fallbackBeatsPerBar: number,
   accentDownbeat: boolean,
-): void {
+  activeHitId: number | null,
+): RenderedHitMarker[] {
+  const rendered: RenderedHitMarker[] = [];
+
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = palette.bgInset;
   ctx.fillRect(0, 0, width, height);
@@ -216,11 +240,12 @@ function drawFrame(
     const zoneColor = getTimingZoneColor(palette, point.zone);
     const groupColor = palette.groups[point.groupId];
     const radius = 4.5 + (Math.max(0, Math.min(127, point.velocity7)) / 127) * 3;
+    const isSelected = activeHitId !== null && point.id === activeHitId;
 
     // Stem from 0 ms center line to hit point.
     ctx.strokeStyle = zoneColor;
-    ctx.globalAlpha = 0.55;
-    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = isSelected ? 0.95 : 0.55;
+    ctx.lineWidth = isSelected ? 2 : 1.5;
     ctx.beginPath();
     ctx.moveTo(x, centerY);
     ctx.lineTo(x, y);
@@ -250,6 +275,16 @@ function drawFrame(
       ctx.strokeStyle = groupColor;
       ctx.stroke();
     }
+
+    if (isSelected) {
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
+      ctx.strokeStyle = palette.timingZeroLine;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    rendered.push({ point, x, y, radius });
   }
 
   ctx.restore();
@@ -261,6 +296,28 @@ function drawFrame(
   ctx.moveTo(plotRight + 0.5, plotTop);
   ctx.lineTo(plotRight + 0.5, plotBottom);
   ctx.stroke();
+
+  return rendered;
+}
+
+function findNearestMarker(
+  markers: readonly RenderedHitMarker[],
+  x: number,
+  y: number,
+  maxDistPx: number,
+): RenderedHitMarker | null {
+  let best: RenderedHitMarker | null = null;
+  let bestDistSq = maxDistPx * maxDistPx;
+  for (const m of markers) {
+    const dx = m.x - x;
+    const dy = m.y - y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq <= bestDistSq) {
+      bestDistSq = distSq;
+      best = m;
+    }
+  }
+  return best;
 }
 
 export function HitStripCanvas({
@@ -288,6 +345,24 @@ export function HitStripCanvas({
   const sizeRef = useRef({ width: 0, height: 0 });
   const referenceTimeRef = useRef(referenceTimeMs);
   referenceTimeRef.current = referenceTimeMs;
+  const renderedMarkersRef = useRef<RenderedHitMarker[]>([]);
+
+  const [hovered, setHovered] = useState<RenderedHitMarker | null>(null);
+  const [pinned, setPinned] = useState<RenderedHitMarker | null>(null);
+  const activeMarker = pinned ?? hovered;
+  const activeHitIdRef = useRef<number | null>(null);
+  activeHitIdRef.current = activeMarker?.point.id ?? null;
+
+  useEffect(() => {
+    if (!pinned) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPinned(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pinned]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -324,7 +399,7 @@ export function HitStripCanvas({
         ? Math.min(rawNowMs, lastPoint.timestampMs + IDLE_PAUSE_MS)
         : rawNowMs;
       const beatSnapshot = getBeatRef.current ? getBeatRef.current(nowMs) : null;
-      drawFrame(
+      renderedMarkersRef.current = drawFrame(
         ctx,
         width,
         height,
@@ -338,6 +413,7 @@ export function HitStripCanvas({
         fallbackBpm,
         fallbackBeatsPerBar,
         accentDownbeat,
+        activeHitIdRef.current,
       );
     };
 
@@ -377,7 +453,7 @@ export function HitStripCanvas({
             ? Math.min(rawNowMs, lastPoint.timestampMs + IDLE_PAUSE_MS)
             : rawNowMs;
           const beatSnapshot = getBeatRef.current ? getBeatRef.current(nowMs) : null;
-          drawFrame(
+          renderedMarkersRef.current = drawFrame(
             ctx,
             width,
             height,
@@ -391,6 +467,7 @@ export function HitStripCanvas({
             fallbackBpm,
             fallbackBeatsPerBar,
             accentDownbeat,
+            activeHitIdRef.current,
           );
         }
         rafId = requestAnimationFrame(tick);
@@ -415,7 +492,33 @@ export function HitStripCanvas({
     accentDownbeat,
     points,
     referenceTimeMs,
+    activeMarker?.point.id,
   ]);
+
+  const handlePointerMove = useCallback((e: PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType !== 'mouse') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const nearest = findNearestMarker(renderedMarkersRef.current, x, y, HOVER_HIT_RADIUS_PX);
+    setHovered((prev) => (prev?.point.id === nearest?.point.id ? prev : nearest));
+  }, []);
+
+  const handlePointerLeave = useCallback(() => {
+    setHovered(null);
+  }, []);
+
+  const handleClick = useCallback((e: MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const nearest = findNearestMarker(renderedMarkersRef.current, x, y, CLICK_HIT_RADIUS_PX);
+    if (!nearest) {
+      setPinned(null);
+      return;
+    }
+    setPinned((prev) => (prev?.point.id === nearest.point.id ? null : nearest));
+  }, []);
 
   const readoutZone = lastHitReadout ? classifyTimingZone(lastHitReadout.errorMs) : null;
   const readoutToneClass =
@@ -425,10 +528,32 @@ export function HitStripCanvas({
         ? styles.readoutLate
         : styles.readoutOnTime;
 
+  const tooltipZoneClass =
+    activeMarker?.point.zone === 'early'
+      ? styles.readoutEarly
+      : activeMarker?.point.zone === 'late'
+        ? styles.readoutLate
+        : styles.readoutOnTime;
+
+  const hostWidth = sizeRef.current.width;
+  const hostHeight = sizeRef.current.height;
+  const tooltipStyle = activeMarker
+    ? {
+        left:
+          hostWidth > 0 && activeMarker.x > hostWidth * 0.62
+            ? Math.max(8, activeMarker.x - 210)
+            : Math.min(Math.max(8, hostWidth - 220), activeMarker.x + 14),
+        top:
+          hostHeight > 0 && activeMarker.y > hostHeight * 0.55
+            ? Math.max(8, activeMarker.y - 86)
+            : Math.min(Math.max(8, hostHeight - 92), activeMarker.y + 12),
+      }
+    : undefined;
+
   return (
     <div className={styles.wrapper}>
       <div className={styles.header}>
-        <span className={styles.title}>Live Hit Strip</span>
+        <span className={styles.title}>Live hit strip</span>
 
         <div className={styles.readout}>
           {lastHitReadout ? (
@@ -447,10 +572,41 @@ export function HitStripCanvas({
       <div ref={hostRef} className={styles.canvasHost}>
         <canvas
           ref={canvasRef}
-          className={styles.canvas}
+          onPointerMove={handlePointerMove}
+          onPointerLeave={handlePointerLeave}
+          onClick={handleClick}
+          className={`${styles.canvas} ${hovered ? styles.canvasInteractive : ''}`}
           role="img"
           aria-label="Live scrolling timing hit strip"
         />
+
+        {activeMarker && (
+          <div className={styles.tooltip} style={tooltipStyle}>
+            <div className={styles.tooltipTop}>
+              <span className={styles.tooltipPad}>{activeMarker.point.padLabel}</span>
+              {activeMarker.point.isOutlier ? (
+                <span className={styles.tooltipOutlier}>Outlier</span>
+              ) : (
+                <span className={styles.tooltipGroup}>{activeMarker.point.groupLabel}</span>
+              )}
+            </div>
+            <div className={styles.tooltipErrorRow}>
+              <span className={`${styles.tooltipError} ${tooltipZoneClass ?? ''}`}>
+                {formatSignedMs(activeMarker.point.errorMs)}
+              </span>
+              <span className={styles.tooltipPct}>
+                {formatSignedPct(activeMarker.point.errorPctOfSubdivision)} of grid
+              </span>
+            </div>
+            <div className={styles.tooltipMeta}>
+              vel {activeMarker.point.velocity7} · {activeMarker.point.bpmAtHit} bpm · beat{' '}
+              {(Math.round(activeMarker.point.gridBeatPosition * 100) / 100).toString()}
+            </div>
+            {pinned && (
+              <span className={styles.tooltipHint}>Pinned · click empty area to close</span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

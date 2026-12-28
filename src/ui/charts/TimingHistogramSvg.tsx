@@ -13,10 +13,10 @@ export interface TimingHistogramSvgProps {
 }
 
 const VIEW_WIDTH = 560;
-const VIEW_HEIGHT = 228;
+const VIEW_HEIGHT = 248;
 const MARGIN_LEFT = 24;
 const MARGIN_RIGHT = 24;
-const MARGIN_TOP = 38;
+const MARGIN_TOP = 56;
 const MARGIN_BOTTOM = 42;
 const PLOT_WIDTH = VIEW_WIDTH - MARGIN_LEFT - MARGIN_RIGHT;
 const PLOT_HEIGHT = VIEW_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM;
@@ -54,10 +54,13 @@ export function TimingHistogramSvg({
   };
 
   const zeroX = xForValue(0);
-  const meanX = xForValue(data.mean);
-  const bandLeft = xForValue(data.mean - data.stdDev);
-  const bandRight = xForValue(data.mean + data.stdDev);
-  const bandWidth = Math.max(0, bandRight - bandLeft);
+  const medianX = xForValue(data.median);
+  const q1X = xForValue(data.q1);
+  const q3X = xForValue(data.q3);
+  const iqrValue = Math.max(0, data.q3 - data.q1);
+  const iqrBoxY = MARGIN_TOP - 28;
+  const iqrBoxH = 8;
+  const iqrLabelX = Math.max(MARGIN_LEFT + 82, Math.min(VIEW_WIDTH - MARGIN_RIGHT - 82, medianX));
 
   const ticks = computeNiceAxisTicks(range);
   const barGap = 1.5;
@@ -123,33 +126,6 @@ export function TimingHistogramSvg({
               height={PLOT_HEIGHT}
               className={styles.goodBand}
             />
-          )}
-
-          {/* ±1σ band around mean */}
-          {data.totalCount >= 2 && bandWidth > 0 && (
-            <g>
-              <rect
-                x={bandLeft}
-                y={MARGIN_TOP}
-                width={bandWidth}
-                height={PLOT_HEIGHT}
-                className={styles.stdBand}
-              />
-              <line
-                x1={bandLeft}
-                y1={MARGIN_TOP}
-                x2={bandLeft}
-                y2={PLOT_BOTTOM}
-                className={styles.stdBandEdge}
-              />
-              <line
-                x1={bandRight}
-                y1={MARGIN_TOP}
-                x2={bandRight}
-                y2={PLOT_BOTTOM}
-                className={styles.stdBandEdge}
-              />
-            </g>
           )}
 
           {/* Histogram bars */}
@@ -235,29 +211,60 @@ export function TimingHistogramSvg({
             className={styles.baseline}
           />
 
-          {/* Mean (μ) and std dev (σ) marker + label */}
+          {/* Median + IQR ([Q1, Q3]) horizontal interval bar above the plot */}
           {data.totalCount > 0 && (
             <g>
               <line
-                x1={meanX}
+                x1={medianX}
                 y1={MARGIN_TOP}
-                x2={meanX}
+                x2={medianX}
                 y2={PLOT_BOTTOM}
-                className={styles.meanLine}
+                className={styles.medianDropLine}
               />
-              <polygon
-                points={`${meanX},${MARGIN_TOP + 2} ${meanX - 5},${MARGIN_TOP - 6} ${meanX + 5},${MARGIN_TOP - 6}`}
-                className={styles.meanMarker}
+              {data.totalCount >= 2 && (
+                <>
+                  <rect
+                    x={q1X}
+                    y={iqrBoxY}
+                    width={Math.max(2, q3X - q1X)}
+                    height={iqrBoxH}
+                    rx={2}
+                    className={styles.iqrBox}
+                  >
+                    <title>{`Q1 ${formatSignedValue(data.q1, data.unit)} to Q3 ${formatSignedValue(data.q3, data.unit)} (IQR ${iqrValue.toFixed(1)} ${unitSuffix})`}</title>
+                  </rect>
+                  <line
+                    x1={q1X}
+                    y1={iqrBoxY - 2}
+                    x2={q1X}
+                    y2={iqrBoxY + iqrBoxH + 2}
+                    className={styles.iqrCap}
+                  />
+                  <line
+                    x1={q3X}
+                    y1={iqrBoxY - 2}
+                    x2={q3X}
+                    y2={iqrBoxY + iqrBoxH + 2}
+                    className={styles.iqrCap}
+                  />
+                </>
+              )}
+              <line
+                x1={medianX}
+                y1={iqrBoxY - 3}
+                x2={medianX}
+                y2={iqrBoxY + iqrBoxH + 3}
+                className={styles.medianTick}
               />
               <text
-                x={Math.max(MARGIN_LEFT + 76, Math.min(VIEW_WIDTH - MARGIN_RIGHT - 76, meanX))}
-                y={MARGIN_TOP - 20}
+                x={iqrLabelX}
+                y={iqrBoxY - 9}
                 textAnchor="middle"
-                className={styles.meanLabel}
+                className={styles.intervalLabel}
               >
                 {data.totalCount >= 2
-                  ? `μ ${formatSignedValue(data.mean, data.unit)} · σ ${(Math.round(data.stdDev * 10) / 10).toFixed(1)}${data.unit === 'pct' ? '%' : ' ms'}`
-                  : `μ ${formatSignedValue(data.mean, data.unit)}`}
+                  ? `Median ${formatSignedValue(data.median, data.unit)} · IQR ${(Math.round(iqrValue * 10) / 10).toFixed(1)}${data.unit === 'pct' ? '%' : ' ms'}`
+                  : `Median ${formatSignedValue(data.median, data.unit)}`}
               </text>
             </g>
           )}

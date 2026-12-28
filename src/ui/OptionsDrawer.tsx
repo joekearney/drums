@@ -195,21 +195,6 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
 
           <div className={styles.row}>
             <div className={styles.labelGroup}>
-              <span className={styles.label}>Chart legend</span>
-              <span className={styles.hint}>Explain colours, ±1σ spread, and 1/32 lines</span>
-            </div>
-            <button
-              type="button"
-              aria-pressed={practice.showLegend}
-              onClick={() => practice.setShowLegend(!practice.showLegend)}
-              className={`${styles.toggleBtn} ${practice.showLegend ? styles.toggleBtnOn : ''}`}
-            >
-              {practice.showLegend ? 'On' : 'Off'}
-            </button>
-          </div>
-
-          <div className={styles.row}>
-            <div className={styles.labelGroup}>
               <span className={styles.label}>Terminology</span>
               <span className={styles.hint}>Quaver / Semiquaver vs 8th / 16th</span>
             </div>

@@ -19,11 +19,14 @@ function statusClassName(state: MidiSessionState['connectionState']): string {
 export interface KitPracticeShellProps {
   readonly midi: MidiSessionState;
   readonly wakeLockActive?: boolean;
+  readonly helpOpen: boolean;
   readonly optionsOpen: boolean;
   readonly debugOpen: boolean;
+  readonly onToggleHelp: () => void;
   readonly onToggleOptions: () => void;
   readonly onToggleDebug: () => void;
   readonly headerSlot?: ReactNode;
+  readonly helpSlot?: ReactNode;
   readonly optionsSlot?: ReactNode;
   readonly debugSlot?: ReactNode;
   readonly practiceSlot?: ReactNode;
@@ -32,11 +35,14 @@ export interface KitPracticeShellProps {
 export function KitPracticeShell({
   midi,
   wakeLockActive = false,
+  helpOpen,
   optionsOpen,
   debugOpen,
+  onToggleHelp,
   onToggleOptions,
   onToggleDebug,
   headerSlot,
+  helpSlot,
   optionsSlot,
   debugSlot,
   practiceSlot,
@@ -64,6 +70,14 @@ export function KitPracticeShell({
           <div className={styles.toolbar}>
             <button
               type="button"
+              aria-expanded={helpOpen}
+              onClick={onToggleHelp}
+              className={`${styles.btn} ${helpOpen ? styles.btnActive : ''}`}
+            >
+              Help
+            </button>
+            <button
+              type="button"
               aria-expanded={optionsOpen}
               onClick={onToggleOptions}
               className={`${styles.btn} ${optionsOpen ? styles.btnActive : ''}`}
@@ -85,6 +99,7 @@ export function KitPracticeShell({
 
         {midi.error && <div className={styles.bannerError}>{midi.error}</div>}
 
+        {helpOpen && helpSlot}
         {optionsOpen && optionsSlot}
         {debugOpen && debugSlot}
 

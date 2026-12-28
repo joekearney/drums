@@ -48,11 +48,13 @@ function computeBasicSummary(values: readonly number[]): {
   mean: number;
   stdDev: number;
   median: number;
+  q1: number;
+  q3: number;
   iqr: number;
 } {
   const n = values.length;
   if (n === 0) {
-    return { mean: 0, stdDev: 0, median: 0, iqr: 0 };
+    return { mean: 0, stdDev: 0, median: 0, q1: 0, q3: 0, iqr: 0 };
   }
 
   let sum = 0;
@@ -77,6 +79,8 @@ function computeBasicSummary(values: readonly number[]): {
     mean: normalizeZero(mean),
     stdDev: normalizeZero(stdDev),
     median: normalizeZero(median),
+    q1: normalizeZero(q1),
+    q3: normalizeZero(q3),
     iqr: normalizeZero(q3 - q1),
   };
 }
@@ -96,6 +100,8 @@ export function computeTimingStats(hits: readonly QuantizedHit[]): TimingStats {
       meanMs: 0,
       stdDevMs: 0,
       medianMs: 0,
+      q1Ms: 0,
+      q3Ms: 0,
       iqrMs: 0,
       pctWithin10ms: 0,
       pctWithin20ms: 0,
@@ -127,6 +133,8 @@ export function computeTimingStats(hits: readonly QuantizedHit[]): TimingStats {
     meanMs: msSummary.mean,
     stdDevMs: msSummary.stdDev,
     medianMs: msSummary.median,
+    q1Ms: msSummary.q1,
+    q3Ms: msSummary.q3,
     iqrMs: msSummary.iqr,
     pctWithin10ms: (within10 / count) * 100,
     pctWithin20ms: (within20 / count) * 100,
@@ -230,6 +238,8 @@ export function buildTimingHistogram(
     mean: summary.mean,
     stdDev: summary.stdDev,
     median: summary.median,
+    q1: summary.q1,
+    q3: summary.q3,
   };
 }
 

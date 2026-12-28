@@ -88,6 +88,7 @@ describe('quantizeHit / quantizeHits', () => {
     expect(earlyStats.pctWithin20ms).toBe(100);
 
     const earlyHist = buildTimingHistogram(earlyHits);
+    expect(earlyHist.q3 - earlyHist.q1).toBeCloseTo(earlyStats.iqrMs, 6);
     const targetEarlyBin = earlyHist.bins.find((b) => b.min <= -12 && -12 < b.max);
     expect(targetEarlyBin?.count).toBe(earlyHits.length);
     expect(targetEarlyBin?.zone).toBe('early');
@@ -217,6 +218,8 @@ describe('histogram, stats, drift, and empty input handling', () => {
       meanMs: 0,
       stdDevMs: 0,
       medianMs: 0,
+      q1Ms: 0,
+      q3Ms: 0,
       iqrMs: 0,
       pctWithin10ms: 0,
       pctWithin20ms: 0,

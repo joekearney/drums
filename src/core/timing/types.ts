@@ -46,6 +46,8 @@ export interface TimingStats {
   readonly meanMs: number;
   readonly stdDevMs: number;
   readonly medianMs: number;
+  readonly q1Ms: number;
+  readonly q3Ms: number;
   readonly iqrMs: number;
   readonly pctWithin10ms: number;
   readonly pctWithin20ms: number;
@@ -79,6 +81,8 @@ export interface HistogramData {
   readonly mean: number;
   readonly stdDev: number;
   readonly median: number;
+  readonly q1: number;
+  readonly q3: number;
 }
 
 export interface DriftPoint {

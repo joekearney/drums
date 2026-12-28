@@ -77,3 +77,85 @@
   width: 100%;
   height: 100%;
 }
+
+.canvasInteractive {
+  cursor: pointer;
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 5;
+  min-width: 11.5rem;
+  max-width: 15.5rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-bg-surface-elevated);
+  box-shadow: var(--shadow-panel);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tooltipTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tooltipPad {
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.tooltipGroup {
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-default);
+  background-color: var(--color-bg-inset);
+  color: var(--color-text-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.tooltipOutlier {
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-danger-border);
+  background-color: var(--color-danger-bg);
+  color: var(--color-danger-text);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.tooltipErrorRow {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+}
+
+.tooltipError {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.tooltipPct {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.tooltipMeta {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--color-text-secondary);
+}
+
+.tooltipHint {
+  font-size: 0.625rem;
+  color: var(--color-text-faint);
+}
