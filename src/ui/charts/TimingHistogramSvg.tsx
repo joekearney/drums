@@ -13,10 +13,10 @@ export interface TimingHistogramSvgProps {
 }
 
 const VIEW_WIDTH = 560;
-const VIEW_HEIGHT = 248;
+const VIEW_HEIGHT = 216;
 const MARGIN_LEFT = 24;
 const MARGIN_RIGHT = 24;
-const MARGIN_TOP = 56;
+const MARGIN_TOP = 26;
 const MARGIN_BOTTOM = 42;
 const PLOT_WIDTH = VIEW_WIDTH - MARGIN_LEFT - MARGIN_RIGHT;
 const PLOT_HEIGHT = VIEW_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM;
@@ -58,9 +58,7 @@ export function TimingHistogramSvg({
   const q1X = xForValue(data.q1);
   const q3X = xForValue(data.q3);
   const iqrValue = Math.max(0, data.q3 - data.q1);
-  const iqrBoxY = MARGIN_TOP - 28;
-  const iqrBoxH = 8;
-  const iqrLabelX = Math.max(MARGIN_LEFT + 82, Math.min(VIEW_WIDTH - MARGIN_RIGHT - 82, medianX));
+  const iqrY = MARGIN_TOP + 7;
 
   const ticks = computeNiceAxisTicks(range);
   const barGap = 1.5;
@@ -77,8 +75,17 @@ export function TimingHistogramSvg({
           Timing Distribution ({data.unit === 'pct' ? '% of subdivision' : 'ms'})
         </span>
         <div className={styles.edgeCounts}>
+          {data.totalCount >= 2 && (
+            <span className={styles.boundaryKey}>
+              IQR {(Math.round(iqrValue * 10) / 10).toFixed(1)}
+              {data.unit === 'pct' ? '%' : ' ms'}
+            </span>
+          )}
           {data.unit === 'ms' && boundaryKeyText && (
-            <span className={styles.boundaryKey}>{boundaryKeyText}</span>
+            <span className={styles.boundaryKey}>
+              {data.totalCount >= 2 ? '· ' : ''}
+              {boundaryKeyText}
+            </span>
           )}
           {data.underflowCount > 0 && (
             <span className={`${styles.edgePill} ${styles.edgePillEarly}`}>
@@ -211,61 +218,27 @@ export function TimingHistogramSvg({
             className={styles.baseline}
           />
 
-          {/* Median + IQR ([Q1, Q3]) horizontal interval bar above the plot */}
+          {/* Subtle hairline Median + IQR ([Q1, Q3]) whisker tucked inside top of plot */}
           {data.totalCount > 0 && (
             <g>
               <line
                 x1={medianX}
-                y1={MARGIN_TOP}
+                y1={iqrY}
                 x2={medianX}
                 y2={PLOT_BOTTOM}
                 className={styles.medianDropLine}
               />
               {data.totalCount >= 2 && (
-                <>
-                  <rect
-                    x={q1X}
-                    y={iqrBoxY}
-                    width={Math.max(2, q3X - q1X)}
-                    height={iqrBoxH}
-                    rx={2}
-                    className={styles.iqrBox}
-                  >
-                    <title>{`Q1 ${formatSignedValue(data.q1, data.unit)} to Q3 ${formatSignedValue(data.q3, data.unit)} (IQR ${iqrValue.toFixed(1)} ${unitSuffix})`}</title>
-                  </rect>
-                  <line
-                    x1={q1X}
-                    y1={iqrBoxY - 2}
-                    x2={q1X}
-                    y2={iqrBoxY + iqrBoxH + 2}
-                    className={styles.iqrCap}
-                  />
-                  <line
-                    x1={q3X}
-                    y1={iqrBoxY - 2}
-                    x2={q3X}
-                    y2={iqrBoxY + iqrBoxH + 2}
-                    className={styles.iqrCap}
-                  />
-                </>
+                <g>
+                  <title>{`Q1 ${formatSignedValue(data.q1, data.unit)} · Median ${formatSignedValue(data.median, data.unit)} · Q3 ${formatSignedValue(data.q3, data.unit)} (IQR ${iqrValue.toFixed(1)} ${unitSuffix})`}</title>
+                  <line x1={q1X} y1={iqrY} x2={q3X} y2={iqrY} className={styles.iqrLine} />
+                  <line x1={q1X} y1={iqrY - 3} x2={q1X} y2={iqrY + 3} className={styles.iqrCap} />
+                  <line x1={q3X} y1={iqrY - 3} x2={q3X} y2={iqrY + 3} className={styles.iqrCap} />
+                </g>
               )}
-              <line
-                x1={medianX}
-                y1={iqrBoxY - 3}
-                x2={medianX}
-                y2={iqrBoxY + iqrBoxH + 3}
-                className={styles.medianTick}
-              />
-              <text
-                x={iqrLabelX}
-                y={iqrBoxY - 9}
-                textAnchor="middle"
-                className={styles.intervalLabel}
-              >
-                {data.totalCount >= 2
-                  ? `Median ${formatSignedValue(data.median, data.unit)} · IQR ${(Math.round(iqrValue * 10) / 10).toFixed(1)}${data.unit === 'pct' ? '%' : ' ms'}`
-                  : `Median ${formatSignedValue(data.median, data.unit)}`}
-              </text>
+              <circle cx={medianX} cy={iqrY} r={3} className={styles.medianDot}>
+                <title>{`Median ${formatSignedValue(data.median, data.unit)}`}</title>
+              </circle>
             </g>
           )}
 

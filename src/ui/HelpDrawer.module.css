@@ -136,18 +136,32 @@
 .iqrSwatch {
   position: relative;
   width: 1.5rem;
-  height: 0.55rem;
-  border-radius: 2px;
-  background-color: var(--color-bg-control);
-  border: 1.5px solid var(--color-text-secondary);
+  height: 0.6rem;
+  border-left: 1.25px solid var(--color-text-secondary);
+  border-right: 1.25px solid var(--color-text-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
+.iqrSwatch::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background-color: var(--color-text-secondary);
+  opacity: 0.55;
+}
+
 .iqrMedianTick {
-  width: 2px;
-  height: 0.9rem;
+  position: relative;
+  z-index: 1;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: var(--radius-full);
   background-color: var(--color-text-primary);
 }
 
