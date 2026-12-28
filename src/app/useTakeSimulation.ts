@@ -83,22 +83,43 @@ export function storedTakeToReplaySequence(take: StoredTake): MidiReplaySequence
   };
 }
 
+function shouldIgnoreSpacebar(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON') {
+    return true;
+  }
+  return target.isContentEditable;
+}
+
 export interface UseTakeSimulationOptions {
   readonly replayTransport: TakeReplayMidiTransport;
   readonly clock: ClockControllerState;
   readonly practice: PracticeSessionState;
   readonly midi: MidiSessionState;
+  readonly armedTake?: StoredTake | null;
+  readonly armedTakeLoading?: boolean;
+  readonly armedTakeNotFoundId?: string | null;
+  readonly onExitSimulation?: () => void;
 }
 
 export interface TakeSimulationState extends TakeReplayStatus {
   readonly canSimulate: boolean;
   readonly blockedReason: string | null;
+  readonly armedTake: StoredTake | null;
+  readonly armedTakeLoading: boolean;
+  readonly armedTakeNotFoundId: string | null;
+  readonly hasRunCurrentArmedTake: boolean;
   readonly synthMuted: boolean;
   readonly setSynthMuted: (muted: boolean) => void;
   readonly toggleSynthMuted: () => void;
   readonly startSimulation: (take: StoredTake) => Promise<void>;
   readonly startDemoSimulation: () => Promise<void>;
   readonly stopSimulation: () => void;
+  readonly toggleSimulation: () => void;
+  readonly exitSimulation: () => void;
   readonly isTakeSimulated: (takeId: string) => boolean;
 }
 
@@ -107,10 +128,16 @@ export function useTakeSimulation({
   clock,
   practice,
   midi,
+  armedTake = null,
+  armedTakeLoading = false,
+  armedTakeNotFoundId = null,
+  onExitSimulation,
 }: UseTakeSimulationOptions): TakeSimulationState {
   const [status, setStatus] = useState<TakeReplayStatus>(() => replayTransport.getReplayStatus());
   const [synthMuted, setSynthMutedState] = useState(false);
+  const [hasRunCurrentArmedTake, setHasRunCurrentArmedTake] = useState(false);
   const simulatedTakeIdRef = useRef<string | null>(null);
+  const lastPreparedTakeIdRef = useRef<string | null>(null);
   const pendingSimStartRef = useRef(false);
   const prevRunningRef = useRef(clock.isRunning);
   const clockRef = useRef(clock);
@@ -119,6 +146,10 @@ export function useTakeSimulation({
   practiceRef.current = practice;
   const midiRef = useRef(midi);
   midiRef.current = midi;
+  const armedTakeRef = useRef(armedTake);
+  armedTakeRef.current = armedTake;
+  const onExitSimulationRef = useRef(onExitSimulation);
+  onExitSimulationRef.current = onExitSimulation;
   const synthRef = useRef<WebAudioDrumSynth | null>(null);
   const synthMutedRef = useRef(synthMuted);
   synthMutedRef.current = synthMuted;
@@ -199,6 +230,44 @@ export function useTakeSimulation({
     }
   }, [clock.isRunning, practice.currentTakeId, replayTransport, status.isPlaying]);
 
+  // Pre-load BPM and time signature when entering a /simulate/:takeId route — NEVER auto-start.
+  useEffect(() => {
+    if (!armedTake) {
+      if (lastPreparedTakeIdRef.current !== null) {
+        lastPreparedTakeIdRef.current = null;
+        setHasRunCurrentArmedTake(false);
+        if (replayTransport.getReplayStatus().isPlaying) {
+          replayTransport.stop();
+          if (clockRef.current.isRunning) {
+            clockRef.current.stop();
+          }
+        }
+      }
+      return;
+    }
+
+    if (lastPreparedTakeIdRef.current === armedTake.id) {
+      return;
+    }
+
+    lastPreparedTakeIdRef.current = armedTake.id;
+    setHasRunCurrentArmedTake(false);
+    replayTransport.stop();
+    if (clockRef.current.isRunning) {
+      clockRef.current.stop();
+    }
+    practiceRef.current.clearTake();
+
+    const summary = summarizeTake(armedTake);
+    const targetBpm = Math.round(summary.medianBpm) || 100;
+    const targetTs: TimeSignature = {
+      numerator: armedTake.timeSignature[0],
+      denominator: armedTake.timeSignature[1],
+    };
+    clockRef.current.setBpm(targetBpm);
+    clockRef.current.setTimeSignature(targetTs);
+  }, [armedTake, replayTransport]);
+
   useEffect(() => {
     return () => {
       replayTransport.stop();
@@ -230,6 +299,9 @@ export function useTakeSimulation({
       }
 
       pendingSimStartRef.current = true;
+      if (armedTakeRef.current?.id === take.id) {
+        setHasRunCurrentArmedTake(true);
+      }
       currentPractice.clearTake();
 
       const summary = summarizeTake(take);
@@ -274,6 +346,47 @@ export function useTakeSimulation({
     }
   }, [replayTransport]);
 
+  const toggleSimulation = useCallback(() => {
+    if (replayTransport.getReplayStatus().isPlaying || clockRef.current.isRunning) {
+      stopSimulation();
+      return;
+    }
+    const target = armedTakeRef.current;
+    if (target) {
+      void startSimulation(target);
+    }
+  }, [replayTransport, startSimulation, stopSimulation]);
+
+  const exitSimulation = useCallback(() => {
+    stopSimulation();
+    onExitSimulationRef.current?.();
+  }, [stopSimulation]);
+
+  // Own Spacebar while on /simulate/:takeId so pressing Space starts/replays/stops the armed take.
+  useEffect(() => {
+    if (!armedTake) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.code !== 'Space' ||
+        event.repeat ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      if (shouldIgnoreSpacebar(event.target)) {
+        return;
+      }
+      event.preventDefault();
+      toggleSimulation();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [armedTake, toggleSimulation]);
+
   const isTakeSimulated = useCallback((takeId: string) => {
     return pendingSimStartRef.current || simulatedTakeIdRef.current === takeId;
   }, []);
@@ -282,12 +395,18 @@ export function useTakeSimulation({
     ...status,
     canSimulate,
     blockedReason,
+    armedTake,
+    armedTakeLoading,
+    armedTakeNotFoundId,
+    hasRunCurrentArmedTake,
     synthMuted,
     setSynthMuted,
     toggleSynthMuted,
     startSimulation,
     startDemoSimulation,
     stopSimulation,
+    toggleSimulation,
+    exitSimulation,
     isTakeSimulated,
   };
 }

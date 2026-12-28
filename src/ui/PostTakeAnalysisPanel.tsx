@@ -45,6 +45,10 @@ export interface PostTakeAnalysisPanelProps {
   readonly take: StoredTake;
   readonly midi: MidiSessionState;
   readonly terminology: NoteTerminology;
+  readonly analysisTab?: 'timing' | 'dynamics';
+  readonly onChangeAnalysisTab?: (tab: 'timing' | 'dynamics') => void;
+  readonly selectedBarIndex?: number | null;
+  readonly onSelectBarIndex?: (barIndex: number | null) => void;
   readonly onUpdateMeta: (id: string, patch: UpdateTakeMetaPatch) => Promise<StoredTake | null>;
   readonly onExportTake: (take: StoredTake) => void;
   readonly onDeleteTake: (id: string) => Promise<void>;
@@ -102,6 +106,10 @@ export function PostTakeAnalysisPanel({
   take,
   midi,
   terminology,
+  analysisTab: controlledAnalysisTab,
+  onChangeAnalysisTab,
+  selectedBarIndex: controlledSelectedBarIndex,
+  onSelectBarIndex,
   onUpdateMeta,
   onExportTake,
   onDeleteTake,
@@ -109,26 +117,51 @@ export function PostTakeAnalysisPanel({
   canSimulate = true,
   simulateDisabledReason = null,
 }: PostTakeAnalysisPanelProps) {
-  const [analysisTab, setAnalysisTab] = useState<'timing' | 'dynamics'>('timing');
+  const [internalAnalysisTab, setInternalAnalysisTab] = useState<'timing' | 'dynamics'>('timing');
   const [notationColorMode, setNotationColorMode] = useState<NotationColorMode>('timing');
   const [velocityColorMode, setVelocityColorMode] =
     useState<VelocityHistogramColorMode>('dynamic-layer');
   const [unit, setUnit] = useState<'ms' | 'pct'>('ms');
   const [titleDraft, setTitleDraft] = useState(take.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [selectedBarIndex, setSelectedBarIndex] = useState<number | null>(null);
+  const [internalSelectedBarIndex, setInternalSelectedBarIndex] = useState<number | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<InstrumentGroupId>>(new Set());
   const [localGroupOverrides, setLocalGroupOverrides] = useState<GroupInclusionOverrides>(
     midi.groupInclusionOverrides,
   );
   const inspectorRef = useRef<HTMLDivElement | null>(null);
 
+  const isTabControlled = controlledAnalysisTab !== undefined;
+  const analysisTab = isTabControlled ? controlledAnalysisTab : internalAnalysisTab;
+  const setAnalysisTab = (next: 'timing' | 'dynamics') => {
+    if (onChangeAnalysisTab) {
+      onChangeAnalysisTab(next);
+    }
+    if (!isTabControlled) {
+      setInternalAnalysisTab(next);
+    }
+  };
+
+  const isBarControlled = onSelectBarIndex !== undefined;
+  const selectedBarIndex = isBarControlled
+    ? (controlledSelectedBarIndex ?? null)
+    : internalSelectedBarIndex;
+  const setSelectedBarIndex = (next: number | null) => {
+    if (onSelectBarIndex) {
+      onSelectBarIndex(next);
+    } else {
+      setInternalSelectedBarIndex(next);
+    }
+  };
+
   useEffect(() => {
     setTitleDraft(take.title);
     setConfirmDelete(false);
-    setSelectedBarIndex(null);
+    if (!isBarControlled) {
+      setInternalSelectedBarIndex(null);
+    }
     setExpandedGroups(new Set());
-  }, [take.id, take.title]);
+  }, [isBarControlled, take.id, take.title]);
 
   const summary = useMemo(() => summarizeTake(take), [take]);
   const takeProfile = useMemo(

@@ -9,6 +9,7 @@ export interface ClockControlBarProps {
   readonly practice: PracticeSessionState;
   readonly simulation?: TakeSimulationState;
   readonly onAnalyseTake?: () => void;
+  readonly onOpenDemoSimulation?: () => void;
 }
 
 const BPM_SLIDER_MIN = 40;
@@ -26,6 +27,7 @@ export function ClockControlBar({
   practice,
   simulation,
   onAnalyseTake,
+  onOpenDemoSimulation,
 }: ClockControlBarProps) {
   const { stats } = practice.analysis;
   const hasHits = stats.count > 0;
@@ -76,29 +78,117 @@ export function ClockControlBar({
     }
   }
 
+  const isArmedSimulation = Boolean(simulation?.armedTake);
+  const beaconAction = isArmedSimulation ? simulation!.toggleSimulation : clock.toggle;
+  const beaconDisabled = isArmedSimulation && !simulation!.canSimulate;
+
   return (
     <section className={styles.panel} aria-label="Metronome and live timing cockpit">
-      {simulation?.isPlaying && (
-        <div className={`${styles.syncBanner} ${styles.syncBannerAccent}`} role="status">
-          <span>
-            Simulating · {simulation.sequenceTitle} ({simulation.emittedHits}/{simulation.totalHits}{' '}
-            hits)
-          </span>
+      {simulation?.armedTakeLoading && (
+        <div className={`${styles.syncBanner} ${styles.syncBannerMuted}`} role="status">
+          <span>Loading simulation take…</span>
           <div className={styles.simBannerActions}>
             <button
               type="button"
-              aria-pressed={!simulation.synthMuted}
-              onClick={simulation.toggleSynthMuted}
+              onClick={simulation.exitSimulation}
               className={styles.simSoundBtn}
             >
-              {simulation.synthMuted ? 'Sound: Off' : 'Sound: On'}
-            </button>
-            <button type="button" onClick={simulation.stopSimulation} className={styles.simStopBtn}>
-              Stop
+              Exit
             </button>
           </div>
         </div>
       )}
+
+      {!simulation?.armedTakeLoading && simulation?.armedTakeNotFoundId && (
+        <div className={`${styles.syncBanner} ${styles.syncBannerWarning}`} role="status">
+          <span>
+            Take &ldquo;{simulation.armedTakeNotFoundId}&rdquo; not found in local history.
+          </span>
+          <div className={styles.simBannerActions}>
+            {onOpenDemoSimulation && (
+              <button type="button" onClick={onOpenDemoSimulation} className={styles.simSoundBtn}>
+                Open Demo
+              </button>
+            )}
+            <button type="button" onClick={simulation.exitSimulation} className={styles.simStopBtn}>
+              Exit
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!simulation?.armedTakeLoading &&
+        !simulation?.armedTakeNotFoundId &&
+        simulation?.isPlaying && (
+          <div className={`${styles.syncBanner} ${styles.syncBannerAccent}`} role="status">
+            <span>
+              Simulating · {simulation.sequenceTitle} ({simulation.emittedHits}/
+              {simulation.totalHits} hits)
+            </span>
+            <div className={styles.simBannerActions}>
+              <button
+                type="button"
+                aria-pressed={!simulation.synthMuted}
+                onClick={simulation.toggleSynthMuted}
+                className={styles.simSoundBtn}
+              >
+                {simulation.synthMuted ? 'Sound: Off' : 'Sound: On'}
+              </button>
+              <button
+                type="button"
+                onClick={simulation.stopSimulation}
+                className={styles.simStopBtn}
+              >
+                Stop
+              </button>
+              <button
+                type="button"
+                onClick={simulation.exitSimulation}
+                className={styles.simSoundBtn}
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        )}
+
+      {!simulation?.armedTakeLoading &&
+        !simulation?.armedTakeNotFoundId &&
+        !simulation?.isPlaying &&
+        simulation?.armedTake && (
+          <div className={`${styles.syncBanner} ${styles.syncBannerAccent}`} role="status">
+            <span>
+              Simulation ready · {simulation.armedTake.title} ({simulation.armedTake.t.length} hits)
+              — Space or {simulation.hasRunCurrentArmedTake ? 'Replay' : 'Start'}
+            </span>
+            <div className={styles.simBannerActions}>
+              <button
+                type="button"
+                aria-pressed={!simulation.synthMuted}
+                onClick={simulation.toggleSynthMuted}
+                className={styles.simSoundBtn}
+              >
+                {simulation.synthMuted ? 'Sound: Off' : 'Sound: On'}
+              </button>
+              <button
+                type="button"
+                disabled={!simulation.canSimulate}
+                title={simulation.blockedReason ?? undefined}
+                onClick={simulation.toggleSimulation}
+                className={styles.simStartBtn}
+              >
+                {simulation.hasRunCurrentArmedTake ? 'Replay' : 'Start'}
+              </button>
+              <button
+                type="button"
+                onClick={simulation.exitSimulation}
+                className={styles.simSoundBtn}
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        )}
 
       {syncBannerText && (
         <div className={`${styles.syncBanner} ${syncBannerClass}`} role="status">
@@ -124,9 +214,16 @@ export function ClockControlBar({
           ) : clock.accentDownbeat ? (
             <button
               type="button"
-              onClick={clock.toggle}
+              disabled={beaconDisabled}
+              onClick={beaconAction}
               aria-label={clock.isRunning ? 'Stop metronome' : 'Start metronome'}
-              title={clock.isRunning ? 'Stop [Space]' : 'Start [Space]'}
+              title={
+                beaconDisabled
+                  ? (simulation?.blockedReason ?? undefined)
+                  : clock.isRunning
+                    ? 'Stop [Space]'
+                    : 'Start [Space]'
+              }
               className={`${styles.multiBeatBtn} ${clock.isRunning ? styles.multiBeatBtnRunning : ''}`}
             >
               {beats.map((beatNum) => {
@@ -157,9 +254,16 @@ export function ClockControlBar({
           ) : (
             <button
               type="button"
-              onClick={clock.toggle}
+              disabled={beaconDisabled}
+              onClick={beaconAction}
               aria-label={clock.isRunning ? 'Stop metronome' : 'Start metronome'}
-              title={clock.isRunning ? 'Stop [Space]' : 'Start [Space]'}
+              title={
+                beaconDisabled
+                  ? (simulation?.blockedReason ?? undefined)
+                  : clock.isRunning
+                    ? 'Stop [Space]'
+                    : 'Start [Space]'
+              }
               className={`${styles.beaconBtn} ${clock.isRunning ? styles.beaconBtnRunning : ''}`}
             >
               {clock.isRunning && (

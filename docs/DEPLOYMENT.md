@@ -88,7 +88,7 @@ GitHub Pages supports **one custom domain per repository**. The cleanest setup i
            uses: actions/deploy-pages@v4
    ```
 
-5. **SPA routing note:** The app currently uses single-page state routing (no path-based router). If path-based client-side routes are ever added, either switch to hash routing or copy `dist/index.html` to `dist/404.html` during build.
+5. **SPA routing note:** The app uses zero-dependency path-based routing (`/` · `/simulate/:takeId` · `/history` · `/history/:takeId` · `/history/:takeId/dynamics` · `?bar=N`). `vite.config.ts` sets `base: '/'` and automatically copies `dist/index.html` to `dist/404.html` on build so GitHub Pages serves the SPA shell for deep links and refreshes.
 
 ## Future Milestone Notes on HTTPS
 

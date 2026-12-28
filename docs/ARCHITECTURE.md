@@ -44,6 +44,10 @@ flowchart TD
 
 ## Module Contracts
 
+### `src/app` Routing & Session Coordination
+
+- `appRoute.ts` / `useAppRoute.ts`: zero-dependency path-based router supporting `/` (live practice), `/simulate/:takeId` (armed live simulation — **never auto-starts**; pre-loads BPM & time signature and waits for Spacebar or Start/Replay click; works for `demo-semiquaver-100-bpm` even if deleted from history), `/history` (replaces to newest take or empty state), `/history/:takeId` (Timing tab, optional 1-based `?bar=N` query param), and `/history/:takeId/dynamics` (Dynamics tab). Drawers stay ephemeral (not in the URL). `vite.config.ts` sets `base: '/'` and copies `dist/index.html` → `dist/404.html` on build for static GitHub Pages deep links.
+
 ### `src/core/midi` (Implemented in M1, extended in M2 & Live Simulation)
 
 - `MidiTransport`: hardware-agnostic transport interface implemented by `WebMidiTransport`, `MockMidiTransport`, `TakeReplayMidiTransport`, and `CompositeMidiTransport`.

@@ -10,6 +10,14 @@ export interface SessionHistoryViewProps {
   readonly history: SessionHistoryState;
   readonly midi: MidiSessionState;
   readonly terminology: NoteTerminology;
+  readonly requestedTakeId?: string | null;
+  readonly analysisTab?: 'timing' | 'dynamics';
+  readonly selectedBarIndex?: number | null;
+  readonly onSelectTake?: (id: string) => void;
+  readonly onChangeAnalysisTab?: (tab: 'timing' | 'dynamics') => void;
+  readonly onSelectBarIndex?: (barIndex: number | null) => void;
+  readonly onDeleteTake?: (id: string) => Promise<void>;
+  readonly onImportSuccess?: (firstTakeId: string | null) => void;
   readonly onBackToLive: () => void;
   readonly onSimulateTake?: (take: StoredTake) => void;
   readonly canSimulate?: boolean;
@@ -64,6 +72,14 @@ export function SessionHistoryView({
   history,
   midi,
   terminology,
+  requestedTakeId = null,
+  analysisTab,
+  selectedBarIndex,
+  onSelectTake,
+  onChangeAnalysisTab,
+  onSelectBarIndex,
+  onDeleteTake,
+  onImportSuccess,
   onBackToLive,
   onSimulateTake,
   canSimulate,
@@ -76,9 +92,29 @@ export function SessionHistoryView({
     readonly text: string;
   } | null>(null);
 
-  const selectedIndex = history.takes.findIndex((t) => t.id === history.selectedTakeId);
+  const activeTakeId = requestedTakeId ?? history.selectedTakeId;
+  const selectedIndex = history.takes.findIndex((t) => t.id === activeTakeId);
   const canStepNewer = selectedIndex > 0;
   const canStepOlder = selectedIndex >= 0 && selectedIndex < history.takes.length - 1;
+  const handleSelectTake = (id: string) => {
+    if (onSelectTake) {
+      onSelectTake(id);
+    } else {
+      void history.selectTake(id);
+    }
+  };
+  const handleDelete = async (id: string) => {
+    if (onDeleteTake) {
+      await onDeleteTake(id);
+    } else {
+      await history.deleteTake(id);
+    }
+  };
+  const isRequestedTakeMissing =
+    requestedTakeId !== null &&
+    !history.isLoading &&
+    history.selectedTakeId === requestedTakeId &&
+    history.selectedTake?.id !== requestedTakeId;
 
   const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -89,6 +125,7 @@ export function SessionHistoryView({
       const text = await file.text();
       const result = await history.importTakesJson(text);
       if (result.ok) {
+        onImportSuccess?.(result.firstTakeId);
         setNotice({
           kind: 'success',
           text: `Imported ${result.importedCount} ${result.importedCount === 1 ? 'take' : 'takes'}.`,
@@ -153,7 +190,7 @@ export function SessionHistoryView({
                 disabled={!canStepNewer}
                 onClick={() => {
                   const newer = history.takes[selectedIndex - 1];
-                  if (newer) void history.selectTake(newer.id);
+                  if (newer) handleSelectTake(newer.id);
                 }}
                 className={styles.stepBtn}
               >
@@ -165,7 +202,7 @@ export function SessionHistoryView({
                 disabled={!canStepOlder}
                 onClick={() => {
                   const older = history.takes[selectedIndex + 1];
-                  if (older) void history.selectTake(older.id);
+                  if (older) handleSelectTake(older.id);
                 }}
                 className={styles.stepBtn}
               >
@@ -225,7 +262,7 @@ export function SessionHistoryView({
           {!listCollapsed && (
             <aside className={styles.sidebar} aria-label="Saved takes">
               {history.takes.map((take) => {
-                const isActive = take.id === history.selectedTakeId;
+                const isActive = take.id === activeTakeId;
                 const medianZone =
                   take.medianMs !== null ? classifyTimingZone(take.medianMs, 10) : null;
                 const medianToneClass =
@@ -240,7 +277,7 @@ export function SessionHistoryView({
                   <button
                     key={take.id}
                     type="button"
-                    onClick={() => void history.selectTake(take.id)}
+                    onClick={() => handleSelectTake(take.id)}
                     className={`${styles.takeItem} ${isActive ? styles.takeItemActive : ''}`}
                   >
                     <span className={styles.takeTitle}>{take.title}</span>
@@ -266,14 +303,39 @@ export function SessionHistoryView({
           )}
 
           <main className={styles.main}>
-            {history.selectedTake ? (
+            {isRequestedTakeMissing ? (
+              <div className={styles.emptyCard}>
+                <div>Take &ldquo;{requestedTakeId}&rdquo; was not found in local history.</div>
+                <div className={styles.actions}>
+                  {history.takes[0] && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const first = history.takes[0];
+                        if (first) handleSelectTake(first.id);
+                      }}
+                      className={styles.btn}
+                    >
+                      Open newest take
+                    </button>
+                  )}
+                  <button type="button" onClick={onBackToLive} className={styles.btn}>
+                    ← Live practice
+                  </button>
+                </div>
+              </div>
+            ) : history.selectedTake ? (
               <PostTakeAnalysisPanel
                 take={history.selectedTake}
                 midi={midi}
                 terminology={terminology}
+                analysisTab={analysisTab}
+                onChangeAnalysisTab={onChangeAnalysisTab}
+                selectedBarIndex={selectedBarIndex}
+                onSelectBarIndex={onSelectBarIndex}
                 onUpdateMeta={history.updateTakeMeta}
                 onExportTake={handleExportTake}
-                onDeleteTake={history.deleteTake}
+                onDeleteTake={handleDelete}
                 onSimulateTake={onSimulateTake}
                 canSimulate={canSimulate}
                 simulateDisabledReason={simulateDisabledReason}

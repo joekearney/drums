@@ -28,9 +28,10 @@ export interface SessionHistoryState {
   readonly selectedTake: StoredTake | null;
   readonly lastSavedTakeId: string | null;
   readonly saveTake: (take: StoredTake) => Promise<void>;
+  readonly getTake: (id: string) => Promise<StoredTake | null>;
   readonly selectTake: (id: string | null) => Promise<StoredTake | null>;
   readonly updateTakeMeta: (id: string, patch: UpdateTakeMetaPatch) => Promise<StoredTake | null>;
-  readonly deleteTake: (id: string) => Promise<void>;
+  readonly deleteTake: (id: string) => Promise<string | null>;
   readonly exportTakeJson: (id: string) => Promise<string | null>;
   readonly exportAllTakesJson: () => Promise<string>;
   readonly importTakesJson: (jsonText: string) => Promise<ImportTakesResult>;
@@ -136,15 +137,23 @@ export function useSessionHistory(): SessionHistoryState {
     [refreshList, withRepo],
   );
 
+  const getTake = useCallback(
+    async (id: string): Promise<StoredTake | null> => {
+      return withRepo((repo) => repo.getTake(id));
+    },
+    [withRepo],
+  );
+
   const selectTake = useCallback(
     async (id: string | null): Promise<StoredTake | null> => {
+      selectedTakeIdRef.current = id;
       setSelectedTakeId(id);
       if (!id) {
         setSelectedTake(null);
         return null;
       }
       const loaded = await withRepo((repo) => repo.getTake(id));
-      if (selectedTakeIdRef.current === id || id === loaded?.id) {
+      if (selectedTakeIdRef.current === id) {
         setSelectedTake(loaded);
       }
       return loaded;
@@ -165,20 +174,24 @@ export function useSessionHistory(): SessionHistoryState {
   );
 
   const deleteTake = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<string | null> => {
       await withRepo((repo) => repo.deleteTake(id));
       const nextList = await refreshList();
+      const nextId = nextList[0]?.id ?? null;
       if (selectedTakeIdRef.current === id) {
-        const nextId = nextList[0]?.id ?? null;
+        selectedTakeIdRef.current = nextId;
         setSelectedTakeId(nextId);
         if (nextId) {
           const nextTake = await withRepo((repo) => repo.getTake(nextId));
-          setSelectedTake(nextTake);
+          if (selectedTakeIdRef.current === nextId) {
+            setSelectedTake(nextTake);
+          }
         } else {
           setSelectedTake(null);
         }
       }
       setLastSavedTakeId((prev) => (prev === id ? null : prev));
+      return nextId;
     },
     [refreshList, withRepo],
   );
@@ -229,6 +242,7 @@ export function useSessionHistory(): SessionHistoryState {
     selectedTake,
     lastSavedTakeId,
     saveTake,
+    getTake,
     selectTake,
     updateTakeMeta,
     deleteTake,

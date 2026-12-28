@@ -11,10 +11,18 @@ export interface DebugDrawerProps {
   readonly midi: MidiSessionState;
   readonly practice: PracticeSessionState;
   readonly simulation?: TakeSimulationState;
+  readonly onOpenDemoSimulation?: () => void;
   readonly onClose: () => void;
 }
 
-export function DebugDrawer({ clock, midi, practice, simulation, onClose }: DebugDrawerProps) {
+export function DebugDrawer({
+  clock,
+  midi,
+  practice,
+  simulation,
+  onOpenDemoSimulation,
+  onClose,
+}: DebugDrawerProps) {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -96,12 +104,28 @@ export function DebugDrawer({ clock, midi, practice, simulation, onClose }: Debu
                 >
                   Stop Simulation
                 </button>
+              ) : simulation.armedTake ? (
+                <button
+                  type="button"
+                  onClick={simulation.toggleSimulation}
+                  disabled={!simulation.canSimulate}
+                  title={simulation.blockedReason ?? 'Start simulating the loaded take'}
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                >
+                  {simulation.hasRunCurrentArmedTake ? 'Replay Simulation' : 'Start Simulation'}
+                </button>
               ) : (
                 <button
                   type="button"
-                  onClick={() => void simulation.startDemoSimulation()}
+                  onClick={() => {
+                    if (onOpenDemoSimulation) {
+                      onOpenDemoSimulation();
+                    } else {
+                      void simulation.startDemoSimulation();
+                    }
+                  }}
                   disabled={!simulation.canSimulate}
-                  title={simulation.blockedReason ?? 'Replay the demo take live as simulated MIDI'}
+                  title={simulation.blockedReason ?? 'Open the demo take in simulation mode'}
                   className={`${styles.btn} ${styles.btnPrimary}`}
                 >
                   Simulate Demo
