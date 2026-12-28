@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from 'react';
 import type { TimeSignature } from '../../core/clock';
 import { buildRollingNotationWindow, type DrumBar } from '../../core/notation';
-import type { QuantizedHit, SubdivisionGrid } from '../../core/timing';
+import { classifyTimingZone, type QuantizedHit, type SubdivisionGrid } from '../../core/timing';
 import { DrumBarSvg, type BarMeasureGeometry, type NotationColorMode } from './DrumBarSvg';
 import styles from './LiveNotationStrip.module.css';
 
@@ -32,6 +32,17 @@ function pickWindowBars(widthPx: number): 2 | 3 | 4 {
   if (widthPx >= 1024) return 4;
   if (widthPx >= 640) return 3;
   return 2;
+}
+
+function formatSigned(value: number, suffix: string): string {
+  const rounded = Math.round(value * 10) / 10;
+  const safe = rounded === 0 ? 0 : rounded;
+  return `${safe > 0 ? '+' : ''}${safe.toFixed(1)}${suffix}`;
+}
+
+function formatBeatInBar(gridBeatPosition: number, beatsPerBar: number): string {
+  const wrapped = ((gridBeatPosition % beatsPerBar) + beatsPerBar) % beatsPerBar;
+  return (wrapped + 1).toFixed(2);
 }
 
 function interpolateBeatX(geometry: BarMeasureGeometry, beatInBar: number): number {
@@ -72,6 +83,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
   const [windowBars, setWindowBars] = useState<2 | 3 | 4>(3);
   const [clockTick, setClockTick] = useState(0);
   const [manualStartBar, setManualStartBar] = useState<number | null>(null);
+  const [inspectedBarIndex, setInspectedBarIndex] = useState<number | null>(null);
   const [throttledHits, setThrottledHits] = useState<readonly QuantizedHit[]>(hits);
 
   const lastHitTsMs = hits.length > 0 ? (hits[hits.length - 1]?.hit.timestampMs ?? null) : null;
@@ -81,9 +93,10 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
   const lastHitFlushRef = useRef(0);
   const hitFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Reset manual history scroll whenever a new take begins.
+  // Reset manual history scroll and open bar drawer whenever a new take begins.
   useEffect(() => {
     setManualStartBar(null);
+    setInspectedBarIndex(null);
   }, [takeId]);
 
   // Coalesce rapid incoming fill hits to ~50 ms so active-bar re-engraving stays smooth.
@@ -324,6 +337,17 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
     [rollingWindow.maxStartBarIndex, stepBars],
   );
 
+  const handleSelectBar = useCallback((barIndex: number) => {
+    setInspectedBarIndex((prev) => (prev === barIndex ? null : barIndex));
+  }, []);
+
+  const inspectedBarHits = useMemo(() => {
+    if (inspectedBarIndex === null) return [];
+    return hits
+      .filter((h) => h.barIndex === inspectedBarIndex)
+      .sort((a, b) => a.hit.beatPosition - b.hit.beatPosition);
+  }, [hits, inspectedBarIndex]);
+
   const canScroll = rollingWindow.maxStartBarIndex > 0 || !rollingWindow.isFollowingLive;
   const visibleStart = rollingWindow.startBarIndex + 1;
   const visibleEnd = rollingWindow.startBarIndex + rollingWindow.slots.length;
@@ -417,16 +441,91 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
               colorMode={colorMode}
               showClef={idx === 0}
               showTimeSignature={idx === 0}
+              isSelected={inspectedBarIndex === slot.barIndex}
               isActiveBar={slot.isActive && !isIdlePaused && rollingWindow.isFollowingLive}
               isCountingIn={isCountingIn}
               compact
               showPlayheadLayer
               playheadRef={handlePlayheadRef}
               onGeometry={handleGeometry}
+              onSelectBar={handleSelectBar}
             />
           ))}
         </div>
       </div>
+
+      {inspectedBarIndex !== null && (
+        <div
+          className={styles.inspectDrawer}
+          role="region"
+          aria-label={`Bar ${inspectedBarIndex + 1} raw hits`}
+        >
+          <div className={styles.inspectHeader}>
+            <span className={styles.inspectTitle}>
+              Bar {inspectedBarIndex + 1} raw hits ({inspectedBarHits.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => setInspectedBarIndex(null)}
+              className={styles.inspectCloseBtn}
+            >
+              Close
+            </button>
+          </div>
+          {inspectedBarHits.length === 0 ? (
+            <div className={styles.inspectEmpty}>
+              No hits recorded in Bar {inspectedBarIndex + 1}.
+            </div>
+          ) : (
+            <div className={styles.inspectTableWrap}>
+              <table className={styles.inspectTable}>
+                <thead>
+                  <tr>
+                    <th className={styles.inspectTh}>Beat</th>
+                    <th className={styles.inspectTh}>Pad</th>
+                    <th className={styles.inspectTh}>Error</th>
+                    <th className={styles.inspectTh}>Vel</th>
+                    <th className={styles.inspectTh}>Flag</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {inspectedBarHits.map((qHit, idx) => {
+                    const zone = classifyTimingZone(qHit.errorMs, 10);
+                    const errClass =
+                      zone === 'early'
+                        ? styles.errEarly
+                        : zone === 'late'
+                          ? styles.errLate
+                          : styles.errOnTime;
+                    return (
+                      <tr key={`${qHit.hit.timestampMs}-${idx}`} className={styles.inspectTr}>
+                        <td className={`${styles.inspectTd} ${styles.inspectMono}`}>
+                          {formatBeatInBar(qHit.gridBeatPosition, timeSignature.numerator)}
+                        </td>
+                        <td className={styles.inspectTd}>
+                          {qHit.hit.padLabel ?? `Note ${qHit.hit.midiNote}`}
+                        </td>
+                        <td className={`${styles.inspectTd} ${styles.inspectMono}`}>
+                          <span className={errClass}>{formatSigned(qHit.errorMs, ' ms')}</span>{' '}
+                          <span className={styles.errSub}>
+                            ({formatSigned(qHit.errorPctOfSubdivision, '%')})
+                          </span>
+                        </td>
+                        <td className={`${styles.inspectTd} ${styles.inspectMono}`}>
+                          {qHit.hit.velocity7}
+                        </td>
+                        <td className={styles.inspectTd}>
+                          {qHit.isOutlier && <span className={styles.outlierPill}>Outlier</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 });

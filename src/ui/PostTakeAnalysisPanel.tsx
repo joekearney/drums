@@ -312,7 +312,7 @@ export function PostTakeAnalysisPanel({
 
   const jumpToInspectorBar = (barIndex: number) => {
     setSelectedBarIndex(barIndex);
-    inspectorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    inspectorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const bpmLabel =

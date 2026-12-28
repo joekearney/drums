@@ -578,21 +578,41 @@ export const DrumBarSvg = memo(function DrumBarSvg({
   };
 
   if (bar.kind === 'unknown-bar') {
-    return (
-      <button
-        type="button"
-        onClick={() => onSelectBar?.(bar.barIndex)}
-        className={`${styles.card} ${styles.unknownCard} ${isSelected ? styles.cardSelected : ''}`}
-      >
+    const content = (
+      <>
         <div className={styles.cardHeader}>
           <span className={styles.barNumber}>Bar {bar.barIndex + 1}</span>
           <span className={styles.unknownBadge}>[untranscribed · {bar.hitCount} hits]</span>
         </div>
         <div className={styles.unknownBody}>
           <span className={styles.unknownReason}>{unknownBarReasonLabel(bar.reason)}</span>
-          <span className={styles.unknownHint}>Click to inspect raw hits</span>
+          <span className={styles.unknownHint}>
+            {onSelectBar ? 'Click to inspect raw hits' : 'Raw hits shown below'}
+          </span>
         </div>
-      </button>
+      </>
+    );
+
+    if (onSelectBar) {
+      return (
+        <button
+          type="button"
+          onClick={() => onSelectBar(bar.barIndex)}
+          className={`${styles.card} ${styles.unknownCard} ${styles.unknownCardInteractive} ${
+            isSelected ? styles.cardSelected : ''
+          }`}
+        >
+          {content}
+        </button>
+      );
+    }
+
+    return (
+      <div
+        className={`${styles.card} ${styles.unknownCard} ${isSelected ? styles.cardSelected : ''}`}
+      >
+        {content}
+      </div>
     );
   }
 
