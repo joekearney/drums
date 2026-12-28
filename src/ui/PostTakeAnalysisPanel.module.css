@@ -520,3 +520,109 @@
 .swatchOther {
   background-color: var(--color-group-other);
 }
+
+.metadataFooter {
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-surface);
+  overflow: hidden;
+}
+
+.metadataSummary {
+  padding: 0.75rem 1rem;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  list-style: none;
+}
+
+.metadataSummary:hover {
+  color: var(--color-text-primary);
+  background-color: var(--color-bg-surface-elevated);
+}
+
+.metadataBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem 1rem;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.metadataStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.1rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.metadataStrip strong {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.mappingTableWrap {
+  overflow-x: auto;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-inset);
+}
+
+.mappingTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mappingTh {
+  text-align: left;
+  padding: 0.45rem 0.65rem;
+  background-color: var(--color-bg-surface-muted);
+  border-bottom: 1px solid var(--color-border-default);
+  color: var(--color-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mappingTr {
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.mappingTr:last-child {
+  border-bottom: none;
+}
+
+.mappingTd {
+  padding: 0.4rem 0.65rem;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.mappingMono {
+  font-family: var(--font-mono);
+}
+
+.mappingStatusIncluded {
+  padding: 0.08rem 0.4rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-success-border);
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.mappingStatusExcluded {
+  padding: 0.08rem 0.4rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-default);
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-faint);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}

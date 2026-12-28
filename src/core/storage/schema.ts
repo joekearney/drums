@@ -1,5 +1,7 @@
 import type { ClockMode } from '../clock';
+import { getBuiltinKitProfile, resolveKitNote } from '../kit';
 import {
+  analyzeTimingHits,
   getSubdivisionLabel,
   type NoteTerminology,
   type RawBeatHit,
@@ -130,6 +132,8 @@ export function summarizeTake(take: StoredTake): TakeSummary {
   let medianBpm = 120;
   let bpmMin = 120;
   let bpmMax = 120;
+  let medianMs: number | null = null;
+  let iqrMs: number | null = null;
 
   if (hitCount > 0) {
     let minT = Infinity;
@@ -149,6 +153,21 @@ export function summarizeTake(take: StoredTake): TakeSummary {
     bpmMin = round2(minB);
     bpmMax = round2(maxB);
     medianBpm = round2(medianOf(take.bpm));
+
+    const decoded = decodeColumnsToRawHits(take);
+    const profile = getBuiltinKitProfile(take.kitProfileId);
+    const qualifying = profile
+      ? decoded.filter((hit) => resolveKitNote(profile, hit.midiNote).isIncluded)
+      : decoded;
+
+    if (qualifying.length > 0) {
+      const analysis = analyzeTimingHits(qualifying, {
+        subdivisionMode: take.subdivisionOverride ?? 'auto',
+        beatsPerBar: take.timeSignature[0],
+      });
+      medianMs = round2(analysis.stats.medianMs);
+      iqrMs = round2(analysis.stats.iqrMs);
+    }
   }
 
   return {
@@ -164,6 +183,8 @@ export function summarizeTake(take: StoredTake): TakeSummary {
     medianBpm,
     bpmMin,
     bpmMax,
+    medianMs,
+    iqrMs,
   };
 }
 

@@ -108,6 +108,35 @@
   cursor: pointer;
 }
 
+.stepGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.stepBtn {
+  min-width: 2.35rem;
+  min-height: 2.35rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-default);
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+  font-size: 1rem;
+  line-height: 1;
+  font-weight: 600;
+}
+
+.stepBtn:hover:not(:disabled) {
+  background-color: var(--color-bg-control-hover);
+  color: var(--color-text-primary);
+}
+
+.stepBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .layout {
   display: grid;
   grid-template-columns: 1fr;
@@ -118,6 +147,10 @@
   .layout {
     grid-template-columns: 17.5rem 1fr;
     align-items: start;
+  }
+
+  .layoutCollapsed {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -173,6 +206,28 @@
   font-size: 0.6875rem;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.takeStats {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--color-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.toneEarly {
+  color: var(--color-timing-early);
+  font-weight: 600;
+}
+
+.toneOnTime {
+  color: var(--color-timing-on-time);
+  font-weight: 600;
+}
+
+.toneLate {
+  color: var(--color-timing-late);
+  font-weight: 600;
 }
 
 .main {

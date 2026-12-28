@@ -39,6 +39,8 @@ export interface TakeSummary {
   readonly medianBpm: number;
   readonly bpmMin: number;
   readonly bpmMax: number;
+  readonly medianMs: number | null;
+  readonly iqrMs: number | null;
 }
 
 export interface TakesExportBundleV1 {

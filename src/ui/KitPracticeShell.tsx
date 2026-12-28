@@ -65,7 +65,7 @@ export function KitPracticeShell({
 
   return (
     <div className={styles.page}>
-      <div className={styles.container}>
+      <div className={`${styles.container} ${historyOpen ? styles.containerWide : ''}`}>
         <header className={styles.header}>
           <div className={styles.titleRow}>
             <span className={`${styles.statusBadge} ${statusClassName(midi.connectionState)}`}>

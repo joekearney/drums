@@ -6,6 +6,7 @@ import {
   type GroupInclusionOverrides,
   type InstrumentGroupId,
 } from '../core/kit';
+import { midiNoteName } from '../core/midi';
 import {
   decodeColumnsToRawHits,
   summarizeTake,
@@ -129,10 +130,22 @@ export function PostTakeAnalysisPanel({
     grooveFill,
     excludedCount,
     groupsPresentInTake,
+    observedNoteMappings,
   } = useMemo(() => {
     const rawDecoded = decodeColumnsToRawHits(take);
     const includedHits: RawBeatHit[] = [];
     const present = new Set<InstrumentGroupId>();
+    const mappingMap = new Map<
+      number,
+      {
+        note: number;
+        noteName: string;
+        padLabel: string;
+        groupLabel: string;
+        count: number;
+        isIncluded: boolean;
+      }
+    >();
     let excluded = 0;
 
     for (const hit of rawDecoded) {
@@ -143,6 +156,19 @@ export function PostTakeAnalysisPanel({
         localGroupOverrides,
       );
       present.add(resolved.group.id);
+      const existingMap = mappingMap.get(hit.midiNote);
+      if (existingMap) {
+        existingMap.count += 1;
+      } else {
+        mappingMap.set(hit.midiNote, {
+          note: hit.midiNote,
+          noteName: midiNoteName(hit.midiNote),
+          padLabel: resolved.articulation.label,
+          groupLabel: resolved.group.label,
+          count: 1,
+          isIncluded: resolved.isIncluded,
+        });
+      }
       if (!resolved.isIncluded) {
         excluded += 1;
         continue;
@@ -198,6 +224,7 @@ export function PostTakeAnalysisPanel({
       grooveFill: nextGrooveFill,
       excludedCount: excluded,
       groupsPresentInTake: present,
+      observedNoteMappings: Array.from(mappingMap.values()).sort((a, b) => a.note - b.note),
     };
   }, [
     beatsPerBar,
@@ -661,7 +688,7 @@ export function PostTakeAnalysisPanel({
                             <div className={styles.padHeader}>
                               <span className={styles.padName}>{pad.padLabel}</span>
                               <span className={styles.padMeta}>
-                                n={pad.midiNotes.join('/')} · {pad.stats.count} hits · Med{' '}
+                                {pad.stats.count} {pad.stats.count === 1 ? 'hit' : 'hits'} · Med{' '}
                                 {formatSigned(pMed, unitSuffix)} · Std {pStd.toFixed(1)}
                                 {unitSuffix}
                               </span>
@@ -683,6 +710,79 @@ export function PostTakeAnalysisPanel({
           </div>
         </section>
       )}
+
+      {/* Session Metadata & MIDI Mapping Suffix */}
+      <details className={styles.metadataFooter}>
+        <summary className={styles.metadataSummary}>
+          Session metadata &amp; MIDI mapping ({observedNoteMappings.length}{' '}
+          {observedNoteMappings.length === 1 ? 'note' : 'notes'})
+        </summary>
+        <div className={styles.metadataBody}>
+          <div className={styles.metadataStrip}>
+            <span>
+              Kit profile: <strong>{takeProfile.name}</strong>
+            </span>
+            <span>
+              Clock: <strong>{take.clockMode}</strong>
+            </span>
+            <span>
+              Time signature:{' '}
+              <strong>
+                {take.timeSignature[0]}/{take.timeSignature[1]}
+              </strong>
+            </span>
+            <span>
+              Subdivision:{' '}
+              <strong>
+                {take.subdivisionOverride !== null
+                  ? `Manual (${detectedLabel})`
+                  : `Auto (${detectedLabel})`}
+              </strong>
+            </span>
+            <span>
+              Schema: <strong>v{take.schemaVersion}</strong>
+            </span>
+            <span>
+              Take ID: <strong>{take.id}</strong>
+            </span>
+          </div>
+
+          {observedNoteMappings.length > 0 && (
+            <div className={styles.mappingTableWrap}>
+              <table className={styles.mappingTable}>
+                <thead>
+                  <tr>
+                    <th className={styles.mappingTh}>MIDI note</th>
+                    <th className={styles.mappingTh}>Pad / articulation</th>
+                    <th className={styles.mappingTh}>Group</th>
+                    <th className={styles.mappingTh}>Hits</th>
+                    <th className={styles.mappingTh}>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {observedNoteMappings.map((row) => (
+                    <tr key={row.note} className={styles.mappingTr}>
+                      <td className={`${styles.mappingTd} ${styles.mappingMono}`}>
+                        {row.note} ({row.noteName})
+                      </td>
+                      <td className={styles.mappingTd}>{row.padLabel}</td>
+                      <td className={styles.mappingTd}>{row.groupLabel}</td>
+                      <td className={`${styles.mappingTd} ${styles.mappingMono}`}>{row.count}</td>
+                      <td className={styles.mappingTd}>
+                        {row.isIncluded ? (
+                          <span className={styles.mappingStatusIncluded}>Included</span>
+                        ) : (
+                          <span className={styles.mappingStatusExcluded}>Excluded</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </details>
     </div>
   );
 }

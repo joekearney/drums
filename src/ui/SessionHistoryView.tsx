@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { exportTakeToJson, type StoredTake, type TakeSummary } from '../core/storage';
-import type { NoteTerminology } from '../core/timing';
+import { classifyTimingZone, type NoteTerminology } from '../core/timing';
 import type { MidiSessionState } from '../app/useMidiSession';
 import type { SessionHistoryState } from '../app/useSessionHistory';
 import { PostTakeAnalysisPanel } from './PostTakeAnalysisPanel';
@@ -51,6 +51,12 @@ function formatSummaryBpm(take: TakeSummary): string {
   return `${Math.round(take.medianBpm)} bpm`;
 }
 
+function formatSignedMs(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  const safe = rounded === 0 ? 0 : rounded;
+  return `${safe > 0 ? '+' : ''}${safe.toFixed(1)} ms`;
+}
+
 export function SessionHistoryView({
   history,
   midi,
@@ -58,10 +64,15 @@ export function SessionHistoryView({
   onBackToLive,
 }: SessionHistoryViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [listCollapsed, setListCollapsed] = useState(false);
   const [notice, setNotice] = useState<{
     readonly kind: 'success' | 'error';
     readonly text: string;
   } | null>(null);
+
+  const selectedIndex = history.takes.findIndex((t) => t.id === history.selectedTakeId);
+  const canStepNewer = selectedIndex > 0;
+  const canStepOlder = selectedIndex >= 0 && selectedIndex < history.takes.length - 1;
 
   const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -118,6 +129,44 @@ export function SessionHistoryView({
           </button>
           <h2 className={styles.heading}>Session history</h2>
           <span className={styles.countBadge}>{history.takes.length}</span>
+          {history.takes.length > 0 && (
+            <button
+              type="button"
+              aria-expanded={!listCollapsed}
+              onClick={() => setListCollapsed((prev) => !prev)}
+              className={styles.btn}
+            >
+              {listCollapsed ? 'Show list' : 'Hide list'}
+            </button>
+          )}
+          {listCollapsed && history.takes.length > 1 && (
+            <div className={styles.stepGroup}>
+              <button
+                type="button"
+                aria-label="Newer take"
+                disabled={!canStepNewer}
+                onClick={() => {
+                  const newer = history.takes[selectedIndex - 1];
+                  if (newer) void history.selectTake(newer.id);
+                }}
+                className={styles.stepBtn}
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                aria-label="Older take"
+                disabled={!canStepOlder}
+                onClick={() => {
+                  const older = history.takes[selectedIndex + 1];
+                  if (older) void history.selectTake(older.id);
+                }}
+                className={styles.stepBtn}
+              >
+                ›
+              </button>
+            </div>
+          )}
         </div>
 
         <div className={styles.actions}>
@@ -166,26 +215,49 @@ export function SessionHistoryView({
           </div>
         </div>
       ) : (
-        <div className={styles.layout}>
-          <aside className={styles.sidebar} aria-label="Saved takes">
-            {history.takes.map((take) => {
-              const isActive = take.id === history.selectedTakeId;
-              return (
-                <button
-                  key={take.id}
-                  type="button"
-                  onClick={() => void history.selectTake(take.id)}
-                  className={`${styles.takeItem} ${isActive ? styles.takeItemActive : ''}`}
-                >
-                  <span className={styles.takeTitle}>{take.title}</span>
-                  <span className={styles.takeMeta}>
-                    {formatSummaryDate(take.createdAt)} · {formatSummaryBpm(take)} · {take.hitCount}{' '}
-                    hits
-                  </span>
-                </button>
-              );
-            })}
-          </aside>
+        <div className={`${styles.layout} ${listCollapsed ? styles.layoutCollapsed : ''}`}>
+          {!listCollapsed && (
+            <aside className={styles.sidebar} aria-label="Saved takes">
+              {history.takes.map((take) => {
+                const isActive = take.id === history.selectedTakeId;
+                const medianZone =
+                  take.medianMs !== null ? classifyTimingZone(take.medianMs, 10) : null;
+                const medianToneClass =
+                  medianZone === 'early'
+                    ? styles.toneEarly
+                    : medianZone === 'late'
+                      ? styles.toneLate
+                      : medianZone === 'on-time'
+                        ? styles.toneOnTime
+                        : '';
+                return (
+                  <button
+                    key={take.id}
+                    type="button"
+                    onClick={() => void history.selectTake(take.id)}
+                    className={`${styles.takeItem} ${isActive ? styles.takeItemActive : ''}`}
+                  >
+                    <span className={styles.takeTitle}>{take.title}</span>
+                    <span className={styles.takeMeta}>
+                      {formatSummaryDate(take.createdAt)} · {formatSummaryBpm(take)} ·{' '}
+                      {take.hitCount} hits
+                    </span>
+                    <span className={styles.takeStats}>
+                      {take.medianMs !== null && take.iqrMs !== null ? (
+                        <>
+                          Median{' '}
+                          <span className={medianToneClass}>{formatSignedMs(take.medianMs)}</span> ·
+                          IQR {take.iqrMs.toFixed(1)} ms
+                        </>
+                      ) : (
+                        'No included hits'
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </aside>
+          )}
 
           <main className={styles.main}>
             {history.selectedTake ? (

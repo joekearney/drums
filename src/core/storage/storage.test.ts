@@ -383,6 +383,10 @@ describe('IndexedDbSessionStore & InMemorySessionStore CRUD', () => {
       expect(list[0]?.bpmMin).toBe(100);
       expect(list[0]?.bpmMax).toBe(140);
       expect(list[0]?.durationSec).toBeCloseTo(0.99, 2);
+      expect(typeof list[0]?.medianMs).toBe('number');
+      expect(typeof list[0]?.iqrMs).toBe('number');
+      expect(list[0]?.medianMs).toBeCloseTo(10.5, 1);
+      expect(list[0]?.iqrMs).toBeCloseTo(5.06, 1);
 
       const fetched = await store.getTake('older');
       expect(fetched).toEqual(older);

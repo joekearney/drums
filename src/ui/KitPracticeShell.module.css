@@ -13,6 +13,10 @@
   gap: 0.9rem;
 }
 
+.containerWide {
+  max-width: 96rem;
+}
+
 @media (min-width: 640px) {
   .container {
     padding: 1.25rem 1.5rem 2rem;
