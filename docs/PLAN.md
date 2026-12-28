@@ -37,6 +37,8 @@ This document is the living source of truth for milestones, progress, and design
   - Add `GoogleDriveStorageRepository` (client-side OAuth2 PKCE + Drive AppData/folder JSON sync) reusing the exact take/profile JSON schema from M5 — cross-machine sync with zero stateful backend.
 - [ ] **M9 — Backing Tracks, Plex Integration & Drumless Stem Extraction**
   - Stream backing tracks (local files or Plex), align a tempo/beat map to the `AudioContext` clock so timing analysis works against real songs, and explore drumless stem separation (e.g., Demucs via local helper or pre-processed stems).
+- [ ] **Deployment (Deferred — see [docs/DEPLOYMENT.md](DEPLOYMENT.md))**
+  - Static GitHub Pages hosting with HTTPS under `drums.joekearney.co.uk` (canonical) and `drums.joekearney.ch` (301 redirect).
 
 ---
 
