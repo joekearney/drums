@@ -154,6 +154,13 @@
   opacity: 0.35;
 }
 
+.iqrLabel {
+  fill: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+}
+
 .zeroLine {
   stroke: var(--color-timing-zero-line);
   stroke-width: 1.5;

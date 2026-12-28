@@ -13,7 +13,7 @@ export interface TimingHistogramSvgProps {
 }
 
 const VIEW_WIDTH = 560;
-const VIEW_HEIGHT = 216;
+const VIEW_HEIGHT = 224;
 const MARGIN_LEFT = 24;
 const MARGIN_RIGHT = 24;
 const MARGIN_TOP = 26;
@@ -58,7 +58,11 @@ export function TimingHistogramSvg({
   const q1X = xForValue(data.q1);
   const q3X = xForValue(data.q3);
   const iqrValue = Math.max(0, data.q3 - data.q1);
-  const iqrY = MARGIN_TOP + 7;
+  const iqrY = MARGIN_TOP + 20;
+  const iqrLabelX = Math.max(
+    MARGIN_LEFT + 44,
+    Math.min(VIEW_WIDTH - MARGIN_RIGHT - 44, (q1X + q3X) / 2),
+  );
 
   const ticks = computeNiceAxisTicks(range);
   const barGap = 1.5;
@@ -75,17 +79,8 @@ export function TimingHistogramSvg({
           Timing Distribution ({data.unit === 'pct' ? '% of subdivision' : 'ms'})
         </span>
         <div className={styles.edgeCounts}>
-          {data.totalCount >= 2 && (
-            <span className={styles.boundaryKey}>
-              IQR {(Math.round(iqrValue * 10) / 10).toFixed(1)}
-              {data.unit === 'pct' ? '%' : ' ms'}
-            </span>
-          )}
           {data.unit === 'ms' && boundaryKeyText && (
-            <span className={styles.boundaryKey}>
-              {data.totalCount >= 2 ? '· ' : ''}
-              {boundaryKeyText}
-            </span>
+            <span className={styles.boundaryKey}>{boundaryKeyText}</span>
           )}
           {data.underflowCount > 0 && (
             <span className={`${styles.edgePill} ${styles.edgePillEarly}`}>
@@ -143,7 +138,7 @@ export function TimingHistogramSvg({
               const x1 = xForValue(bin.max) - barGap / 2;
               const barW = Math.max(1, x1 - x0);
               const barH =
-                data.maxBinCount > 0 ? (bin.count / data.maxBinCount) * (PLOT_HEIGHT - 8) : 0;
+                data.maxBinCount > 0 ? (bin.count / data.maxBinCount) * (PLOT_HEIGHT - 28) : 0;
               const y = PLOT_BOTTOM - barH;
               if (bin.count === 0) return null;
               return (
@@ -234,6 +229,9 @@ export function TimingHistogramSvg({
                   <line x1={q1X} y1={iqrY} x2={q3X} y2={iqrY} className={styles.iqrLine} />
                   <line x1={q1X} y1={iqrY - 3} x2={q1X} y2={iqrY + 3} className={styles.iqrCap} />
                   <line x1={q3X} y1={iqrY - 3} x2={q3X} y2={iqrY + 3} className={styles.iqrCap} />
+                  <text x={iqrLabelX} y={iqrY - 6} textAnchor="middle" className={styles.iqrLabel}>
+                    {`IQR ${(Math.round(iqrValue * 10) / 10).toFixed(1)}${data.unit === 'pct' ? '%' : ' ms'}`}
+                  </text>
                 </g>
               )}
               <circle cx={medianX} cy={iqrY} r={3} className={styles.medianDot}>
