@@ -111,9 +111,10 @@ Because drum hits are impulses (zero sustain) and `src/core/timing` already snap
 
 ## Styling & Interaction
 
-- **Timing-zone coloring enabled by default:** Noteheads render using semantic CSS tokens (`--color-timing-early`, `--color-timing-on-time`, `--color-timing-late`, plus outlier ring/badge indicator), with a toggle to switch to **Monochrome** sheet music.
+- **Timing-zone coloring enabled by default:** Noteheads render using semantic CSS tokens (`--color-notation-early`, `--color-notation-on-time`, `--color-notation-late`, plus outlier ring/badge indicator), with a toggle to switch to **Monochrome** sheet music.
+- **Paper surface default (M10a):** Sheet music renders on a white paper surface (`--color-notation-paper: #ffffff`) with dark ink and high-contrast timing-zone notehead colors by default; dark-mode sheet music styling is deferred for a follow-up pass. Note that VexFlow v5 renders Leland SMuFL glyphs as SVG `<text>` elements, so CSS rules apply `fill` to both `text` and `path` (keeping `stroke: none` on `<text>`).
 - **Tooltips / inspection:** Hovering or tapping a notehead displays exact `±ms`, `% of subdivision`, `velocity7`, pad label, and `hiHatCc4` (matching `HitStripCanvas` inspection behavior).
-- **Theme safety:** Zero hardcoded palette hex values in `src/ui/notation/*.module.css` or SVG attributes; adapts automatically to `data-theme="dark" | "light" | "high-contrast"`.
+- **Theme safety:** Zero hardcoded palette hex values in `src/ui/notation/*.module.css` or SVG attributes; adapts automatically via semantic `--color-notation-*` tokens in [src/styles/tokens.css](../src/styles/tokens.css).
 
 ## Phased Milestones
 

@@ -98,6 +98,18 @@
   --color-dynamics-accent: #fbbf24;
   --color-dynamics-split: #94a3b8;
 
+  /* Sheet music notation paper surface (M10a white-paper default; dark-mode music deferred) */
+  --color-notation-paper: #ffffff;
+  --color-notation-border: #cbd5e1;
+  --color-notation-ink: #0f172a;
+  --color-notation-staff: #475569;
+  --color-notation-muted: #64748b;
+  --color-notation-early: #0284c7;
+  --color-notation-on-time: #059669;
+  --color-notation-late: #ea580c;
+  --color-notation-outlier: #e11d48;
+  --color-notation-unknown: #b45309;
+
   /* Instrument group semantic colors */
   --color-group-kick: #f97316;
   --color-group-snare: #38bdf8;

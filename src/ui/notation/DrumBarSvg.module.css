@@ -68,6 +68,10 @@
 .svgStage {
   position: relative;
   min-height: 112px;
+  padding: 0.2rem 0.35rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-notation-border);
+  background-color: var(--color-notation-paper);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -76,7 +80,7 @@
 .skeleton {
   padding: 1.5rem 0.5rem;
   font-size: 0.75rem;
-  color: var(--color-text-faint);
+  color: var(--color-notation-muted);
   text-align: center;
 }
 
@@ -88,13 +92,15 @@
   display: none;
 }
 
-/* Base VexFlow SVG theming using semantic tokens */
+/* Base VexFlow SVG theming on white paper using semantic tokens.
+ * Note: VexFlow v5 renders Leland SMuFL glyphs as SVG <text> elements (not <path>),
+ * so apply `fill` to both `text` and `path` and keep `stroke` off `<text>`. */
 .vexHost :global(svg) {
   display: block;
   width: 100%;
   height: auto;
   overflow: visible;
-  color: var(--color-text-primary);
+  color: var(--color-notation-ink);
 }
 
 .vexHost :global(.vf-stave path),
@@ -102,8 +108,8 @@
 .vexHost :global(.vf-stave rect),
 .vexHost :global(.vf-stavebarline path),
 .vexHost :global(.vf-stavebarline rect) {
-  stroke: var(--color-border-strong);
-  fill: var(--color-border-strong);
+  stroke: var(--color-notation-staff);
+  fill: var(--color-notation-staff);
 }
 
 .vexHost :global(.vf-clef path),
@@ -112,18 +118,31 @@
 .vexHost :global(.vf-beam path),
 .vexHost :global(.vf-flag path),
 .vexHost :global(.vf-tuplet path),
-.vexHost :global(.vf-tuplet text),
 .vexHost :global(.vf-rest path),
-.vexHost :global(.vf-modifiers path),
+.vexHost :global(.vf-modifiers path) {
+  stroke: var(--color-notation-ink);
+  fill: var(--color-notation-ink);
+}
+
+.vexHost :global(.vf-clef text),
+.vexHost :global(.vf-timesig text),
+.vexHost :global(.vf-flag text),
+.vexHost :global(.vf-tuplet text),
+.vexHost :global(.vf-rest text),
 .vexHost :global(.vf-modifiers text),
 .vexHost :global(.vf-annotation text) {
-  stroke: var(--color-text-secondary);
-  fill: var(--color-text-secondary);
+  fill: var(--color-notation-ink);
+  stroke: none;
 }
 
 .vexHost :global(.vf-notehead path) {
-  fill: var(--color-text-primary);
-  stroke: var(--color-text-primary);
+  fill: var(--color-notation-ink);
+  stroke: var(--color-notation-ink);
+}
+
+.vexHost :global(.vf-notehead text) {
+  fill: var(--color-notation-ink);
+  stroke: none;
 }
 
 .vexHost :global([data-hit-target='true']) {
@@ -134,41 +153,57 @@
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 400;
-  fill: var(--color-text-muted);
+  fill: var(--color-notation-muted);
   stroke: none;
 }
 
 .vexHost :global([data-outlier-ring='true']) {
   fill: none;
-  stroke: var(--color-danger);
+  stroke: var(--color-notation-outlier);
   stroke-width: 1.5;
   stroke-dasharray: 2.5 2;
   opacity: 0.9;
 }
 
-.vexHost :global([data-unknown-beat='true'] .vf-rest path) {
+.vexHost :global([data-unknown-beat='true'] .vf-rest path),
+.vexHost :global([data-unknown-beat='true'] .vf-rest text) {
   opacity: 0.35;
 }
 
 .vexHost :global([data-unknown-beat='true'] text) {
-  fill: var(--color-warning-text);
+  fill: var(--color-notation-unknown);
   stroke: none;
 }
 
 /* Timing-zone notehead coloring (enabled when data-color-mode='timing') */
+.card[data-color-mode='timing'] .vexHost :global([data-zone='early'] text) {
+  fill: var(--color-notation-early);
+  stroke: none;
+}
+
 .card[data-color-mode='timing'] .vexHost :global([data-zone='early'] path) {
-  fill: var(--color-timing-early);
-  stroke: var(--color-timing-early);
+  fill: var(--color-notation-early);
+  stroke: var(--color-notation-early);
+}
+
+.card[data-color-mode='timing'] .vexHost :global([data-zone='on-time'] text) {
+  fill: var(--color-notation-on-time);
+  stroke: none;
 }
 
 .card[data-color-mode='timing'] .vexHost :global([data-zone='on-time'] path) {
-  fill: var(--color-timing-on-time);
-  stroke: var(--color-timing-on-time);
+  fill: var(--color-notation-on-time);
+  stroke: var(--color-notation-on-time);
+}
+
+.card[data-color-mode='timing'] .vexHost :global([data-zone='late'] text) {
+  fill: var(--color-notation-late);
+  stroke: none;
 }
 
 .card[data-color-mode='timing'] .vexHost :global([data-zone='late'] path) {
-  fill: var(--color-timing-late);
-  stroke: var(--color-timing-late);
+  fill: var(--color-notation-late);
+  stroke: var(--color-notation-late);
 }
 
 /* Unknown bar placeholder */
