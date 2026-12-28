@@ -8,7 +8,7 @@ This document is the living source of truth for milestones, progress, and design
   - Project-local Node.js `v22.14.0` (`scripts/setup-node.sh`, `scripts/dev`).
   - Vite + React 19 + TypeScript (strict) + Tailwind CSS v4 + Vitest + ESLint 9 boundary rules + Prettier.
   - Living repo docs: `AGENTS.md`, `docs/PLAN.md`, `docs/ARCHITECTURE.md`, `docs/STYLE_GUIDE.md`, `docs/HARDWARE_V51.md`.
-- [ ] **M1 — Minimal MIDI Connection & Live Raw Monitor**
+- [x] **M1 — Minimal MIDI Connection & Live Raw Monitor**
   - `src/core/midi/` (`MidiTransport`, `WebMidiTransport`, `MockMidiTransport`, `MidiMessageParser` with `CC#88` 14-bit velocity pairing, `CC#4` hi-hat tracking, `Poly Aftertouch` filtering, `0xFE` drop).
   - Minimal React live MIDI monitor UI + Vitest tests on recorded V51 byte sequences.
 - [ ] **M2 — Kit Profiles, V51 Preset & MIDI Learn**
