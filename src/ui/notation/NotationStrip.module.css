@@ -118,15 +118,16 @@
 }
 
 .dotEarly {
-  background-color: var(--color-timing-early);
+  background-color: var(--color-notation-early);
 }
 
 .dotOnTime {
-  background-color: var(--color-timing-on-time);
+  background-color: var(--color-notation-on-time);
+  border: 1px solid var(--color-border-strong);
 }
 
 .dotLate {
-  background-color: var(--color-timing-late);
+  background-color: var(--color-notation-late);
 }
 
 /* Responsive 2-4 bars/row for desktop & Android tablets */
