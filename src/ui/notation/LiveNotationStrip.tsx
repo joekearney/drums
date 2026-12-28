@@ -159,6 +159,10 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
 
   const handleGeometry = useCallback((geometry: BarMeasureGeometry) => {
     geometriesRef.current.set(geometry.barIndex, geometry);
+    const playheadEl = playheadElsRef.current.get(geometry.barIndex);
+    if (playheadEl?.parentElement) {
+      hostWidthsRef.current.set(geometry.barIndex, playheadEl.parentElement.clientWidth);
+    }
   }, []);
 
   const handlePlayheadRef = useCallback((barIndex: number, el: HTMLDivElement | null) => {
@@ -214,7 +218,9 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
           continue;
         }
         const svgX = interpolateBeatX(geom, beatInBar);
-        const hostWidth = hostWidthsRef.current.get(barIndex) || el.parentElement?.clientWidth || 0;
+        const liveWidth = el.parentElement?.clientWidth ?? 0;
+        const hostWidth = liveWidth > 0 ? liveWidth : (hostWidthsRef.current.get(barIndex) ?? 0);
+        if (liveWidth > 0) hostWidthsRef.current.set(barIndex, liveWidth);
         const px = (svgX / geom.viewBoxWidth) * hostWidth;
         el.setAttribute('data-count-in', inCountIn ? 'true' : 'false');
         el.style.transform = `translate3d(${px.toFixed(1)}px, 0, 0)`;

@@ -485,10 +485,16 @@ export const DrumBarSvg = memo(function DrumBarSvg({
         for (const tuplet of allTuplets) tuplet.setContext(context).draw();
 
         const svgEl = host.querySelector('svg');
+        // Clear inline pixel dimensions written by VexFlow's SVGContext.resize()
+        // so the host div and SVG scale to fill 100% of each grid column seamlessly.
+        host.style.width = '';
+        host.style.height = '';
         if (svgEl) {
           svgEl.setAttribute('viewBox', `0 0 ${width} ${BAR_SVG_H}`);
           svgEl.removeAttribute('width');
           svgEl.removeAttribute('height');
+          svgEl.style.width = '';
+          svgEl.style.height = '';
           svgEl.setAttribute('role', 'img');
           svgEl.setAttribute('aria-label', `Drum notation for bar ${bar.barIndex + 1}`);
 
