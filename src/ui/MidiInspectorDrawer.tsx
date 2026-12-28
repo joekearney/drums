@@ -30,13 +30,15 @@ export interface MidiInspectorDrawerProps {
   readonly state: MidiSessionState;
 }
 
-type DrawerTab = 'learn' | 'raw';
+type DrawerTab = 'hits' | 'learn' | 'raw';
 
 export function MidiInspectorDrawer({ state }: MidiInspectorDrawerProps) {
-  const [activeTab, setActiveTab] = useState<DrawerTab>('learn');
+  const [activeTab, setActiveTab] = useState<DrawerTab>('hits');
   const [showCc, setShowCc] = useState(true);
   const [showPolyAt, setShowPolyAt] = useState(true);
   const [showSysex, setShowSysex] = useState(true);
+
+  const visibleHits = useMemo(() => state.recentHits.slice().reverse(), [state.recentHits]);
 
   const visibleEvents = useMemo(
     () =>
@@ -71,6 +73,13 @@ export function MidiInspectorDrawer({ state }: MidiInspectorDrawerProps) {
         <div className={styles.tabs}>
           <button
             type="button"
+            onClick={() => setActiveTab('hits')}
+            className={`${styles.tab} ${activeTab === 'hits' ? styles.tabActive : ''}`}
+          >
+            Played Hits ({state.recentHits.length})
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('learn')}
             className={`${styles.tab} ${activeTab === 'learn' ? styles.tabActive : ''}`}
           >
@@ -100,7 +109,89 @@ export function MidiInspectorDrawer({ state }: MidiInspectorDrawerProps) {
         </div>
       </div>
 
-      {activeTab === 'learn' ? (
+      {activeTab === 'hits' ? (
+        <div className={styles.tabBody}>
+          <div className={styles.hitsToolbar}>
+            <span className={styles.hitsHint}>
+              Showing newest first (last 200 hits). Timing offsets arrive in M4.
+            </span>
+            <div className={styles.rawActions}>
+              <button type="button" onClick={state.simulateSampleHit} className={styles.btnSim}>
+                Simulate Hit
+              </button>
+              <button type="button" onClick={state.clear} className={styles.btnClear}>
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div className={styles.hitsTableScroll}>
+            <table className={styles.table}>
+              <thead className={styles.thead}>
+                <tr>
+                  <th className={`${styles.th} ${styles.alignRight}`}>#</th>
+                  <th className={styles.th}>Time</th>
+                  <th className={`${styles.th} ${styles.thSans}`}>Pad</th>
+                  <th className={`${styles.th} ${styles.thSans}`}>Group</th>
+                  <th className={styles.th}>Note / Ch</th>
+                  <th className={`${styles.th} ${styles.alignRight}`}>Vel 7b</th>
+                  <th className={`${styles.th} ${styles.alignRight}`}>Vel 14b</th>
+                  <th className={`${styles.th} ${styles.alignRight}`}>HH CC#4</th>
+                  <th className={`${styles.th} ${styles.thSans}`}>Port</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleHits.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className={styles.emptyCell}>
+                      No hits recorded yet. Play a pad or click Simulate Hit.
+                    </td>
+                  </tr>
+                ) : (
+                  visibleHits.map((hit) => (
+                    <tr
+                      key={hit.hitSeq}
+                      className={`${styles.tr} ${!hit.isIncluded ? styles.hitsRowExcluded : ''}`}
+                    >
+                      <td className={`${styles.td} ${styles.alignRight} ${styles.hitsSeqCell}`}>
+                        {hit.hitSeq}
+                      </td>
+                      <td className={`${styles.td} ${styles.hitsTimeCell}`}>
+                        {formatRelTime(hit.relTimeMs)}
+                      </td>
+                      <td className={`${styles.td} ${styles.tdSans} ${styles.hitsPadCell}`}>
+                        {hit.padLabel}
+                        {hit.isOverride && <span className={styles.hitsCustomTag}>Custom</span>}
+                        {!hit.isMapped && <span className={styles.hitsUnmappedTag}>Unmapped</span>}
+                      </td>
+                      <td className={`${styles.td} ${styles.tdSans}`}>
+                        <span>{hit.groupLabel}</span>
+                        {!hit.isIncluded && <span className={styles.offTag}>Off</span>}
+                      </td>
+                      <td className={styles.td}>
+                        <span className={styles.noteNumCell}>{hit.note}</span>{' '}
+                        <span className={styles.noteNameMuted}>({hit.noteName})</span>{' '}
+                        <span className={styles.padGroupMuted}>Ch {hit.channel}</span>
+                      </td>
+                      <td className={`${styles.td} ${styles.alignRight}`}>{hit.velocity7}</td>
+                      <td className={`${styles.td} ${styles.alignRight}`}>
+                        <span className={hit.hasHiResVelocity ? styles.velHiRes : styles.velDim}>
+                          {hit.velocity14}
+                          {hit.hasHiResVelocity ? '*' : ''}
+                        </span>
+                      </td>
+                      <td className={`${styles.td} ${styles.alignRight}`}>
+                        {hit.hiHatCc4 !== null ? hit.hiHatCc4 : '—'}
+                      </td>
+                      <td className={`${styles.td} ${styles.hitsPortCell}`}>{hit.portName}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : activeTab === 'learn' ? (
         <div className={styles.tabBody}>
           {state.learningTarget && (
             <div className={styles.learnBanner}>

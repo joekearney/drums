@@ -4,10 +4,10 @@ import { isPreferredAudioOutput, type ClockControllerState } from '../app/useClo
 import styles from './ClockControlBar.module.css';
 
 const SUBDIVISION_OPTIONS: ReadonlyArray<{ value: ClickSubdivision; label: string }> = [
-  { value: 1, label: 'Beats' },
-  { value: 2, label: '8ths' },
-  { value: 3, label: 'Triplets' },
-  { value: 4, label: '16ths' },
+  { value: 1, label: 'Beats only (default)' },
+  { value: 2, label: '8ths (×2)' },
+  { value: 3, label: 'Triplets (×3)' },
+  { value: 4, label: '16ths (×4)' },
 ];
 
 export interface ClockControlBarProps {
@@ -119,22 +119,6 @@ export function ClockControlBar({ clock }: ClockControlBarProps) {
               );
             })}
           </div>
-
-          <div className={styles.pillGroup} role="group" aria-label="Click subdivision">
-            {SUBDIVISION_OPTIONS.map((opt) => {
-              const selected = clock.subdivision === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => clock.setSubdivision(opt.value)}
-                  className={`${styles.pillBtn} ${selected ? styles.pillBtnSuccessActive : ''}`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         <div className={styles.controlsRight}>
@@ -209,6 +193,21 @@ export function ClockControlBar({ clock }: ClockControlBarProps) {
               Default mode keeps your V51 permanently on{' '}
               <span className={styles.mono}>INTERNAL</span> sync (zero menu switching).
             </p>
+            <div className={styles.offsetRow}>
+              <label htmlFor="click-subdivision-select">Audible Subdivision (Playback Only)</label>
+              <select
+                id="click-subdivision-select"
+                value={clock.subdivision}
+                onChange={(e) => clock.setSubdivision(Number(e.target.value) as ClickSubdivision)}
+                className={styles.select}
+              >
+                {SUBDIVISION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className={styles.settingsCol}>

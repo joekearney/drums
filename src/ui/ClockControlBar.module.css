@@ -266,12 +266,6 @@
   color: var(--color-accent-text);
 }
 
-.pillBtnSuccessActive {
-  border-color: var(--color-success-border);
-  background-color: var(--color-success-bg);
-  color: var(--color-success-text);
-}
-
 .volumeGroup {
   display: flex;
   align-items: center;

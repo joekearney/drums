@@ -29,6 +29,7 @@ import {
 import { loadKitPreferences, saveKitPreferences } from './kitPreferencesStorage';
 
 const MAX_RECENT_EVENTS = 60;
+const MAX_RECENT_HITS = 200;
 const CLOCK_IDLE_MS = 300;
 
 export interface LiveHitSummary {
@@ -48,6 +49,23 @@ export interface LiveHitSummary {
   readonly hiHatCc4: number | null;
   readonly portName: string;
   readonly timestampMs: number;
+}
+
+export interface PlayedHitLogEntry extends LiveHitSummary {
+  readonly relTimeMs: number;
+}
+
+interface RawHitRecord {
+  readonly hitSeq: number;
+  readonly channel: number;
+  readonly note: number;
+  readonly velocity7: number;
+  readonly velocity14: number;
+  readonly hasHiResVelocity: boolean;
+  readonly hiHatCc4: number | null;
+  readonly portName: string;
+  readonly timestampMs: number;
+  readonly relTimeMs: number;
 }
 
 export interface ObservedNoteRow {
@@ -101,6 +119,7 @@ export interface MidiSessionState {
   readonly clockActive: boolean;
   readonly clockTickCount: number;
   readonly observedNotes: readonly ObservedNoteRow[];
+  readonly recentHits: readonly PlayedHitLogEntry[];
   readonly recentEvents: readonly LogEventEntry[];
   readonly availableProfiles: readonly KitProfile[];
   readonly activeProfile: KitProfile;
@@ -221,17 +240,8 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
   const [inputs, setInputs] = useState<readonly MidiPortInfo[]>([]);
   const [outputs, setOutputs] = useState<readonly MidiPortInfo[]>([]);
   const [selectedInputId, setSelectedInputIdState] = useState<string>('all');
-  const [lastRawHit, setLastRawHit] = useState<{
-    hitSeq: number;
-    channel: number;
-    note: number;
-    velocity7: number;
-    velocity14: number;
-    hasHiResVelocity: boolean;
-    hiHatCc4: number | null;
-    portName: string;
-    timestampMs: number;
-  } | null>(null);
+  const [lastRawHit, setLastRawHit] = useState<RawHitRecord | null>(null);
+  const [recentRawHits, setRecentRawHits] = useState<readonly RawHitRecord[]>([]);
   const [totalHits, setTotalHits] = useState(0);
   const [hiHatCc4, setHiHatCc4] = useState<number | null>(null);
   const [clockActive, setClockActive] = useState(false);
@@ -359,8 +369,7 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
 
     function recordNoteHit(hit: NoteHitEvent) {
       hitSeqRef.current += 1;
-      setTotalHits((prev) => prev + 1);
-      setLastRawHit({
+      const rawRecord: RawHitRecord = {
         hitSeq: hitSeqRef.current,
         channel: hit.channel,
         note: hit.note,
@@ -370,6 +379,13 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
         hiHatCc4: hit.hiHatCc4,
         portName: hit.portName,
         timestampMs: hit.timestampMs,
+        relTimeMs: Math.max(0, hit.timestampMs - epochRef.current),
+      };
+      setTotalHits((prev) => prev + 1);
+      setLastRawHit(rawRecord);
+      setRecentRawHits((prev) => {
+        const next = [...prev, rawRecord];
+        return next.length > MAX_RECENT_HITS ? next.slice(next.length - MAX_RECENT_HITS) : next;
       });
 
       const key = `${hit.channel}:${hit.note}`;
@@ -471,6 +487,27 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
       isOverride: resolved.isOverride,
     };
   }, [lastRawHit, activeProfile, activeOverrides, prefs.groupInclusionOverrides]);
+
+  const recentHits = useMemo<readonly PlayedHitLogEntry[]>(() => {
+    return recentRawHits.map((raw) => {
+      const resolved = resolveKitNote(
+        activeProfile,
+        raw.note,
+        activeOverrides,
+        prefs.groupInclusionOverrides,
+      );
+      return {
+        ...raw,
+        noteName: midiNoteName(raw.note),
+        padLabel: resolved.articulation.label,
+        groupId: resolved.group.id,
+        groupLabel: resolved.group.label,
+        isMapped: resolved.isMapped,
+        isIncluded: resolved.isIncluded,
+        isOverride: resolved.isOverride,
+      };
+    });
+  }, [recentRawHits, activeProfile, activeOverrides, prefs.groupInclusionOverrides]);
 
   const observedNotes = useMemo<readonly ObservedNoteRow[]>(() => {
     // notesVersion triggers recomputation when mutable map updates.
@@ -644,6 +681,7 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
     rawNotesMapRef.current.clear();
     setNotesVersion((v) => v + 1);
     setRecentEvents([]);
+    setRecentRawHits([]);
     setLastRawHit(null);
     setTotalHits(0);
     setClockTickCount(0);
@@ -694,6 +732,7 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
     clockActive,
     clockTickCount,
     observedNotes,
+    recentHits,
     recentEvents,
     availableProfiles,
     activeProfile,
