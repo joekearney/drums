@@ -44,6 +44,8 @@ This document is the living source of truth for milestones, progress, and design
   - Stream backing tracks (local files or Plex), align a tempo/beat map to the `AudioContext` clock so timing analysis works against real songs, and explore drumless stem separation (e.g., Demucs via local helper or pre-processed stems).
 - [ ] **Deployment (Deferred — see [docs/DEPLOYMENT.md](DEPLOYMENT.md))**
   - Static GitHub Pages hosting with HTTPS under `drums.joekearney.co.uk` (canonical) and `drums.joekearney.ch` (301 redirect).
+- [ ] **Standalone Desktop & Multi-Channel Audio Routing (Deferred — see [docs/STANDALONE_DESKTOP.md](STANDALONE_DESKTOP.md))**
+  - Optional Tauri + native CoreAudio backend for native 16-channel Focusrite Scarlett 16i16 routing (avoiding the macOS 7.1 speaker-layout browser hack), local GPU Demucs stems, and direct local Plex access.
 
 ---
 

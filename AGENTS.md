@@ -11,6 +11,7 @@ Before planning or editing code, read these living documents:
 3. [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md) — TypeScript strictness, pure-core testing rules, CSS Modules + semantic theme token conventions, chart isolation, and git commit conventions.
 4. [docs/HARDWARE_V51.md](docs/HARDWARE_V51.md) — Empirical Roland TD516 / V51 MIDI note map, CC table, `Poly Aftertouch` behavior, and verified Clock Sync findings.
 5. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Deferred GitHub Pages deployment plan (`drums.joekearney.co.uk` canonical + `.ch` redirect).
+6. [docs/STANDALONE_DESKTOP.md](docs/STANDALONE_DESKTOP.md) — Deferred standalone desktop (Tauri + native CoreAudio) & multi-channel Scarlett 16i16 routing plan.
 
 ## Mandatory Documentation Maintenance
 

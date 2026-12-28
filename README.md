@@ -40,3 +40,4 @@ No global Node.js install is required. Everything runs from `.tools/node/` (giti
 - [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md) — Coding, testing, UI & commit conventions
 - [docs/HARDWARE_V51.md](docs/HARDWARE_V51.md) — Verified Roland TD516 / V51 MIDI & Clock reference
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Deferred GitHub Pages deployment guide (`drums.joekearney.co.uk` / `.ch`)
+- [docs/STANDALONE_DESKTOP.md](docs/STANDALONE_DESKTOP.md) — Deferred Tauri + native CoreAudio & multi-channel Scarlett 16i16 routing plan
