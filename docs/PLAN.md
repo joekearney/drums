@@ -11,23 +11,23 @@ This document is the living source of truth for milestones, progress, and design
 - [x] **M1 — Minimal MIDI Connection & Live Raw Monitor**
   - `src/core/midi/` (`MidiTransport`, `WebMidiTransport`, `MockMidiTransport`, `MidiMessageParser` with `CC#88` 14-bit velocity pairing, `CC#4` hi-hat tracking, `Poly Aftertouch` filtering, `0xFE` drop).
   - Minimal React live MIDI monitor UI + Vitest tests on recorded V51 byte sequences.
-- [ ] **M2 — Kit Profiles, V51 Preset & MIDI Learn**
-  - `src/core/kit/` (`Note → PadArticulation → InstrumentGroup`, built-in `roland-v51-td516` and `general-midi-drums` presets, `Hi-Hat Foot` excluded by default, interactive `MidiLearnController`, and optional opt-in `RolandV51KitReader` over read-only SysEx `RQ1` reading `[Current]`, `[KitCommon]`, and `[KitMidi]` per v2.00 spec).
+- [ ] **M2 — Kit Profiles, V51 `RQ1` Auto-Derivation & MIDI Learn**
+  - `src/core/kit/` (`Note → PadArticulation → InstrumentGroup`, built-in `roland-v51-td516` and `general-midi-drums` presets, `Hi-Hat Foot` excluded by default, interactive `MidiLearnController`, and opt-in `RolandV51KitReader` over read-only SysEx `RQ1` reading `[Current]` Kit #, `[KitCommon]` Kit Name, and `[KitMidi]` 34 pad notes + 28 per-pad channels to derive pad/group assignments automatically from the live V51).
   - Small `src/core/midi/parser.ts` fix from V51 v2.00 PDF (p. 3): `note-off` resets any pending `CC#88` hi-res velocity prefix.
-  - Collapsible MIDI Inspector & Learn drawer with persisted custom remaps (`localStorage`).
-- [ ] **M3 — Pluggable Clock Engine & `MidiClockOut` (Pure MIDI, Zero Calibration)**
-  - `src/core/clock/` (`ClockSource` interface + `MidiClockOut` lookahead `0xFA`/`0xF8`/`0xFC` scheduler for V51 `EXTERNAL` sync — zero audio latency, exact Beat-1 phase, zero calibration phase).
-  - Note: Official V51 MIDI Implementation v2.00 confirms `Sync Mode` (`INTERNAL`/`EXTERNAL`) and `Click Switch` are **not** exposed over SysEx; toggling `EXTERNAL` sync on the V51 is done on the module (keep a generic `HardwareSyncAdapter` hook only for future hardware that supports it).
+  - Collapsible MIDI Inspector & Learn drawer with persisted custom overrides (`localStorage`).
+- [ ] **M3 — Pluggable Clock Engine & `WebAudioClock` (Default, Zero Calibration Wizard)**
+  - `src/core/clock/` (`ClockSource` interface + `WebAudioClock` default mode, leaving V51 `Sync Mode = INTERNAL` permanently).
+  - Lookahead Web Audio scheduler, accented Beat 1, configurable time signatures (`3/4, 4/4, 5/4, 6/8`), optional subdivision click voices, `AudioContext.setSinkId()` routing to V51 USB audio, automatic latency compensation via `AudioContext.baseLatency + outputLatency` (no calibration wizard; optional manual `ms` offset in Settings only).
 - [ ] **M4 — Timing Quantizer & Live Practice View**
   - `src/core/timing/` (pure TS beat-grid quantizer, bar/take-level auto-subdivision `4` vs `3/6` + manual override `1/2/3/4/6`, robust stats & symmetric histograms).
   - Kit-side dark **Live Practice View**: large beat pulse, Spacebar start/stop, optional 1-bar count-in, 60 fps `<canvas>` scrolling early/late hit strip, and **one single aggregated live histogram + summary stats**.
 - [ ] **M5 — Post-Take Analysis, Session History & Local Storage**
   - `src/core/storage/` (`StorageRepository`, IndexedDB columnar raw takes `t[]/b[]/bpm[]/n[]/v7[]/v14[]/hh[]`, `localStorage` settings/profiles/calibration, JSON export/import).
   - **Post-Take Analysis View**: per-group histograms with **expandable per-pad/articulation drill-down**, `ms` vs `% of subdivision` toggle, manual subdivision override re-quantizing saved takes, Mean / Std Dev / Median / IQR / `% ±10ms / ±20ms`, bar-by-bar drift timeline, and session history list.
-- [ ] **M6 — Additional Clock Backends (`WebAudioClock` & Strict `MidiClockIn`)**
-  - `WebAudioClock` (for kits without MIDI Clock In and foundation for M9 backing tracks) using Chrome's built-in `AudioContext.baseLatency + outputLatency` automatically (no calibration wizard; optional manual `ms` tweak in Settings only).
-  - `MidiClockIn`: strictly standard MIDI 1.0 (`0xFA` Start + `0xF8` 24 PPQN + `0xFC` Stop); if only free-running `0xF8` arrives without `0xFA`, displays live BPM only without guessing beat phase from audio or the musician.
-  - Clock mode switcher (`V51 External Sync` | `Web Audio Click` | `MIDI Clock In`).
+- [ ] **M6 — Additional MIDI Clock Backends (`MidiClockOut` & Strict `MidiClockIn`)**
+  - `MidiClockOut`: lookahead `0xFA` (Start) + `0xF8` (24 PPQN) for pure-MIDI V51 `EXTERNAL` sync (validated after `WebAudioClock`).
+  - `MidiClockIn`: strictly standard MIDI 1.0 (`0xFA` Start + `0xF8` 24 PPQN + `0xFC` Stop); reports live BPM only when free-running `0xF8` arrives without `0xFA`.
+  - Clock mode switcher (`Web Audio Click [Default]` | `V51 External Sync (MIDI Out)` | `MIDI Clock In`).
 
 ## Long-Term Roadmap (Deferred Past v1)
 
@@ -50,12 +50,12 @@ This document is the living source of truth for milestones, progress, and design
 - **Decision:** Install pinned Node.js LTS (`v22.14.0`) inside `.tools/node/` via `scripts/setup-node.sh` and run commands through `./scripts/dev`.
 - **Rationale:** Keeps the developer machine clean with zero global Node/npm installs and guarantees reproducible builds across sessions.
 
-### ADR-003: Pure-MIDI-First, Zero-Calibration Pluggable `ClockSource`
-- **Decision:** Avoid audio-based sync, musician-learned calibration, and any explicit calibration phase. Define a single `ClockSource` contract with:
-  1. `MidiClockOut` (M3) — browser drives V51 in `EXTERNAL` sync mode via lookahead `0xFA`/`0xF8`/`0xFC`, giving exact Beat-1 phase and zero audio buffer latency over pure MIDI.
-  2. `WebAudioClock` (M6) — for kits without MIDI Clock In and future M9 backing tracks; uses Chrome's built-in `AudioContext.baseLatency + outputLatency` automatically (no calibration wizard; optional manual `ms` tweak in Settings only).
-  3. `MidiClockIn` (M6) — strictly standard MIDI 1.0 (`0xFA` Start + `0xF8` 24 PPQN + `0xFC` Stop); if only free-running `0xF8` arrives without `0xFA`, displays live BPM only without guessing beat phase.
-- **Rationale:** Official V51 MIDI Implementation v2.00 confirms: (a) `0xFA`/`0xFC` are never transmitted by the V51, (b) `Sync Mode` has only `INTERNAL`/`EXTERNAL` (no `AUTO`), and (c) `Sync Mode` and `Click Switch` are **not** exposed in the SysEx Parameter Address Map (so automatic SysEx `Sync Mode` toggling is impossible on V51; keep `HardwareSyncAdapter` only as an optional no-op hook for other vendors). Human-hit calibration is unreliable for beginners and corrupts true early/late mean.
+### ADR-003: Pluggable `ClockSource` — `WebAudioClock` Default (M3), `MidiClockOut` & `MidiClockIn` (M6)
+- **Decision:** Avoid audio-listening sync, musician-learned calibration, and any explicit calibration wizard. Define a single `ClockSource` contract with:
+  1. `WebAudioClock` (M3 — **default**): leaves V51 `Sync Mode = INTERNAL` permanently (zero V51 menu switching), uses lookahead Web Audio scheduling routed to V51 USB audio via `setSinkId()`, compensates automatically with Chrome's `AudioContext.baseLatency + outputLatency` (optional manual `ms` tweak in Settings only), and aligns directly with future M9 backing tracks.
+  2. `MidiClockOut` (M6): pure-MIDI lookahead `0xFA`/`0xF8` for V51 `EXTERNAL` sync (validated after `WebAudioClock`; requires toggling `EXTERNAL` on the V51 menu and arming `CLICK`).
+  3. `MidiClockIn` (M6): strictly standard MIDI 1.0 (`0xFA` Start + `0xF8` 24 PPQN + `0xFC` Stop); if only free-running `0xF8` arrives without `0xFA`, displays live BPM only without guessing beat phase.
+- **Rationale:** Official V51 MIDI Implementation v2.00 confirms: (a) `0xFA`/`0xFC` are never transmitted by the V51, (b) `Sync Mode` has only `INTERNAL`/`EXTERNAL` (no `AUTO`), and (c) `Sync Mode` and `Click Switch` are **not** exposed in the SysEx Parameter Address Map. Defaulting to `WebAudioClock` keeps the V51 permanently in `INTERNAL` mode with zero menu switching and matches the future backing-track clock architecture.
 
 ### ADR-005: Hierarchical Kit Mapping (`Note → PadArticulation → InstrumentGroup`) + MIDI Learn + Optional `RQ1` Reader
 - **Decision:** Support both group-level aggregation (`snare`, `kick`, `hihat-stick`, `hihat-foot`, `toms`, `cymbals`, `other`) and per-pad/articulation drill-down (e.g., Snare Head vs. Snare Rim). Exclude `hihat-foot` by default (toggleable). Ship generalized `KitProfile` presets (`roland-v51-td516` and `general-midi-drums`), collapsible MIDI Inspector, one-time interactive hit-to-remap MIDI Learn for custom pads/kits, and an optional pluggable `HardwareKitReader` (`RolandV51KitReader` using read-only SysEx `RQ1` on Model ID `01 06 01` to load active kit name, 34 pad notes, and 28 channels directly from the V51).

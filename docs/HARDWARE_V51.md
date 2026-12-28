@@ -69,9 +69,10 @@ Accessed via **`[SETUP]` → `SYSTEM MIDI` → `[F3] SYNC`**. Official MIDI Impl
   - Measured at ~120.72 BPM over 96 ticks: `mean = 20.69 ms`, **`stdDev = 0.49 ms`**, `min = 19.80 ms`, `max = 21.90 ms`.
 - Toggling the V51 **`CLICK`** button emits **zero** `0xFA`/`0xFC` messages (free-running `0xF8` BPM clock only). Under our pure-MIDI, zero-calibration design, `MidiClockIn` (M6) shows live BPM only when `0xF8` arrives without `0xFA`.
 
-### 2. Webapp as Clock Master (`Sync Mode = EXTERNAL`)
+### 2. Webapp as Clock Master (`Sync Mode = EXTERNAL` — optional M6 mode)
 
-- Browser sending lookahead `0xFA` (Start) + `0xF8` (24 PPQN) cleanly resets/locks the V51 click phase and controls tempo.
+- Normal operation leaves the V51 in **`Sync Mode = INTERNAL`** using **`WebAudioClock`** (M3 default) so there is zero V51 menu switching.
+- When opting into **`MidiClockOut`** (M6), browser sending lookahead `0xFA` (Start) + `0xF8` (24 PPQN) cleanly resets/locks the V51 click phase and controls tempo.
 - **Quirks:** The V51's `CLICK` button must be armed first; tempo cannot be changed from the V51 knob while in `EXTERNAL` mode.
 - **SysEx limitation confirmed:** **`Sync Mode` and `Click Switch` are NOT in the SysEx Parameter Address Map.** `[Setup]` (`01 00 00 00`) only contains `Output`, `Control` (Trig Bank #), `Click` (Sound / Pan / Level only), and `Misc` (USB/Mix gains & display).
 
@@ -81,7 +82,7 @@ Accessed via **`[SETUP]` → `SYSTEM MIDI` → `[F3] SYNC`**. Official MIDI Impl
 
 ## Verified SysEx Protocol & Parameter Address Map (`RQ1` Kit Reader)
 
-Requires `requestMIDIAccess({ sysex: true })` and `Receive Exclusive = ON` on the V51.
+Requires `requestMIDIAccess({ sysex: true })`, **standalone Chrome/Edge/Brave** (embedded webviews may drop SysEx frames even when permission resolves), and `Receive Exclusive = ON` on the V51.
 
 ### Framing & Identity
 
@@ -90,7 +91,13 @@ Requires `requestMIDIAccess({ sysex: true })` and `Receive Exclusive = ON` on th
 - **Checksum:** `(128 - (sum(addr + dataOrSize) % 128)) % 128` (returns `0` when remainder is `0`)
 - **Multi-nibble fields (`#`):** Encoded as 4-bit nibbles (`0a 0b` = `a*16 + b`, or 4 nibbles `0a 0b 0c 0d`). Packets >256 bytes must be split with ≥20 ms spacing.
 - **Universal Identity Request:** `F0 7E 7F 06 01 F7` (or `dev = 10H`)
-- **Expected Identity Reply:** `F0 7E <dev> 06 02 41 01 06 02 00 00 02 00 00 F7` (Family `01 06`, Member `02 00`, SW rev `00 02 00 00`)
+- **Verified Live Identity Reply (2026-12-28):**
+  `F0 7E 10 06 02 41 01 06 02 00 00 02 01 00 F7`
+  *(Family `01 06`, Member `02 00`, Firmware `00 02 01 00` = v2.01 — vs PDF v2.00 example `00 02 00 00`.)*
+- **Verified Live `RQ1` Round-Trip (11 ms):**
+  - TX: `F0 41 10 01 06 01 11 00 00 00 00 00 00 00 04 7C F7` (`[Current]` Kit #)
+  - RX: `F0 41 10 01 06 01 12 00 00 00 00 00 00 07 01 78 F7` (`0x0071` = `113` → Kit `#114`)
+  - **Quirk observed:** Two identical `DT1` RX frames arrived at the same timestamp (`+02:13.910`). `RolandV51KitReader` must deduplicate identical RX frames per request/address.
 
 ### Key Read-Only Addresses (Kit & Pad Note Discovery)
 

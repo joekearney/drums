@@ -59,7 +59,7 @@ flowchart TD
 - Groups: `snare | kick | hihat-stick | hihat-foot | toms | cymbals | other`.
 - Built-in presets: `roland-v51-td516` and `general-midi-drums`; `hihat-foot` defaults to `defaultIncluded: false`.
 - `MidiLearnController`: captures next pad hit to bind/remap a MIDI note to an articulation (persisted in `localStorage` for custom pads/kits).
-- Optional pluggable `HardwareKitReader` interface + `RolandV51KitReader` (read-only SysEx `RQ1` on Model ID `01 06 01` reading `[Current]` Kit #, `[KitCommon]` name, and `[KitMidi]` 34 pad note numbers & 28 per-pad channels; requires `Receive Exclusive = ON` and Web MIDI `sysex: true`).
+- Optional pluggable `HardwareKitReader` interface + `RolandV51KitReader` (M2, read-only SysEx `RQ1` on Model ID `01 06 01` reading `[Current]` Kit #, `[KitCommon]` name, and `[KitMidi]` 34 pad note numbers & 28 per-pad channels to derive pad/group assignments directly from the live V51, falling back to presets + MIDI Learn when SysEx is unavailable or on non-Roland kits; requires `Receive Exclusive = ON`, standalone Chromium, and Web MIDI `sysex: true`).
 
 ### `src/core/clock` (Planned — M3 & M6)
 
@@ -67,10 +67,10 @@ flowchart TD
   - `start() / stop() / setBpm(bpm)`
   - `getBeatAtTimestamp(tsMs: number): BeatSnapshot`
   - `onBeat(cb) / onBpmChange(cb)`
-- `HardwareSyncAdapter` (optional vendor-neutral hook; `NoopHardwareSyncAdapter` default — V51 MIDI Implementation v2.00 confirms `Sync Mode` is **not** exposed via SysEx, so V51 `EXTERNAL` mode is toggled on the module when using `MidiClockOut`).
+- `HardwareSyncAdapter` (optional vendor-neutral hook; `NoopHardwareSyncAdapter` default — V51 MIDI Implementation v2.00 confirms `Sync Mode` is **not** exposed via SysEx).
 - Clock implementations:
-  - `MidiClockOut` (M3 — primary): lookahead `0xFA`/`0xF8`/`0xFC` for `EXTERNAL` sync — pure MIDI, exact Beat-1 phase, zero audio latency, zero calibration phase.
-  - `WebAudioClock` (M6): lookahead Web Audio click scheduler for kits without MIDI Clock In and future M9 backing tracks; uses Chrome's built-in `AudioContext.baseLatency + outputLatency` automatically (no calibration wizard; optional manual `ms` tweak in Settings only).
+  - `WebAudioClock` (M3 — **primary/default**): lookahead Web Audio click scheduler routed to V51 USB audio via `setSinkId()`; V51 stays in `INTERNAL` mode permanently. Uses Chrome's built-in `AudioContext.baseLatency + outputLatency` automatically (no calibration wizard; optional manual `ms` tweak in Settings only).
+  - `MidiClockOut` (M6): lookahead `0xFA`/`0xF8` for pure-MIDI V51 `EXTERNAL` sync (toggled on the module).
   - `MidiClockIn` (M6): strictly standard MIDI 1.0 (`0xFA` Start + `0xF8` 24 PPQN + `0xFC` Stop); reports live BPM only if `0xF8` arrives without `0xFA`.
 
 ### `src/core/timing` (Planned — M4)
