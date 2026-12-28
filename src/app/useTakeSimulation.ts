@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { WebAudioDrumSynth } from '../core/audio';
 import type { TimeSignature } from '../core/clock';
+import { resolveKitNote } from '../core/kit';
 import {
   CompositeMidiTransport,
   TakeReplayMidiTransport,
@@ -10,6 +12,7 @@ import {
 } from '../core/midi';
 import { DEMO_TAKE, decodeColumnsToRawHits, summarizeTake, type StoredTake } from '../core/storage';
 import type { ClockControllerState } from './useClock';
+import type { MidiSessionState } from './useMidiSession';
 import type { PracticeSessionState } from './usePracticeSession';
 
 export interface AppMidiTransportBundle {
@@ -43,19 +46,40 @@ export function useAppMidiTransport(): AppMidiTransportBundle {
 
 export function storedTakeToReplaySequence(take: StoredTake): MidiReplaySequence {
   const rawHits = decodeColumnsToRawHits(take);
+  const beatOffset = take.beatOffset ?? 0;
+
+  let mappedHits = rawHits.map((hit) => ({
+    beatPosition: hit.beatPosition - beatOffset,
+    bpmAtHit: hit.bpmAtHit,
+    timestampMs: hit.timestampMs,
+    note: hit.midiNote,
+    velocity7: hit.velocity7,
+    velocity14: hit.velocity14,
+    hiHatCc4: hit.hiHatCc4,
+  }));
+
+  if (beatOffset !== 0) {
+    const trimmed = mappedHits.filter((h) => h.beatPosition >= -0.25);
+    if (trimmed.length > 0) {
+      mappedHits = trimmed;
+    } else {
+      mappedHits = rawHits.map((hit) => ({
+        beatPosition: hit.beatPosition,
+        bpmAtHit: hit.bpmAtHit,
+        timestampMs: hit.timestampMs,
+        note: hit.midiNote,
+        velocity7: hit.velocity7,
+        velocity14: hit.velocity14,
+        hiHatCc4: hit.hiHatCc4,
+      }));
+    }
+  }
+
   return {
     id: take.id,
     title: take.title,
     beatsPerBar: take.timeSignature[0],
-    hits: rawHits.map((hit) => ({
-      beatPosition: hit.beatPosition,
-      bpmAtHit: hit.bpmAtHit,
-      timestampMs: hit.timestampMs,
-      note: hit.midiNote,
-      velocity7: hit.velocity7,
-      velocity14: hit.velocity14,
-      hiHatCc4: hit.hiHatCc4,
-    })),
+    hits: mappedHits,
   };
 }
 
@@ -63,11 +87,15 @@ export interface UseTakeSimulationOptions {
   readonly replayTransport: TakeReplayMidiTransport;
   readonly clock: ClockControllerState;
   readonly practice: PracticeSessionState;
+  readonly midi: MidiSessionState;
 }
 
 export interface TakeSimulationState extends TakeReplayStatus {
   readonly canSimulate: boolean;
   readonly blockedReason: string | null;
+  readonly synthMuted: boolean;
+  readonly setSynthMuted: (muted: boolean) => void;
+  readonly toggleSynthMuted: () => void;
   readonly startSimulation: (take: StoredTake) => Promise<void>;
   readonly startDemoSimulation: () => Promise<void>;
   readonly stopSimulation: () => void;
@@ -78,8 +106,10 @@ export function useTakeSimulation({
   replayTransport,
   clock,
   practice,
+  midi,
 }: UseTakeSimulationOptions): TakeSimulationState {
   const [status, setStatus] = useState<TakeReplayStatus>(() => replayTransport.getReplayStatus());
+  const [synthMuted, setSynthMutedState] = useState(false);
   const simulatedTakeIdRef = useRef<string | null>(null);
   const pendingSimStartRef = useRef(false);
   const prevRunningRef = useRef(clock.isRunning);
@@ -87,6 +117,35 @@ export function useTakeSimulation({
   clockRef.current = clock;
   const practiceRef = useRef(practice);
   practiceRef.current = practice;
+  const midiRef = useRef(midi);
+  midiRef.current = midi;
+  const synthRef = useRef<WebAudioDrumSynth | null>(null);
+  const synthMutedRef = useRef(synthMuted);
+  synthMutedRef.current = synthMuted;
+
+  const ensureSynth = useCallback((): WebAudioDrumSynth => {
+    if (!synthRef.current) {
+      synthRef.current = new WebAudioDrumSynth({
+        muted: synthMutedRef.current,
+        volume: 0.75,
+        sinkId: clockRef.current.sinkId,
+      });
+    }
+    return synthRef.current;
+  }, []);
+
+  const setSynthMuted = useCallback(
+    (muted: boolean) => {
+      synthMutedRef.current = muted;
+      setSynthMutedState(muted);
+      ensureSynth().setMuted(muted);
+    },
+    [ensureSynth],
+  );
+
+  const toggleSynthMuted = useCallback(() => {
+    setSynthMuted(!synthMutedRef.current);
+  }, [setSynthMuted]);
 
   useEffect(() => {
     setStatus(replayTransport.getReplayStatus());
@@ -94,6 +153,37 @@ export function useTakeSimulation({
       setStatus(next);
     });
   }, [replayTransport]);
+
+  useEffect(() => {
+    const synth = ensureSynth();
+    void synth.setSinkId(clock.sinkId);
+  }, [clock.sinkId, ensureSynth]);
+
+  useEffect(() => {
+    return replayTransport.subscribeEvents((event) => {
+      if (event.type !== 'note-hit') {
+        return;
+      }
+      const synth = ensureSynth();
+      if (synth.isMuted()) {
+        return;
+      }
+      const currentMidi = midiRef.current;
+      const resolved = resolveKitNote(
+        currentMidi.activeProfile,
+        event.note,
+        currentMidi.activeOverrides,
+        currentMidi.groupInclusionOverrides,
+      );
+      synth.trigger({
+        note: event.note,
+        velocity7: event.velocity7,
+        hiHatCc4: event.hiHatCc4,
+        groupId: resolved.group.id,
+        articulationId: resolved.articulation.id,
+      });
+    });
+  }, [ensureSynth, replayTransport]);
 
   useEffect(() => {
     const wasRunning = prevRunningRef.current;
@@ -112,6 +202,8 @@ export function useTakeSimulation({
   useEffect(() => {
     return () => {
       replayTransport.stop();
+      synthRef.current?.dispose();
+      synthRef.current = null;
     };
   }, [replayTransport]);
 
@@ -149,7 +241,7 @@ export function useTakeSimulation({
 
       currentClock.setBpm(targetBpm);
       currentClock.setTimeSignature(targetTs);
-      await currentClock.start();
+      await Promise.all([currentClock.start(), ensureSynth().prepare()]);
 
       const expectedCountInBeats = currentPractice.countInEnabled ? targetTs.numerator : 0;
       replayTransport.start(storedTakeToReplaySequence(take), {
@@ -168,7 +260,7 @@ export function useTakeSimulation({
         },
       });
     },
-    [replayTransport],
+    [ensureSynth, replayTransport],
   );
 
   const startDemoSimulation = useCallback(async () => {
@@ -190,6 +282,9 @@ export function useTakeSimulation({
     ...status,
     canSimulate,
     blockedReason,
+    synthMuted,
+    setSynthMuted,
+    toggleSynthMuted,
     startSimulation,
     startDemoSimulation,
     stopSimulation,

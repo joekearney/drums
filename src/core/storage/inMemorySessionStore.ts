@@ -34,13 +34,19 @@ export class InMemorySessionStore implements StorageRepository {
     if (!existing) {
       return null;
     }
+    const nextBeatOffset = patch.beatOffset !== undefined ? patch.beatOffset : existing.beatOffset;
+    const { beatOffset: _ignoredBeatOffset, ...base } = existing;
+    void _ignoredBeatOffset;
     const updated: StoredTake = {
-      ...existing,
+      ...base,
       title: patch.title !== undefined ? patch.title : existing.title,
       subdivisionOverride:
         patch.subdivisionOverride !== undefined
           ? patch.subdivisionOverride
           : existing.subdivisionOverride,
+      ...(nextBeatOffset !== undefined && nextBeatOffset !== 0
+        ? { beatOffset: nextBeatOffset }
+        : {}),
     };
     const validated = validateStoredTake(updated);
     if (!validated.ok) {

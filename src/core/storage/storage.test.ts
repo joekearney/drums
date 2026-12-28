@@ -520,6 +520,7 @@ describe('LocalStorageSettingsStore', () => {
     expect(DEMO_TAKE.id).toBe(DEMO_TAKE_ID);
     expect(DEMO_TAKE.createdAt).toBe('2020-01-01T00:00:00.000Z');
     expect(DEMO_TAKE.kitProfileId).toBe('roland-v51-td516');
+    expect(DEMO_TAKE.beatOffset).toBe(4);
     expect(DEMO_TAKE.t).toHaveLength(93);
     expect(DEMO_TAKE.b[0]).toBe(1.407);
     expect(DEMO_TAKE.b[92]).toBe(31.9388);
@@ -557,5 +558,28 @@ describe('LocalStorageSettingsStore', () => {
     const seededThird = await ensureDemoTakeSeeded(customRepo, customSettings);
     expect(seededThird).toBe(false);
     expect((await customRepo.getTake(DEMO_TAKE_ID))?.title).toBe('Custom Demo Title');
+  });
+
+  it('validates, persists, and clears optional beatOffset via updateTakeMeta', async () => {
+    expect(validateStoredTake(makeTake({ beatOffset: 4 })).ok).toBe(true);
+    expect(validateStoredTake(makeTake({ beatOffset: -2 })).ok).toBe(true);
+    expect(validateStoredTake(makeTake({ beatOffset: 0 })).ok).toBe(true);
+    expect(validateStoredTake(makeTake({ beatOffset: 1.5 })).ok).toBe(false);
+
+    const validatedZero = validateStoredTake(makeTake({ beatOffset: 0 }));
+    expect(validatedZero.ok).toBe(true);
+    if (validatedZero.ok) {
+      expect(validatedZero.value.beatOffset).toBeUndefined();
+    }
+
+    const repo = new InMemorySessionStore();
+    await repo.saveTake(makeTake({ id: 'align-take' }));
+    const updated = await repo.updateTakeMeta('align-take', { beatOffset: 3 });
+    expect(updated?.beatOffset).toBe(3);
+    expect((await repo.getTake('align-take'))?.beatOffset).toBe(3);
+
+    const cleared = await repo.updateTakeMeta('align-take', { beatOffset: 0 });
+    expect(cleared?.beatOffset).toBeUndefined();
+    expect((await repo.getTake('align-take'))?.beatOffset).toBeUndefined();
   });
 });

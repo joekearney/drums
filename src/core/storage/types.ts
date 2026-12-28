@@ -15,6 +15,7 @@ export interface StoredTakeV1 {
   readonly clockMode: ClockMode;
   readonly timeSignature: TimeSignatureTuple;
   readonly subdivisionOverride: SubdivisionGrid | null;
+  readonly beatOffset?: number;
   readonly t: readonly number[];
   readonly b: readonly number[];
   readonly bpm: readonly number[];
@@ -55,6 +56,7 @@ export type ValidationResult<T> =
 export interface UpdateTakeMetaPatch {
   readonly title?: string;
   readonly subdivisionOverride?: SubdivisionGrid | null;
+  readonly beatOffset?: number;
 }
 
 export interface StorageRepository {

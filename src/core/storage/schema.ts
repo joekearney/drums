@@ -314,6 +314,15 @@ export function validateStoredTake(raw: unknown): ValidationResult<StoredTake> {
       error: `Invalid take "subdivisionOverride": ${String(raw.subdivisionOverride)}.`,
     };
   }
+  if (raw.beatOffset !== undefined) {
+    if (
+      typeof raw.beatOffset !== 'number' ||
+      !Number.isInteger(raw.beatOffset) ||
+      Math.abs(raw.beatOffset) > 100000
+    ) {
+      return { ok: false, error: 'Take "beatOffset" must be an integer.' };
+    }
+  }
   if (!Array.isArray(raw.t)) {
     return { ok: false, error: 'Take column "t" must be an array.' };
   }
@@ -359,6 +368,9 @@ export function validateStoredTake(raw: unknown): ValidationResult<StoredTake> {
       clockMode: raw.clockMode,
       timeSignature: [raw.timeSignature[0], raw.timeSignature[1]],
       subdivisionOverride: raw.subdivisionOverride,
+      ...(typeof raw.beatOffset === 'number' && raw.beatOffset !== 0
+        ? { beatOffset: raw.beatOffset }
+        : {}),
       t: tRes.value,
       b: bRes.value,
       bpm: bpmRes.value,

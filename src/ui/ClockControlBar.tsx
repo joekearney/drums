@@ -84,9 +84,19 @@ export function ClockControlBar({
             Simulating · {simulation.sequenceTitle} ({simulation.emittedHits}/{simulation.totalHits}{' '}
             hits)
           </span>
-          <button type="button" onClick={simulation.stopSimulation} className={styles.simStopBtn}>
-            Stop
-          </button>
+          <div className={styles.simBannerActions}>
+            <button
+              type="button"
+              aria-pressed={!simulation.synthMuted}
+              onClick={simulation.toggleSynthMuted}
+              className={styles.simSoundBtn}
+            >
+              {simulation.synthMuted ? 'Sound: Off' : 'Sound: On'}
+            </button>
+            <button type="button" onClick={simulation.stopSimulation} className={styles.simStopBtn}>
+              Stop
+            </button>
+          </div>
         </div>
       )}
 

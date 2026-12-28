@@ -37,7 +37,7 @@ export function App() {
   );
 
   const practice = usePracticeSession(midi, clock, { onAutoSaveTake: handleAutoSaveTake });
-  const simulation = useTakeSimulation({ replayTransport, clock, practice });
+  const simulation = useTakeSimulation({ replayTransport, clock, practice, midi });
   isTakeSimulatedRef.current = simulation.isTakeSimulated;
 
   const handleToggleHistory = useCallback(() => {

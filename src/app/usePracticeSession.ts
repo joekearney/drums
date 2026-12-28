@@ -5,6 +5,7 @@ import {
   classifyTimingZone,
   computeChartRangeMs,
   computeMusicalBoundaries,
+  detectBarAlignment,
   detectSubdivision,
   quantizeHits,
   trimHitsToRecentWindow,
@@ -184,6 +185,14 @@ export function usePracticeSession(
     clock.timeSignature.denominator,
   ]);
   timeSignatureRef.current = [clock.timeSignature.numerator, clock.timeSignature.denominator];
+  const accentDownbeatRef = useRef(clock.accentDownbeat);
+  accentDownbeatRef.current = clock.accentDownbeat;
+  const activeProfileRef = useRef(midi.activeProfile);
+  activeProfileRef.current = midi.activeProfile;
+  const activeOverridesRef = useRef(midi.activeOverrides);
+  activeOverridesRef.current = midi.activeOverrides;
+  const groupInclusionOverridesRef = useRef(midi.groupInclusionOverrides);
+  groupInclusionOverridesRef.current = midi.groupInclusionOverrides;
 
   const hitIdRef = useRef(0);
 
@@ -204,6 +213,34 @@ export function usePracticeSession(
     const currentSubMode = subdivisionModeRef.current;
     const detectedSub = detectSubdivision(rawHits, currentSubMode).subdivision;
     const columns = encodeRawHitsToColumns(rawHits);
+
+    let inferredBeatOffset: number | undefined;
+    if (!accentDownbeatRef.current && activeCountInBeatsRef.current === 0) {
+      const includedForAlign: RawBeatHit[] = [];
+      for (const hit of rawHits) {
+        const resolved = resolveKitNote(
+          activeProfileRef.current,
+          hit.midiNote,
+          activeOverridesRef.current,
+          groupInclusionOverridesRef.current,
+        );
+        if (!resolved.isIncluded) continue;
+        includedForAlign.push({
+          ...hit,
+          groupId: resolved.group.id,
+          padLabel: resolved.articulation.label,
+          articulationId: resolved.articulation.id,
+        });
+      }
+      const alignment = detectBarAlignment(includedForAlign, timeSignatureRef.current[0]);
+      if (
+        (alignment.confidence === 'high' || alignment.confidence === 'medium') &&
+        alignment.beatOffset !== 0
+      ) {
+        inferredBeatOffset = alignment.beatOffset;
+      }
+    }
+
     return {
       schemaVersion: SESSION_SCHEMA_VERSION,
       id: activeTakeIdRef.current,
@@ -213,6 +250,7 @@ export function usePracticeSession(
       clockMode: clockModeRef.current,
       timeSignature: timeSignatureRef.current,
       subdivisionOverride: currentSubMode === 'auto' ? null : currentSubMode,
+      ...(inferredBeatOffset !== undefined ? { beatOffset: inferredBeatOffset } : {}),
       t: columns.t,
       b: columns.b,
       bpm: columns.bpm,

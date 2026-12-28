@@ -86,26 +86,37 @@ export function DebugDrawer({ clock, midi, practice, simulation, onClose }: Debu
           <button type="button" onClick={midi.simulateSampleHit} className={styles.btn}>
             Simulate Hit
           </button>
-          {simulation &&
-            (simulation.isPlaying ? (
+          {simulation && (
+            <>
+              {simulation.isPlaying ? (
+                <button
+                  type="button"
+                  onClick={simulation.stopSimulation}
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                >
+                  Stop Simulation
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void simulation.startDemoSimulation()}
+                  disabled={!simulation.canSimulate}
+                  title={simulation.blockedReason ?? 'Replay the demo take live as simulated MIDI'}
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                >
+                  Simulate Demo
+                </button>
+              )}
               <button
                 type="button"
-                onClick={simulation.stopSimulation}
-                className={`${styles.btn} ${styles.btnPrimary}`}
+                aria-pressed={!simulation.synthMuted}
+                onClick={simulation.toggleSynthMuted}
+                className={styles.btn}
               >
-                Stop Simulation
+                {simulation.synthMuted ? 'Sim Sound: Off' : 'Sim Sound: On'}
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void simulation.startDemoSimulation()}
-                disabled={!simulation.canSimulate}
-                title={simulation.blockedReason ?? 'Replay the demo take live as simulated MIDI'}
-                className={`${styles.btn} ${styles.btnPrimary}`}
-              >
-                Simulate Demo
-              </button>
-            ))}
+            </>
+          )}
           <button
             type="button"
             onClick={() => void midi.syncFromV51()}

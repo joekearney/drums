@@ -78,6 +78,7 @@ export const DEMO_TAKE: StoredTake = {
   clockMode: 'web-audio',
   timeSignature: [4, 4],
   subdivisionOverride: null,
+  beatOffset: 4,
   t: SOURCE_T.map((v) => Math.round((v - TIME_SHIFT_MS) * 100) / 100),
   b: SOURCE_B.map((v) => Math.round((v - BEAT_SHIFT) * 10000) / 10000),
   bpm: DEMO_BPM,

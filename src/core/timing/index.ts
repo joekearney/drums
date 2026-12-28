@@ -1,4 +1,11 @@
 export {
+  ON_BEAT_TOLERANCE_BEATS,
+  applyBeatOffset,
+  detectBarAlignment,
+  type BarAlignmentConfidence,
+  type BarAlignmentResult,
+} from './barAlignment';
+export {
   DEFAULT_BEATS_PER_BAR,
   DEFAULT_OUTLIER_PCT_THRESHOLD,
   DEFAULT_OUTLIER_THRESHOLD_MS,

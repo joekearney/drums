@@ -40,7 +40,7 @@ flowchart TD
 | `src/core/clock/**`    | `core/midi` interfaces, Web Audio API (isolated in `webAudioClock.ts`)                           | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                               |
 | `src/core/storage/**`  | Pure schemas, IndexedDB/`localStorage` (isolated in adapter files)                               | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                               |
 | `src/app/**`           | All `src/core/*` modules, React hooks                                                            | Direct DOM rendering                                                                                                                                                                                          |
-| `src/ui/**`            | `src/app/` hooks, public types/constants from `src/core/*/index.ts`                              | Concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`, `midiClock*`)                                                                                                                       |
+| `src/ui/**`            | `src/app/` hooks, public types/constants from `src/core/*/index.ts`                              | Concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`, `midiClock*`, `core/audio/drumSynth*`)                                                                                              |
 
 ## Module Contracts
 
@@ -60,6 +60,10 @@ flowchart TD
   - Silently drops Active Sensing (`0xFE`) and never emits `poly-aftertouch` or `vel === 0` Note-On as `note-hit`.
 - `TakeReplayMidiTransport`: standalone fake MIDI input source implementing `MidiTransport` with zero dependencies outside `src/core/midi`. Replays a `MidiReplaySequence` through `MidiMessageParser` (`CC#4` deduped, `CC#88` 14-bit velocity prefix, `Note-On` ch 10) in either clock-anchored mode (exact beat-aligned `timestampMs`, leading empty-bar trimming, count-in wait, tail completion) or standalone wall-clock mode. Supports `portVisibility: 'always' | 'while-playing'`, `setEnabledInputIds`, and replay status subscriptions.
 - `CompositeMidiTransport`: multiplexes a primary `MidiTransport` (e.g. `WebMidiTransport`) with secondary transports (e.g. `TakeReplayMidiTransport`), aggregating ports/events, reporting `'connected'` while any child is connected, and routing `send()` to the owning child.
+
+### `src/core/audio` (Live Simulation Synth)
+
+- `drumSynth.ts`: zero-sample Web Audio drum synthesizer (`WebAudioDrumSynth`) driven by simulated MIDI `note-hit` events in `useTakeSimulation`, with pure voice resolution (`resolveDrumSynthVoice` mapping kit articulations and GM/V51 notes + `CC#4` hi-hat openness scaling with open-hat choke on closed/pedal hits) and `velocityToGain()`. Enabled by default during live simulation with a mute toggle in `ClockControlBar` and `DebugDrawer`.
 
 ### `src/core/kit` (Implemented in M2)
 
@@ -105,6 +109,8 @@ flowchart TD
   - `computeGroupBreakdowns`: canonical group-order breakdown with stats, aligned `ms`/`%` histograms, and per-pad/articulation `PadBreakdown[]` drill-down.
   - `computeGrooveFillDiagnostics`: compares core groove (`kick`, `snare`, `hihat-stick`) vs. fills/accents (`toms`, `cymbals`), computes inter-group median spread, flags high-drift/likely-fill bars, and emits concise factual insights.
   - `detectWrapAround`: non-destructive snap-boundary wrap-around detector combining consecutive phase-flip checks and per-bar bimodal edge clustering (see ADR-010).
+- Backwards bar alignment (`barAlignment.ts`):
+  - `detectBarAlignment` / `applyBeatOffset`: infers a non-destructive integer `beatOffset` (subtracted from `beatPosition`) using groove onset density, snare backbeats, crash accents, kick placement, and final landing beat. Leaves `errorMs`, `% of subdivision`, histograms, stats, and dynamics completely unchanged while aligning Bar 1 Beat 1. Auto-applied on save only when `accentDownbeat === false && !countInEnabled` and confidence is `high` or `medium`.
 - Velocity dynamics (`dynamics.ts`, M7):
   - `effectiveVelocity` / `hasHiResVelocity`: uses continuous 14-bit `CC#88` resolution (`velocity14 / 128`) with 7-bit fallback.
   - `computeDynamicsStats`: `min`, `max`, `mean`, `stdDev`, `median`, `q1`, `q3`, `iqr`, `cvPct`, `pctWithin10Vel`, and `hiResCount`.
@@ -115,7 +121,7 @@ flowchart TD
 ### `src/core/storage` (Implemented in M5)
 
 - `StorageRepository` interface (`saveTake`, `getTake`, `listTakes`, `getAllTakes`, `updateTakeMeta`, `deleteTake`, `clearAllTakes`) — swappable later with `GoogleDriveStorageRepository` in M8.
-- **IndexedDB** (`IndexedDbSessionStore`, DB `'drums-timing-coach'` v1, store `'takes'` keyed by `id` with `'by_createdAt'` index): stores saved takes using a compact, versioned **columnar JSON schema** (`StoredTakeV1`).
+- **IndexedDB** (`IndexedDbSessionStore`, DB `'drums-timing-coach'` v1, store `'takes'` keyed by `id` with `'by_createdAt'` index): stores saved takes using a compact, versioned **columnar JSON schema** (`StoredTakeV1`, with optional integer `beatOffset?: number` for non-destructive bar alignment; omitted when `0`).
 - **`InMemorySessionStore`**: validation-compatible fallback repository if IndexedDB is blocked or unavailable in a browser session.
 - **Schema & JSON Export/Import** (`schema.ts`): `createTakeId`, `encodeRawHitsToColumns`, `decodeColumnsToRawHits`, `summarizeTake`, `generateTakeTitle`, strict `validateStoredTake`, `exportTakeToJson`, `exportTakesBundleToJson`, and `importTakesFromJson` (accepts single take, `TakesExportBundleV1`, or array of takes while rejecting corrupt/incompatible payloads).
 

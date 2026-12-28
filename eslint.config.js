@@ -210,6 +210,7 @@ export default tseslint.config(
                 '**/core/storage/indexedDb*',
                 '**/core/clock/webAudioClock*',
                 '**/core/clock/midiClock*',
+                '**/core/audio/drumSynth*',
               ],
               message:
                 'src/ui must not import concrete I/O adapters directly; go through src/app/ hooks and public type exports.',

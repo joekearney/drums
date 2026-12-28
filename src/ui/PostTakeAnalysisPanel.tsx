@@ -18,11 +18,13 @@ import {
 import {
   analyzeDynamicsHits,
   analyzeTimingHits,
+  applyBeatOffset,
   classifyTimingZone,
   computeChartRangeMs,
   computeGrooveFillDiagnostics,
   computeGroupBreakdowns,
   computeMusicalBoundaries,
+  detectBarAlignment,
   detectSubdivision,
   detectWrapAround,
   getSubdivisionLabel,
@@ -136,9 +138,11 @@ export function PostTakeAnalysisPanel({
 
   const beatsPerBar = take.timeSignature[0];
   const subdivisionMode: SubdivisionMode = take.subdivisionOverride ?? 'auto';
+  const beatOffset = take.beatOffset ?? 0;
 
   const {
     analysis,
+    autoAlignment,
     boundaries,
     groupBreakdowns,
     wrapReport,
@@ -148,7 +152,7 @@ export function PostTakeAnalysisPanel({
     observedNoteMappings,
   } = useMemo(() => {
     const rawDecoded = decodeColumnsToRawHits(take);
-    const includedHits: RawBeatHit[] = [];
+    const includedUnshiftedHits: RawBeatHit[] = [];
     const present = new Set<InstrumentGroupId>();
     const mappingMap = new Map<
       number,
@@ -188,13 +192,16 @@ export function PostTakeAnalysisPanel({
         excluded += 1;
         continue;
       }
-      includedHits.push({
+      includedUnshiftedHits.push({
         ...hit,
         groupId: resolved.group.id,
         padLabel: resolved.articulation.label,
         articulationId: resolved.articulation.id,
       });
     }
+
+    const nextAutoAlignment = detectBarAlignment(includedUnshiftedHits, beatsPerBar);
+    const includedHits = applyBeatOffset(includedUnshiftedHits, beatOffset);
 
     const preliminary = detectSubdivision(includedHits, subdivisionMode);
     const prelimQuantized = quantizeHits(includedHits, preliminary.subdivision, beatsPerBar);
@@ -233,6 +240,7 @@ export function PostTakeAnalysisPanel({
 
     return {
       analysis: nextAnalysis,
+      autoAlignment: nextAutoAlignment,
       boundaries: nextBoundaries,
       groupBreakdowns: nextGroups,
       wrapReport: nextWrap,
@@ -242,6 +250,7 @@ export function PostTakeAnalysisPanel({
       observedNoteMappings: Array.from(mappingMap.values()).sort((a, b) => a.note - b.note),
     };
   }, [
+    beatOffset,
     beatsPerBar,
     localGroupOverrides,
     midi.activeOverrides,
@@ -298,6 +307,11 @@ export function PostTakeAnalysisPanel({
   const handleSetSubdivision = (mode: SubdivisionMode) => {
     const nextOverride: SubdivisionGrid | null = mode === 'auto' ? null : mode;
     void onUpdateMeta(take.id, { subdivisionOverride: nextOverride });
+  };
+
+  const handleSetBeatOffset = (nextOffset: number) => {
+    setSelectedBarIndex(null);
+    void onUpdateMeta(take.id, { beatOffset: nextOffset });
   };
 
   const toggleGroupExpand = (groupId: InstrumentGroupId) => {
@@ -473,6 +487,58 @@ export function PostTakeAnalysisPanel({
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          <div className={styles.controlGroup}>
+            <span className={styles.controlLabel}>Bar align</span>
+            <div className={styles.pillWrap} role="group" aria-label="Bar alignment">
+              <button
+                type="button"
+                onClick={() => handleSetBeatOffset(beatOffset + 1)}
+                title="Shift hits left by 1 beat"
+                className={styles.pillBtn}
+              >
+                ‹ Beat
+              </button>
+              <button
+                type="button"
+                aria-pressed={
+                  autoAlignment.beatOffset !== 0 && beatOffset === autoAlignment.beatOffset
+                }
+                onClick={() => handleSetBeatOffset(autoAlignment.beatOffset)}
+                title={autoAlignment.reason}
+                className={`${styles.pillBtn} ${
+                  autoAlignment.beatOffset !== 0 && beatOffset === autoAlignment.beatOffset
+                    ? styles.pillBtnActive
+                    : ''
+                }`}
+              >
+                Auto
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSetBeatOffset(beatOffset - 1)}
+                title="Shift hits right by 1 beat"
+                className={styles.pillBtn}
+              >
+                Beat ›
+              </button>
+              {beatOffset !== 0 && (
+                <>
+                  <span className={styles.offsetTag}>
+                    {beatOffset > 0 ? `-${beatOffset}b` : `+${Math.abs(beatOffset)}b`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleSetBeatOffset(0)}
+                    title="Reset bar alignment to original recording"
+                    className={styles.pillBtn}
+                  >
+                    Reset
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
