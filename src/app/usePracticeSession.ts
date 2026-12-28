@@ -59,6 +59,8 @@ export interface PracticeSessionState {
   readonly setTerminology: (terminology: NoteTerminology) => void;
   readonly rollingWindowSec: RollingWindowSec;
   readonly setRollingWindowSec: (windowSec: RollingWindowSec) => void;
+  readonly showLegend: boolean;
+  readonly setShowLegend: (show: boolean) => void;
   readonly isCountingIn: boolean;
   readonly displayBar: number | null;
   readonly analysis: TimingAnalysis;
@@ -121,6 +123,7 @@ export function usePracticeSession(
   const [rollingWindowSec, setRollingWindowSec] = useState<RollingWindowSec>(
     initialPrefs.rollingWindowSec,
   );
+  const [showLegend, setShowLegend] = useState<boolean>(initialPrefs.showLegend);
   const [recordedHits, setRecordedHits] = useState<readonly RecordedTakeHit[]>([]);
   const [activeCountInBeats, setActiveCountInBeats] = useState<number>(0);
   const [stopTimeMs, setStopTimeMs] = useState<number | null>(null);
@@ -144,8 +147,9 @@ export function usePracticeSession(
       showHitStrip,
       terminology,
       rollingWindowSec,
+      showLegend,
     });
-  }, [subdivisionMode, countInEnabled, showHitStrip, terminology, rollingWindowSec]);
+  }, [subdivisionMode, countInEnabled, showHitStrip, terminology, rollingWindowSec, showLegend]);
 
   useEffect(() => {
     const wasRunning = prevRunningRef.current;
@@ -429,6 +433,8 @@ export function usePracticeSession(
     setTerminology,
     rollingWindowSec,
     setRollingWindowSec,
+    showLegend,
+    setShowLegend,
     isCountingIn,
     displayBar,
     analysis,

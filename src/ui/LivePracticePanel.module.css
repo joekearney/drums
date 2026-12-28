@@ -57,3 +57,80 @@
   border: 1px solid var(--color-border-subtle);
   color: var(--color-text-secondary);
 }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 1.15rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--color-border-subtle);
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.dotEarly {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: var(--radius-full);
+  background-color: var(--color-timing-early);
+}
+
+.bandGood {
+  width: 0.9rem;
+  height: 0.65rem;
+  border-radius: 2px;
+  background-color: var(--color-timing-band);
+  border: 1px solid var(--color-timing-on-time);
+}
+
+.dotLate {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: var(--radius-full);
+  background-color: var(--color-timing-late);
+}
+
+.spreadSwatch {
+  position: relative;
+  width: 1.15rem;
+  height: 0.7rem;
+  border-radius: 2px;
+  background-color: var(--color-border-strong);
+  border-left: 1px dashed var(--color-border-strong);
+  border-right: 1px dashed var(--color-border-strong);
+  opacity: 0.85;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.spreadMeanTick {
+  width: 1.5px;
+  height: 100%;
+  background-color: var(--color-text-primary);
+}
+
+.boundarySwatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.dashEarly {
+  width: 0.55rem;
+  height: 0;
+  border-top: 2px dashed var(--color-timing-early);
+}
+
+.dashLate {
+  width: 0.55rem;
+  height: 0;
+  border-top: 2px dashed var(--color-timing-late);
+}

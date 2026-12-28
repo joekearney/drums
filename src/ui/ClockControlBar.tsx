@@ -12,10 +12,10 @@ const BPM_SLIDER_MIN = 40;
 const BPM_SLIDER_MAX = 240;
 const BPM_TICKS: readonly number[] = [40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240];
 
-function formatSignedMs(value: number): string {
+function formatSignedNum(value: number): string {
   const rounded = Math.round(value * 10) / 10;
   const safe = rounded === 0 ? 0 : rounded;
-  return `${safe > 0 ? '+' : ''}${safe.toFixed(1)} ms`;
+  return `${safe > 0 ? '+' : ''}${safe.toFixed(1)}`;
 }
 
 export function ClockControlBar({ clock, practice }: ClockControlBarProps) {
@@ -98,17 +98,24 @@ export function ClockControlBar({ clock, practice }: ClockControlBarProps) {
         {/* Center: Hero Live Timing Metrics */}
         <div className={styles.metricsZone}>
           {practice.isCountingIn ? (
-            <span className={styles.countInBadge}>Count-In…</span>
+            <span className={styles.countInBadge}>Count-in…</span>
           ) : (
             <>
               <div className={styles.metricBlock}>
                 <span className={styles.metricLabel}>Median</span>
                 <span className={`${styles.metricValue} ${medianToneClass ?? ''}`}>
-                  {hasHits ? formatSignedMs(stats.medianMs) : '—'}
+                  {hasHits ? (
+                    <>
+                      {formatSignedNum(stats.medianMs)}
+                      <span className={styles.metricUnit}>ms</span>
+                    </>
+                  ) : (
+                    '—'
+                  )}
                 </span>
               </div>
               <div className={styles.metricBlock}>
-                <span className={styles.metricLabel}>Std Dev (σ)</span>
+                <span className={styles.metricLabel}>Std dev</span>
                 <span className={`${styles.metricValue} ${hasHits ? '' : styles.toneIdle}`}>
                   {hasHits ? (
                     <>
@@ -121,20 +128,27 @@ export function ClockControlBar({ clock, practice }: ClockControlBarProps) {
                 </span>
               </div>
               <div className={styles.metricBlock}>
-                <span className={styles.metricLabel}>±10 ms</span>
+                <span className={styles.metricLabel}>Within ±10 ms</span>
                 <span className={`${styles.metricValue} ${hasHits ? '' : styles.toneIdle}`}>
-                  {hasHits ? `${Math.round(stats.pctWithin10ms)}%` : '—'}
+                  {hasHits ? (
+                    <>
+                      {Math.round(stats.pctWithin10ms)}
+                      <span className={styles.metricUnit}>%</span>
+                    </>
+                  ) : (
+                    '—'
+                  )}
                 </span>
               </div>
             </>
           )}
         </div>
 
-        {/* Right: Editable BPM */}
+        {/* Right: Editable bpm */}
         <div className={styles.bpmZone}>
           <input
             type="number"
-            aria-label="Tempo BPM"
+            aria-label="Tempo bpm"
             min={30}
             max={300}
             step={1}
@@ -147,7 +161,7 @@ export function ClockControlBar({ clock, practice }: ClockControlBarProps) {
             }}
             className={styles.bpmInput}
           />
-          <span className={styles.bpmUnit}>BPM</span>
+          <span className={styles.bpmUnit}>bpm</span>
         </div>
       </div>
 

@@ -280,21 +280,26 @@ describe('histogram, stats, drift, and empty input handling', () => {
     expect(drift[2]?.meanMs).toBeCloseTo(14, 6);
   });
 
-  it('starts chart range sensibly relative to tempo and grows with wider hits', () => {
-    // 100 BPM: beat = 600ms -> tempoBase = 50ms
+  it('starts chart range sensibly relative to tempo (including 1/32 bounds) and grows with wider hits', () => {
+    // 100 BPM: 1/32 = 75ms -> capped at 80ms so ±1/32 lines are visible from hit 0
     const base100 = computeChartRangeMs(100, 1);
-    expect(base100.rangeMs).toBe(50);
+    expect(base100.rangeMs).toBe(80);
     expect(base100.binWidthMs).toBe(4);
 
-    // 120 BPM: beat = 500ms -> tempoBase = 40ms
+    // 120 BPM: 1/32 = 62.5ms -> 70ms
     const base120 = computeChartRangeMs(120, 4);
-    expect(base120.rangeMs).toBe(40);
+    expect(base120.rangeMs).toBe(70);
     expect(base120.binWidthMs).toBe(4);
 
-    // 160 BPM: beat = 375ms -> tempoBase = 30ms
+    // 160 BPM: 1/32 = 46.875ms -> 60ms (ceil(50.625) rung)
     const base160 = computeChartRangeMs(160, 4);
-    expect(base160.rangeMs).toBe(30);
-    expect(base160.binWidthMs).toBe(2);
+    expect(base160.rangeMs).toBe(60);
+    expect(base160.binWidthMs).toBe(4);
+
+    // 200 BPM: 1/32 = 37.5ms -> 50ms (ceil(40.5) rung)
+    const base200 = computeChartRangeMs(200, 4);
+    expect(base200.rangeMs).toBe(50);
+    expect(base200.binWidthMs).toBe(4);
 
     // Wide hits grow range cleanly (capped at 160ms and active snap boundary)
     const grown100_4 = computeChartRangeMs(100, 1, [20, 45, 70, 95, 110]);

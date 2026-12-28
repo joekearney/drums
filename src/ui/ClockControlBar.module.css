@@ -210,10 +210,8 @@
 }
 
 .metricLabel {
-  font-size: 0.6875rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 0.75rem;
+  font-weight: 500;
   color: var(--color-text-muted);
 }
 
@@ -262,9 +260,7 @@
   background-color: var(--color-warning-bg);
   color: var(--color-warning-text);
   font-size: 0.8125rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-weight: 600;
 }
 
 .bpmZone {
@@ -316,10 +312,8 @@
 }
 
 .bpmUnit {
-  font-size: 0.625rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 0.75rem;
+  font-weight: 500;
   color: var(--color-text-muted);
   padding-right: 0.25rem;
 }
@@ -327,7 +321,7 @@
 .utilityRow {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.75rem;
 }
 

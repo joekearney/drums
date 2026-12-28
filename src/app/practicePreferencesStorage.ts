@@ -11,6 +11,7 @@ export interface StoredPracticePreferences {
   readonly showHitStrip: boolean;
   readonly terminology: NoteTerminology;
   readonly rollingWindowSec: RollingWindowSec;
+  readonly showLegend: boolean;
 }
 
 export const DEFAULT_PRACTICE_PREFERENCES: StoredPracticePreferences = {
@@ -20,6 +21,7 @@ export const DEFAULT_PRACTICE_PREFERENCES: StoredPracticePreferences = {
   showHitStrip: true,
   terminology: 'uk',
   rollingWindowSec: 30,
+  showLegend: false,
 };
 
 function isValidSubdivisionMode(value: unknown): value is SubdivisionMode {
@@ -73,6 +75,10 @@ export function loadPracticePreferences(): StoredPracticePreferences {
       rollingWindowSec: isValidRollingWindow(obj.rollingWindowSec)
         ? obj.rollingWindowSec
         : DEFAULT_PRACTICE_PREFERENCES.rollingWindowSec,
+      showLegend:
+        typeof obj.showLegend === 'boolean'
+          ? obj.showLegend
+          : DEFAULT_PRACTICE_PREFERENCES.showLegend,
     };
   } catch {
     return DEFAULT_PRACTICE_PREFERENCES;

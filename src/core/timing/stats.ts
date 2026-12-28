@@ -316,7 +316,7 @@ export function computeNiceAxisTicks(range: number): number[] {
   return ticks;
 }
 
-const RANGE_RUNGS: readonly number[] = [30, 40, 50, 60, 80, 100, 120, 160];
+const RANGE_RUNGS: readonly number[] = [40, 50, 60, 70, 80, 100, 120, 160];
 
 /**
  * Trims hits to a rolling window anchored on the latest hit's timestamp.
@@ -341,8 +341,9 @@ export function trimHitsToRecentWindow(
 }
 
 /**
- * Computes a sensible tempo-relative starting chart range (±30–50 ms) that grows cleanly
- * when wider hits arrive, capped at ±160 ms and the active subdivision snap boundary.
+ * Computes a sensible tempo-relative starting chart range that includes the ±1/32 boundary
+ * (capped at ±80 ms on startup so slow tempos never open at ±100+ ms) and grows cleanly
+ * when wider hits arrive, up to ±160 ms or the active subdivision snap boundary.
  */
 export function computeChartRangeMs(
   bpm: number,
@@ -351,9 +352,10 @@ export function computeChartRangeMs(
 ): { readonly rangeMs: number; readonly binWidthMs: number } {
   const safeBpm = Number.isFinite(bpm) && bpm > 0 ? bpm : 120;
   const beatMs = 60000 / safeBpm;
+  const demisemiMs = beatMs / 8;
   const snapBoundaryMs = beatMs / (2 * subdivision);
-  const tempoBase = Math.min(50, Math.max(30, Math.round(beatMs / 12 / 10) * 10));
-  const baseTarget = Math.min(Math.max(30, snapBoundaryMs * 1.05), tempoBase);
+  const tempoBase = Math.min(80, Math.max(40, demisemiMs * 1.08));
+  const baseTarget = Math.min(Math.max(40, snapBoundaryMs * 1.08), tempoBase);
 
   let needed = baseTarget;
   if (absErrorsMs && absErrorsMs.length > 0) {
@@ -370,7 +372,7 @@ export function computeChartRangeMs(
       break;
     }
   }
-  const binWidthMs = rangeMs <= 30 ? 2 : rangeMs <= 80 ? 4 : rangeMs <= 120 ? 6 : 8;
+  const binWidthMs = rangeMs <= 80 ? 4 : rangeMs <= 120 ? 6 : 8;
   return { rangeMs, binWidthMs };
 }
 

@@ -54,7 +54,7 @@ export function TimingHistogramSvg({
   };
 
   const zeroX = xForValue(0);
-  const medianX = xForValue(data.median);
+  const meanX = xForValue(data.mean);
   const bandLeft = xForValue(data.mean - data.stdDev);
   const bandRight = xForValue(data.mean + data.stdDev);
   const bandWidth = Math.max(0, bandRight - bandLeft);
@@ -127,13 +127,29 @@ export function TimingHistogramSvg({
 
           {/* ±1σ band around mean */}
           {data.totalCount >= 2 && bandWidth > 0 && (
-            <rect
-              x={bandLeft}
-              y={MARGIN_TOP}
-              width={bandWidth}
-              height={PLOT_HEIGHT}
-              className={styles.stdBand}
-            />
+            <g>
+              <rect
+                x={bandLeft}
+                y={MARGIN_TOP}
+                width={bandWidth}
+                height={PLOT_HEIGHT}
+                className={styles.stdBand}
+              />
+              <line
+                x1={bandLeft}
+                y1={MARGIN_TOP}
+                x2={bandLeft}
+                y2={PLOT_BOTTOM}
+                className={styles.stdBandEdge}
+              />
+              <line
+                x1={bandRight}
+                y1={MARGIN_TOP}
+                x2={bandRight}
+                y2={PLOT_BOTTOM}
+                className={styles.stdBandEdge}
+              />
+            </g>
           )}
 
           {/* Histogram bars */}
@@ -219,27 +235,29 @@ export function TimingHistogramSvg({
             className={styles.baseline}
           />
 
-          {/* Median marker + label */}
+          {/* Mean (μ) and std dev (σ) marker + label */}
           {data.totalCount > 0 && (
             <g>
               <line
-                x1={medianX}
+                x1={meanX}
                 y1={MARGIN_TOP}
-                x2={medianX}
+                x2={meanX}
                 y2={PLOT_BOTTOM}
                 className={styles.meanLine}
               />
               <polygon
-                points={`${medianX},${MARGIN_TOP + 2} ${medianX - 5},${MARGIN_TOP - 6} ${medianX + 5},${MARGIN_TOP - 6}`}
+                points={`${meanX},${MARGIN_TOP + 2} ${meanX - 5},${MARGIN_TOP - 6} ${meanX + 5},${MARGIN_TOP - 6}`}
                 className={styles.meanMarker}
               />
               <text
-                x={Math.max(MARGIN_LEFT + 52, Math.min(VIEW_WIDTH - MARGIN_RIGHT - 52, medianX))}
+                x={Math.max(MARGIN_LEFT + 76, Math.min(VIEW_WIDTH - MARGIN_RIGHT - 76, meanX))}
                 y={MARGIN_TOP - 20}
                 textAnchor="middle"
                 className={styles.meanLabel}
               >
-                {`med ${formatSignedValue(data.median, data.unit)}`}
+                {data.totalCount >= 2
+                  ? `μ ${formatSignedValue(data.mean, data.unit)} · σ ${(Math.round(data.stdDev * 10) / 10).toFixed(1)}${data.unit === 'pct' ? '%' : ' ms'}`
+                  : `μ ${formatSignedValue(data.mean, data.unit)}`}
               </text>
             </g>
           )}
@@ -268,7 +286,7 @@ export function TimingHistogramSvg({
             textAnchor="start"
             className={styles.zoneCaption}
           >
-            ← EARLY
+            ← Early
           </text>
           <text
             x={VIEW_WIDTH - MARGIN_RIGHT}
@@ -276,7 +294,7 @@ export function TimingHistogramSvg({
             textAnchor="end"
             className={styles.zoneCaption}
           >
-            LATE →
+            Late →
           </text>
         </svg>
       </div>

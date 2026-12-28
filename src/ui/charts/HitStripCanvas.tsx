@@ -99,15 +99,15 @@ function drawFrame(
       const y = Math.round(yForError(boundary.offsetMs)) + 0.5;
       const boundaryColor = boundary.offsetMs < 0 ? palette.timingEarly : palette.timingLate;
       ctx.strokeStyle = boundaryColor;
-      ctx.globalAlpha = boundary.isSnapBoundary ? 0.85 : 0.55;
-      ctx.lineWidth = boundary.isSnapBoundary ? 1.25 : 1;
-      ctx.setLineDash(boundary.isSnapBoundary ? [4, 3] : [3, 4]);
+      ctx.globalAlpha = boundary.isSnapBoundary ? 0.92 : 0.75;
+      ctx.lineWidth = boundary.isSnapBoundary ? 1.5 : 1.25;
+      ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.moveTo(plotLeft, y);
       ctx.lineTo(plotRight, y);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.globalAlpha = boundary.isSnapBoundary ? 0.95 : 0.7;
+      ctx.globalAlpha = boundary.isSnapBoundary ? 0.95 : 0.85;
       ctx.fillStyle = boundaryColor;
       ctx.fillText(boundary.shortLabel, plotRight + 5, y);
       ctx.globalAlpha = 1;
@@ -197,8 +197,8 @@ function drawFrame(
   ctx.font = '600 9px -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.textFaint;
-  ctx.fillText('LATE', plotLeft + 4, plotTop - 8);
-  ctx.fillText('EARLY', plotLeft + 4, plotBottom + 9);
+  ctx.fillText('Late', plotLeft + 4, plotTop - 8);
+  ctx.fillText('Early', plotLeft + 4, plotBottom + 9);
 
   // Draw visible hits.
   ctx.save();
