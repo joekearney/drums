@@ -1,5 +1,11 @@
 import type { TimeSignature } from '../clock';
-import type { BarWrapFlag, QuantizedHit, SubdivisionGrid } from '../timing';
+import {
+  DEFAULT_OUTLIER_PCT_THRESHOLD,
+  DEFAULT_OUTLIER_THRESHOLD_MS,
+  type BarWrapFlag,
+  type QuantizedHit,
+  type SubdivisionGrid,
+} from '../timing';
 import {
   TICKS_PER_DOTTED_QUARTER,
   TICKS_PER_QUARTER,
@@ -21,7 +27,35 @@ import { resolveHitVoice } from './voiceMap';
 export const FLAM_MIN_GAP_MS = 10;
 export const FLAM_MAX_GAP_MS = 35;
 export const DEFAULT_MAX_BAR_OUTLIER_RATIO = 0.4;
+export const COHERENT_DRIFT_MIN_OFFSET_MS = 20;
 const MAX_CONTIGUOUS_SPAN_BARS = 256;
+
+function medianOf(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    return sorted[mid] ?? 0;
+  }
+  return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+function countRelativeOutliers(
+  hits: readonly QuantizedHit[],
+  refMs: number,
+  refPct: number,
+): number {
+  let count = 0;
+  for (const h of hits) {
+    if (
+      Math.abs(h.errorMs - refMs) > DEFAULT_OUTLIER_THRESHOLD_MS ||
+      Math.abs(h.errorPctOfSubdivision - refPct) >= DEFAULT_OUTLIER_PCT_THRESHOLD
+    ) {
+      count += 1;
+    }
+  }
+  return count;
+}
 
 interface ResolvedGroupHit {
   readonly qHit: QuantizedHit;
@@ -47,12 +81,33 @@ function resolveGroupCollisions(
   barStartGridIndex: number,
   groupStartBeat: number,
   subdivision: number,
+  driftTolerant: boolean,
+  barMedianMs: number,
+  barMedianPct: number,
 ):
   | { readonly ok: true; readonly hits: readonly ResolvedGroupHit[] }
   | { readonly ok: false; readonly reason: UnknownBeatReason } {
   const groupOutliers = groupHits.filter((h) => h.isOutlier).length;
-  if (groupHits.length >= 4 && groupOutliers / groupHits.length > 0.5) {
-    return { ok: false, reason: 'scatter' };
+  if (groupHits.length >= 4) {
+    let effectiveOutliers = groupOutliers;
+    if (driftTolerant) {
+      const beatMedianMs = medianOf(groupHits.map((h) => h.errorMs));
+      const beatMedianPct = medianOf(groupHits.map((h) => h.errorPctOfSubdivision));
+      if (
+        Math.abs(beatMedianMs) >= COHERENT_DRIFT_MIN_OFFSET_MS ||
+        Math.abs(barMedianMs) >= COHERENT_DRIFT_MIN_OFFSET_MS
+      ) {
+        const refMs =
+          Math.abs(beatMedianMs) >= COHERENT_DRIFT_MIN_OFFSET_MS ? beatMedianMs : barMedianMs;
+        const refPct =
+          Math.abs(beatMedianMs) >= COHERENT_DRIFT_MIN_OFFSET_MS ? beatMedianPct : barMedianPct;
+        const relOutliers = countRelativeOutliers(groupHits, refMs, refPct);
+        effectiveOutliers = Math.min(groupOutliers, relOutliers);
+      }
+    }
+    if (effectiveOutliers / groupHits.length > 0.5) {
+      return { ok: false, reason: 'scatter' };
+    }
   }
 
   const groupStartGridIndex = barStartGridIndex + groupStartBeat * subdivision;
@@ -153,6 +208,7 @@ export function transcribeSingleBar(
   }
 
   const maxBarOutlierRatio = options.maxBarOutlierRatio ?? DEFAULT_MAX_BAR_OUTLIER_RATIO;
+  const driftTolerant = options.driftTolerant ?? true;
   const beatsPerBar = timeSignature.numerator;
   const isSixEight = timeSignature.denominator === 8 && timeSignature.numerator === 6;
   const totalTicks = getBarTotalTicks(timeSignature);
@@ -163,6 +219,8 @@ export function transcribeSingleBar(
   const hitCount = barHits.length;
   const outlierCount = barHits.reduce((acc, h) => acc + (h.isOutlier ? 1 : 0), 0);
   const outlierRatio = hitCount > 0 ? outlierCount / hitCount : 0;
+  const barMedianMs = medianOf(barHits.map((h) => h.errorMs));
+  const barMedianPct = medianOf(barHits.map((h) => h.errorPctOfSubdivision));
   const wrapFlag = wrapReport?.flaggedBars.find((f) => f.barIndex === barIndex);
 
   if (isHeavyWrapBar(wrapFlag, outlierRatio)) {
@@ -176,7 +234,14 @@ export function transcribeSingleBar(
     };
   }
 
-  if (hitCount >= 3 && outlierRatio > maxBarOutlierRatio) {
+  let effectiveBarOutlierRatio = outlierRatio;
+  if (driftTolerant && Math.abs(barMedianMs) >= COHERENT_DRIFT_MIN_OFFSET_MS) {
+    const relativeOutlierCount = countRelativeOutliers(barHits, barMedianMs, barMedianPct);
+    const relativeOutlierRatio = hitCount > 0 ? relativeOutlierCount / hitCount : 0;
+    effectiveBarOutlierRatio = Math.min(outlierRatio, relativeOutlierRatio);
+  }
+
+  if (hitCount >= 3 && effectiveBarOutlierRatio > maxBarOutlierRatio) {
     return {
       kind: 'unknown-bar',
       barIndex,
@@ -206,6 +271,9 @@ export function transcribeSingleBar(
       barStartGridIndex,
       groupStartBeat,
       subdivision,
+      driftTolerant,
+      barMedianMs,
+      barMedianPct,
     );
     if (!resolved.ok) {
       unknownBeatCount += 1;

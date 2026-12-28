@@ -167,6 +167,43 @@ describe('detectWrapAround', () => {
     expect(detectWrapAround(quantizeHits(tight, 4, 4)).hasWrapAround).toBe(false);
     expect(detectWrapAround(quantizeHits(earlySteady, 4, 4)).hasWrapAround).toBe(false);
   });
+
+  it('ignores pre-Bar-1 warmup hits (barIndex < 0) so Bar 0 never appears in wrap warnings', () => {
+    const bpm = 100;
+    const raw: RawBeatHit[] = [
+      // Pre-Bar-1 hits (barIndex = -1) with huge phase jump
+      makeHit(-2.593, bpm),
+      makeHit(-1.1382, bpm),
+      // Clean Bar 1 hits
+      makeHit(0.0, bpm),
+      makeHit(1.0, bpm),
+    ];
+
+    const report = detectWrapAround(quantizeHits(raw, 4, 4));
+    expect(report.hasWrapAround).toBe(false);
+    expect(report.flaggedBarIndices).toEqual([]);
+  });
+
+  it('does not emit a false opposite-direction dragging-wrap on the exit edge of a single rushing wrap', () => {
+    const bpm = 100;
+    const beatMs = 600;
+    const raw: RawBeatHit[] = [
+      // Bar 6 rushing into wrap (-53 ms -> +68 ms)
+      makeHit(23.75 - 53 / beatMs, bpm, { groupId: 'kick', articulationId: 'kick' }),
+      makeHit(24.0 - 82 / beatMs, bpm, { groupId: 'kick', articulationId: 'kick' }), // wraps to 23.75 +68ms
+      // Bar 7 continues early (-68 ms, -74 ms, -55 ms, -50 ms)
+      makeHit(24.0 - 68 / beatMs, bpm, { groupId: 'hihat-stick', articulationId: 'hh' }),
+      makeHit(25.0 - 74 / beatMs, bpm, { groupId: 'hihat-stick', articulationId: 'hh' }),
+      makeHit(25.5 - 55 / beatMs, bpm, { groupId: 'hihat-stick', articulationId: 'hh' }),
+      makeHit(26.0 - 50 / beatMs, bpm, { groupId: 'kick', articulationId: 'kick' }),
+    ];
+
+    const report = detectWrapAround(quantizeHits(raw, 4, 4));
+    expect(report.hasWrapAround).toBe(true);
+    expect(report.flaggedBarIndices).toEqual([5]);
+    expect(report.flaggedBars[0]?.direction).toBe('rushing-wrap');
+    expect(report.totalTransitions).toBe(1);
+  });
 });
 
 describe('computeGrooveFillDiagnostics & enriched drift', () => {

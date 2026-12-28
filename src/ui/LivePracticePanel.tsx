@@ -70,6 +70,7 @@ export function LivePracticePanel({
           subdivision={detection.subdivision}
           isRunning={clock.isRunning}
           isCountingIn={practice.isCountingIn}
+          driftTolerant={practice.adaptivePlacement}
           getTakeBeatAtTimeMs={practice.getTakeBeatAtTimeMs}
           fallbackBpm={clock.bpm}
         />

@@ -501,6 +501,13 @@ describe('LocalStorageSettingsStore', () => {
       }),
     );
     expect(store.loadPracticePreferences().showLiveNotation).toBe(false);
+    expect(store.loadPracticePreferences().adaptivePlacement).toBe(true);
+
+    store.savePracticePreferences({
+      ...DEFAULT_PRACTICE_PREFERENCES,
+      adaptivePlacement: false,
+    });
+    expect(store.loadPracticePreferences().adaptivePlacement).toBe(false);
 
     // Corrupt entries should fall back cleanly to defaults.
     kv.setItem(CLOCK_PREFS_STORAGE_KEY, '{bad json');

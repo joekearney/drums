@@ -102,6 +102,7 @@ export interface StoredKitPreferences {
 export interface StoredPracticePreferences {
   readonly schemaVersion: 1;
   readonly subdivisionMode: SubdivisionMode;
+  readonly adaptivePlacement: boolean;
   readonly countInEnabled: boolean;
   readonly showHitStrip: boolean;
   readonly showLiveNotation: boolean;

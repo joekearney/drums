@@ -262,6 +262,25 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
 
           <div className={styles.row}>
             <div className={styles.labelGroup}>
+              <span className={styles.label}>Adaptive beat placement</span>
+              <span className={styles.hint}>
+                Uses neighbouring hits &amp; chords to avoid snap-boundary wrap-around
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-pressed={practice.adaptivePlacement}
+              onClick={() => practice.setAdaptivePlacement(!practice.adaptivePlacement)}
+              className={`${styles.toggleBtn} ${
+                practice.adaptivePlacement ? styles.toggleBtnOn : ''
+              }`}
+            >
+              {practice.adaptivePlacement ? 'On' : 'Off'}
+            </button>
+          </div>
+
+          <div className={styles.row}>
+            <div className={styles.labelGroup}>
               <span className={styles.label}>Live hit strip</span>
               <span className={styles.hint}>Scrolling beat-grid chart</span>
             </div>

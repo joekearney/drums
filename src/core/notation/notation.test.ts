@@ -483,6 +483,46 @@ describe('collision collapsing & [unknown] fallbacks', () => {
     });
   });
 
+  it('transcribes coherently drifted bars when driftTolerant is true while still rejecting scattered bars', () => {
+    const driftedBar = [
+      makeHit({ barIndex: 0, beatInBar: 0, errorMs: -52, isOutlier: true }),
+      makeHit({ barIndex: 0, beatInBar: 1, errorMs: -58, isOutlier: true }),
+      makeHit({ barIndex: 0, beatInBar: 2, errorMs: -48, isOutlier: true }),
+      makeHit({ barIndex: 0, beatInBar: 3, errorMs: -60, isOutlier: true }),
+    ];
+
+    const tolerated = transcribeTakeToBars(driftedBar, {
+      timeSignature: { numerator: 4, denominator: 4 },
+      subdivision: 4,
+      driftTolerant: true,
+    });
+    expect(tolerated[0]?.kind).toBe('transcribed');
+    if (tolerated[0]?.kind === 'transcribed') {
+      // Clock-relative outlierRatio remains preserved for transparency
+      expect(tolerated[0].outlierRatio).toBe(1);
+    }
+
+    const strict = transcribeTakeToBars(driftedBar, {
+      timeSignature: { numerator: 4, denominator: 4 },
+      subdivision: 4,
+      driftTolerant: false,
+    });
+    expect(strict[0]).toMatchObject({ kind: 'unknown-bar', reason: 'high-outliers' });
+
+    const scatteredBar = [
+      makeHit({ barIndex: 0, beatInBar: 0, errorMs: -55, isOutlier: true }),
+      makeHit({ barIndex: 0, beatInBar: 1, errorMs: 52, isOutlier: true }),
+      makeHit({ barIndex: 0, beatInBar: 2, errorMs: -49, isOutlier: true }),
+      makeHit({ barIndex: 0, beatInBar: 3, errorMs: 56, isOutlier: true }),
+    ];
+    const scatteredResult = transcribeTakeToBars(scatteredBar, {
+      timeSignature: { numerator: 4, denominator: 4 },
+      subdivision: 4,
+      driftTolerant: true,
+    });
+    expect(scatteredResult[0]).toMatchObject({ kind: 'unknown-bar', reason: 'high-outliers' });
+  });
+
   it('detects whole-bar rest measures across all meters so renderers collapse double rests', () => {
     const meters: TimeSignature[] = [
       { numerator: 3, denominator: 4 },

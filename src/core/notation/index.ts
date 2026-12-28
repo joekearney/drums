@@ -26,6 +26,7 @@ export {
   type BitmaskEntry,
 } from './speller';
 export {
+  COHERENT_DRIFT_MIN_OFFSET_MS,
   DEFAULT_MAX_BAR_OUTLIER_RATIO,
   FLAM_MAX_GAP_MS,
   FLAM_MIN_GAP_MS,

@@ -9,6 +9,7 @@ import {
   detectSubdivision,
   quantizeHits,
   trimHitsToRecentWindow,
+  unwrapQuantizedHits,
   type MusicalBoundary,
   type NoteTerminology,
   type QuantizedHit,
@@ -68,6 +69,8 @@ export interface PracticeStripPoint {
 export interface PracticeSessionState {
   readonly subdivisionMode: SubdivisionMode;
   readonly setSubdivisionMode: (mode: SubdivisionMode) => void;
+  readonly adaptivePlacement: boolean;
+  readonly setAdaptivePlacement: (enabled: boolean) => void;
   readonly countInEnabled: boolean;
   readonly setCountInEnabled: (enabled: boolean) => void;
   readonly showHitStrip: boolean;
@@ -143,6 +146,9 @@ export function usePracticeSession(
   const initialPrefs = useMemo(() => loadPracticePreferences(), []);
   const [subdivisionMode, setSubdivisionMode] = useState<SubdivisionMode>(
     initialPrefs.subdivisionMode,
+  );
+  const [adaptivePlacement, setAdaptivePlacement] = useState<boolean>(
+    initialPrefs.adaptivePlacement,
   );
   const [countInEnabled, setCountInEnabled] = useState<boolean>(initialPrefs.countInEnabled);
   const [showHitStrip, setShowHitStrip] = useState<boolean>(initialPrefs.showHitStrip);
@@ -265,6 +271,7 @@ export function usePracticeSession(
     savePracticePreferences({
       schemaVersion: 1,
       subdivisionMode,
+      adaptivePlacement,
       countInEnabled,
       showHitStrip,
       showLiveNotation,
@@ -273,6 +280,7 @@ export function usePracticeSession(
     });
   }, [
     subdivisionMode,
+    adaptivePlacement,
     countInEnabled,
     showHitStrip,
     showLiveNotation,
@@ -386,11 +394,16 @@ export function usePracticeSession(
 
     const activeRawHits = trimHitsToRecentWindow(includedRawHits, rollingWindowSec);
     const preliminary = detectSubdivision(activeRawHits, subdivisionMode);
-    const prelimQuantized = quantizeHits(
+    const rawPrelimQuantized = quantizeHits(
       activeRawHits,
       preliminary.subdivision,
       clock.timeSignature.numerator,
     );
+    const prelimQuantized = adaptivePlacement
+      ? unwrapQuantizedHits(rawPrelimQuantized, {
+          beatsPerBar: clock.timeSignature.numerator,
+        })
+      : rawPrelimQuantized;
     const absErrorsMs = prelimQuantized.map((h) => Math.abs(h.errorMs));
     const { rangeMs, binWidthMs } = computeChartRangeMs(
       clock.bpm,
@@ -403,6 +416,7 @@ export function usePracticeSession(
       beatsPerBar: clock.timeSignature.numerator,
       histogramRangeMs: rangeMs,
       histogramBinWidthMs: binWidthMs,
+      adaptivePlacement,
     });
 
     const nextBoundaries = computeMusicalBoundaries(
@@ -438,11 +452,16 @@ export function usePracticeSession(
     const nextLiveNotationHits = showLiveNotation
       ? rollingWindowSec === 0
         ? nextAnalysis.hits
-        : quantizeHits(
-            includedRawHits,
-            nextAnalysis.detection.subdivision,
-            clock.timeSignature.numerator,
-          )
+        : (() => {
+            const rawFull = quantizeHits(
+              includedRawHits,
+              nextAnalysis.detection.subdivision,
+              clock.timeSignature.numerator,
+            );
+            return adaptivePlacement
+              ? unwrapQuantizedHits(rawFull, { beatsPerBar: clock.timeSignature.numerator })
+              : rawFull;
+          })()
       : [];
 
     return {
@@ -460,6 +479,7 @@ export function usePracticeSession(
     midi.activeOverrides,
     midi.groupInclusionOverrides,
     subdivisionMode,
+    adaptivePlacement,
     terminology,
     rollingWindowSec,
     showLiveNotation,
@@ -527,6 +547,7 @@ export function usePracticeSession(
       midiArrivalDeltaMs: summarizeDeltas(allArrivalDeltas),
       practice: {
         subdivisionMode,
+        adaptivePlacement,
         countInEnabled,
         showLiveNotation,
         totalRecordedHits: recordedHits.length,
@@ -600,11 +621,14 @@ export function usePracticeSession(
     recordedHits,
     showLiveNotation,
     subdivisionMode,
+    adaptivePlacement,
   ]);
 
   return {
     subdivisionMode,
     setSubdivisionMode,
+    adaptivePlacement,
+    setAdaptivePlacement,
     countInEnabled,
     setCountInEnabled,
     showHitStrip,

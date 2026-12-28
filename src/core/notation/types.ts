@@ -132,6 +132,7 @@ export interface TranscribeOptions {
   readonly subdivision: SubdivisionGrid;
   readonly wrapReport?: WrapAroundReport;
   readonly maxBarOutlierRatio?: number;
+  readonly driftTolerant?: boolean;
 }
 
 export interface RollingNotationOptions {
@@ -143,6 +144,7 @@ export interface RollingNotationOptions {
   readonly isRunning: boolean;
   readonly settleGraceMs?: number;
   readonly maxBarOutlierRatio?: number;
+  readonly driftTolerant?: boolean;
   readonly startBarOverride?: number | null;
 }
 

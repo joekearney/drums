@@ -146,11 +146,21 @@ export function detectWrapAround(hits: readonly QuantizedHit[]): WrapAroundRepor
 
   const ordered = hits
     .map((qHit, originalIndex) => ({ qHit, originalIndex }))
+    .filter((item) => item.qHit.barIndex >= 0)
     .sort(
       (a, b) =>
         a.qHit.hit.beatPosition - b.qHit.hit.beatPosition ||
         a.qHit.hit.timestampMs - b.qHit.hit.timestampMs,
     );
+
+  if (ordered.length < 2) {
+    return {
+      hasWrapAround: false,
+      flaggedBars: [],
+      flaggedBarIndices: [],
+      totalTransitions: 0,
+    };
+  }
 
   const hitsByBar = new Map<number, Array<{ qHit: QuantizedHit; originalIndex: number }>>();
   for (const item of ordered) {
@@ -164,6 +174,7 @@ export function detectWrapAround(hits: readonly QuantizedHit[]): WrapAroundRepor
 
   const transitionsByBar = new Map<number, WrapAroundTransition[]>();
   let totalTransitions = 0;
+  let lastTransition: WrapAroundTransition | null = null;
 
   for (let i = 1; i < ordered.length; i += 1) {
     const prev = ordered[i - 1];
@@ -190,6 +201,18 @@ export function detectWrapAround(hits: readonly QuantizedHit[]): WrapAroundRepor
 
     const direction: 'rushing-wrap' | 'dragging-wrap' =
       prevPct < 0 && nextPct > 0 ? 'rushing-wrap' : 'dragging-wrap';
+
+    // Suppress the exit edge of an isolated single-hit wrap so it does not emit a false
+    // opposite-direction wrap warning on the following bar.
+    if (
+      lastTransition &&
+      prev.originalIndex === lastTransition.nextHitIndex &&
+      direction !== lastTransition.direction
+    ) {
+      lastTransition = null;
+      continue;
+    }
+
     const barIndex = next.qHit.barIndex;
     const transition: WrapAroundTransition = {
       prevHitIndex: prev.originalIndex,
@@ -209,6 +232,7 @@ export function detectWrapAround(hits: readonly QuantizedHit[]): WrapAroundRepor
       transitionsByBar.set(barIndex, [transition]);
     }
     totalTransitions += 1;
+    lastTransition = transition;
   }
 
   const flaggedBars: BarWrapFlag[] = [];

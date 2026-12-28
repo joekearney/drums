@@ -45,6 +45,7 @@ export const DEFAULT_KIT_PREFERENCES: StoredKitPreferences = {
 export const DEFAULT_PRACTICE_PREFERENCES: StoredPracticePreferences = {
   schemaVersion: 1,
   subdivisionMode: 'auto',
+  adaptivePlacement: true,
   countInEnabled: false,
   showHitStrip: true,
   showLiveNotation: false,
@@ -215,6 +216,10 @@ export class LocalStorageSettingsStore {
       subdivisionMode: isValidSubdivisionMode(obj.subdivisionMode)
         ? obj.subdivisionMode
         : DEFAULT_PRACTICE_PREFERENCES.subdivisionMode,
+      adaptivePlacement:
+        typeof obj.adaptivePlacement === 'boolean'
+          ? obj.adaptivePlacement
+          : DEFAULT_PRACTICE_PREFERENCES.adaptivePlacement,
       countInEnabled:
         typeof obj.countInEnabled === 'boolean'
           ? obj.countInEnabled

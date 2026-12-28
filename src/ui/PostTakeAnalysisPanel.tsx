@@ -21,6 +21,7 @@ import {
   applyBeatOffset,
   classifyTimingZone,
   computeChartRangeMs,
+  computeDriftCompensation,
   computeGrooveFillDiagnostics,
   computeGroupBreakdowns,
   computeMusicalBoundaries,
@@ -29,6 +30,7 @@ import {
   detectWrapAround,
   getSubdivisionLabel,
   quantizeHits,
+  unwrapQuantizedHits,
   type NoteTerminology,
   type RawBeatHit,
   type SubdivisionGrid,
@@ -45,6 +47,8 @@ export interface PostTakeAnalysisPanelProps {
   readonly take: StoredTake;
   readonly midi: MidiSessionState;
   readonly terminology: NoteTerminology;
+  readonly adaptivePlacement?: boolean;
+  readonly onChangeAdaptivePlacement?: (enabled: boolean) => void;
   readonly analysisTab?: 'timing' | 'dynamics';
   readonly onChangeAnalysisTab?: (tab: 'timing' | 'dynamics') => void;
   readonly selectedBarIndex?: number | null;
@@ -106,6 +110,8 @@ export function PostTakeAnalysisPanel({
   take,
   midi,
   terminology,
+  adaptivePlacement = true,
+  onChangeAdaptivePlacement,
   analysisTab: controlledAnalysisTab,
   onChangeAnalysisTab,
   selectedBarIndex: controlledSelectedBarIndex,
@@ -122,6 +128,7 @@ export function PostTakeAnalysisPanel({
   const [velocityColorMode, setVelocityColorMode] =
     useState<VelocityHistogramColorMode>('dynamic-layer');
   const [unit, setUnit] = useState<'ms' | 'pct'>('ms');
+  const [compChartToggle, setCompChartToggle] = useState<boolean | null>(null);
   const [titleDraft, setTitleDraft] = useState(take.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [internalSelectedBarIndex, setInternalSelectedBarIndex] = useState<number | null>(null);
@@ -157,6 +164,7 @@ export function PostTakeAnalysisPanel({
   useEffect(() => {
     setTitleDraft(take.title);
     setConfirmDelete(false);
+    setCompChartToggle(null);
     if (!isBarControlled) {
       setInternalSelectedBarIndex(null);
     }
@@ -177,6 +185,7 @@ export function PostTakeAnalysisPanel({
     analysis,
     autoAlignment,
     boundaries,
+    driftCompensation,
     groupBreakdowns,
     wrapReport,
     grooveFill,
@@ -237,7 +246,10 @@ export function PostTakeAnalysisPanel({
     const includedHits = applyBeatOffset(includedUnshiftedHits, beatOffset);
 
     const preliminary = detectSubdivision(includedHits, subdivisionMode);
-    const prelimQuantized = quantizeHits(includedHits, preliminary.subdivision, beatsPerBar);
+    const rawPrelimQuantized = quantizeHits(includedHits, preliminary.subdivision, beatsPerBar);
+    const prelimQuantized = adaptivePlacement
+      ? unwrapQuantizedHits(rawPrelimQuantized, { beatsPerBar })
+      : rawPrelimQuantized;
     const absErrors = prelimQuantized.map((h) => Math.abs(h.errorMs));
     const { rangeMs, binWidthMs } = computeChartRangeMs(
       summary.medianBpm,
@@ -250,7 +262,18 @@ export function PostTakeAnalysisPanel({
       beatsPerBar,
       histogramRangeMs: rangeMs,
       histogramBinWidthMs: binWidthMs,
+      adaptivePlacement,
     });
+
+    const nextDriftCompensation = computeDriftCompensation(
+      nextAnalysis.hits,
+      nextAnalysis.driftByBar,
+      {
+        beatsPerBar,
+        histogramRangeMs: nextAnalysis.histogramMs.range,
+        histogramBinWidthMs: nextAnalysis.histogramMs.binWidth,
+      },
+    );
 
     const nextBoundaries = computeMusicalBoundaries(
       summary.medianBpm,
@@ -275,6 +298,7 @@ export function PostTakeAnalysisPanel({
       analysis: nextAnalysis,
       autoAlignment: nextAutoAlignment,
       boundaries: nextBoundaries,
+      driftCompensation: nextDriftCompensation,
       groupBreakdowns: nextGroups,
       wrapReport: nextWrap,
       grooveFill: nextGrooveFill,
@@ -283,6 +307,7 @@ export function PostTakeAnalysisPanel({
       observedNoteMappings: Array.from(mappingMap.values()).sort((a, b) => a.note - b.note),
     };
   }, [
+    adaptivePlacement,
     beatOffset,
     beatsPerBar,
     localGroupOverrides,
@@ -304,8 +329,9 @@ export function PostTakeAnalysisPanel({
         timeSignature: { numerator: take.timeSignature[0], denominator: take.timeSignature[1] },
         subdivision: detection.subdivision,
         wrapReport,
+        driftTolerant: adaptivePlacement,
       }),
-    [analysis.hits, detection.subdivision, take.timeSignature, wrapReport],
+    [adaptivePlacement, analysis.hits, detection.subdivision, take.timeSignature, wrapReport],
   );
   const detectedLabel = getSubdivisionLabel(detection.subdivision, terminology);
   const unitSuffix = unit === 'pct' ? '%' : ' ms';
@@ -327,6 +353,7 @@ export function PostTakeAnalysisPanel({
     () => grooveFill.highDriftBars.filter((b) => b.isLikelyFill).map((b) => b.barIndex),
     [grooveFill.highDriftBars],
   );
+  const showCompensatedChart = compChartToggle ?? driftCompensation.hasSignificantDrift;
 
   const commitTitle = () => {
     const trimmed = titleDraft.trim();
@@ -494,6 +521,32 @@ export function PostTakeAnalysisPanel({
                   className={`${styles.segBtn} ${unit === 'pct' ? styles.segBtnActive : ''}`}
                 >
                   % of subdivision
+                </button>
+              </div>
+            </div>
+          )}
+
+          {analysisTab === 'timing' && onChangeAdaptivePlacement && (
+            <div className={styles.controlGroup}>
+              <span className={styles.controlLabel}>Placement</span>
+              <div className={styles.segmented} role="group" aria-label="Beat placement mode">
+                <button
+                  type="button"
+                  aria-pressed={adaptivePlacement}
+                  onClick={() => onChangeAdaptivePlacement(true)}
+                  title="Use neighbouring hits & chords to avoid snap-boundary wrap-around"
+                  className={`${styles.segBtn} ${adaptivePlacement ? styles.segBtnActive : ''}`}
+                >
+                  Adaptive
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!adaptivePlacement}
+                  onClick={() => onChangeAdaptivePlacement(false)}
+                  title="Snap each hit independently to the nearest grid slot"
+                  className={`${styles.segBtn} ${!adaptivePlacement ? styles.segBtnActive : ''}`}
+                >
+                  Raw
                 </button>
               </div>
             </div>
@@ -705,6 +758,115 @@ export function PostTakeAnalysisPanel({
               onSelectBar={(barIndex) => jumpToInspectorBar(barIndex)}
             />
           </section>
+
+          {/* Tempo Drift & Internal Pocket Teaching Aid */}
+          {(driftCompensation.anchors.length >= 2 || driftCompensation.unwrappedHitCount > 0) && (
+            <section className={styles.sectionCard} aria-label="Tempo drift and internal pocket">
+              <div className={styles.diagHeader}>
+                <div className={styles.driftTitleRow}>
+                  <h3 className={styles.sectionHeading}>Tempo drift &amp; internal pocket</h3>
+                  {driftCompensation.unwrappedHitCount > 0 && (
+                    <span className={styles.unwrappedBadge}>
+                      {driftCompensation.unwrappedHitCount}{' '}
+                      {driftCompensation.unwrappedHitCount === 1 ? 'hit' : 'hits'} unwrapped
+                    </span>
+                  )}
+                </div>
+                {driftCompensation.anchors.length >= 2 && (
+                  <button
+                    type="button"
+                    aria-expanded={showCompensatedChart}
+                    onClick={() => setCompChartToggle(!showCompensatedChart)}
+                    className={styles.expandBtn}
+                  >
+                    {showCompensatedChart
+                      ? 'Hide drift-compensated chart'
+                      : 'Show drift-compensated chart'}
+                  </button>
+                )}
+              </div>
+
+              {driftCompensation.segments.length > 0 && (
+                <div className={styles.driftSegmentRow}>
+                  <span className={styles.controlLabel}>Drift runs:</span>
+                  {driftCompensation.segments.map((seg) => (
+                    <button
+                      key={`${seg.startBarIndex}-${seg.endBarIndex}`}
+                      type="button"
+                      onClick={() => jumpToInspectorBar(seg.startBarIndex)}
+                      className={`${styles.driftSegmentChip} ${
+                        seg.direction === 'rushing'
+                          ? styles.driftSegmentEarly
+                          : styles.driftSegmentLate
+                      }`}
+                    >
+                      Bars {seg.startBarIndex + 1}–{seg.endBarIndex + 1} ·{' '}
+                      {seg.direction === 'rushing' ? 'rushed' : 'dragged'}{' '}
+                      {formatSigned(seg.deltaMs, ' ms')} ({formatSigned(seg.rateMsPerBar, ' ms')}
+                      /bar · ~{seg.effectiveBpm.toFixed(1)} bpm)
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {driftCompensation.anchors.length >= 2 && (
+                <div className={styles.diagCompareGrid}>
+                  <div className={styles.diagTile}>
+                    <span className={styles.diagTileTitle}>Vs. metronome click</span>
+                    <span className={styles.diagTileStats}>
+                      Std {driftCompensation.rawStats.stdDevMs.toFixed(1)} ms · IQR{' '}
+                      {driftCompensation.rawStats.iqrMs.toFixed(1)} ms · ±10ms{' '}
+                      {Math.round(driftCompensation.rawStats.pctWithin10ms)}% · ±20ms{' '}
+                      {Math.round(driftCompensation.rawStats.pctWithin20ms)}% ·{' '}
+                      {driftCompensation.rawStats.outlierCount} outliers
+                    </span>
+                  </div>
+                  <div
+                    className={`${styles.diagTile} ${
+                      driftCompensation.hasSignificantDrift ? styles.diagTileHighlight : ''
+                    }`}
+                  >
+                    <span className={styles.diagTileTitle}>
+                      Drift-compensated (internal pocket)
+                    </span>
+                    <span className={styles.diagTileStats}>
+                      Std {driftCompensation.compensatedStats.stdDevMs.toFixed(1)} ms · IQR{' '}
+                      {driftCompensation.compensatedStats.iqrMs.toFixed(1)} ms · ±10ms{' '}
+                      {Math.round(driftCompensation.compensatedStats.pctWithin10ms)}% · ±20ms{' '}
+                      {Math.round(driftCompensation.compensatedStats.pctWithin20ms)}% ·{' '}
+                      {driftCompensation.compensatedStats.outlierCount} outliers
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {driftCompensation.insights.length > 0 && (
+                <ul className={styles.insightList}>
+                  {driftCompensation.insights.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              )}
+
+              {showCompensatedChart && driftCompensation.anchors.length >= 2 && (
+                <div className={styles.compensatedChartWrap}>
+                  <TimingHistogramSvg
+                    data={
+                      unit === 'pct'
+                        ? driftCompensation.compensatedHistogramPct
+                        : driftCompensation.compensatedHistogramMs
+                    }
+                    boundaries={unit === 'ms' ? boundaries : []}
+                    compact
+                    title={`Drift-compensated distribution (${
+                      unit === 'pct' ? '% of subdivision' : 'ms'
+                    })`}
+                    ariaLabel="Drift-compensated internal pocket timing histogram"
+                  />
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Groove vs. Fill Diagnostics */}
           {(grooveFill.grooveStats.count > 0 || grooveFill.fillStats.count > 0) && (

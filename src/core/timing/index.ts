@@ -15,6 +15,31 @@ export {
   quantizeHits,
 } from './quantizer';
 export {
+  UNWRAP_ANCHOR_WEIGHT,
+  UNWRAP_CHORD_GAP_MS,
+  UNWRAP_CHORD_SPLIT_PENALTY,
+  UNWRAP_COLLISION_MIN_MS,
+  UNWRAP_COLLISION_PENALTY,
+  UNWRAP_DENSE_SUBDIV_MS,
+  UNWRAP_MAX_GAP_BEATS,
+  UNWRAP_MAX_PCT,
+  UNWRAP_PROX_DECAY_BEATS,
+  UNWRAP_PROX_WEIGHT,
+  UNWRAP_SHIFT_PENALTY,
+  unwrapQuantizedHits,
+  type PhaseUnwrapOptions,
+} from './phaseUnwrap';
+export {
+  DRIFT_MIN_BAR_HITS,
+  DRIFT_MIN_MULTI_BAR_DELTA_MS,
+  DRIFT_MIN_RATE_MS_PER_BAR,
+  DRIFT_MIN_SINGLE_BAR_DELTA_MS,
+  DRIFT_REVERSAL_TOLERANCE_MS,
+  computeDriftCompensation,
+  detectDriftSegments,
+  type DriftCompensationOptions,
+} from './driftAnalysis';
+export {
   SEXTUPLET_MAX_PCT_RMS,
   SEXTUPLET_OVER_TRIPLET_FACTOR,
   TRIPLET_3_PRIOR_FACTOR,
@@ -74,7 +99,11 @@ export type {
   BarWrapFlag,
   BeatPositionDynamics,
   DetectedSubdivisionFeel,
+  DriftCompensationSummary,
+  DriftDirection,
+  DriftPhaseAnchor,
   DriftPoint,
+  DriftSegment,
   DynamicLayerSplit,
   DynamicsAnalysis,
   DynamicsStats,

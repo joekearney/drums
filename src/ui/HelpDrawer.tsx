@@ -80,7 +80,9 @@ export function HelpDrawer({ onClose }: HelpDrawerProps) {
                 <span className={styles.itemTitle}>1/32 boundary (early / late)</span>
                 <span className={styles.itemDesc}>
                   Halfway to the neighbouring semiquaver at the current tempo. Hits beyond this snap
-                  boundary wrap onto the adjacent grid slot (and switch sign).
+                  boundary normally wrap onto the adjacent grid slot (and switch sign); Adaptive
+                  beat placement (on by default in Options) uses neighbouring hits &amp; chords to
+                  keep drifted hits on their intended slot.
                 </span>
               </span>
             </li>

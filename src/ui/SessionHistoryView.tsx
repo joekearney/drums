@@ -10,6 +10,8 @@ export interface SessionHistoryViewProps {
   readonly history: SessionHistoryState;
   readonly midi: MidiSessionState;
   readonly terminology: NoteTerminology;
+  readonly adaptivePlacement?: boolean;
+  readonly onChangeAdaptivePlacement?: (enabled: boolean) => void;
   readonly requestedTakeId?: string | null;
   readonly analysisTab?: 'timing' | 'dynamics';
   readonly selectedBarIndex?: number | null;
@@ -72,6 +74,8 @@ export function SessionHistoryView({
   history,
   midi,
   terminology,
+  adaptivePlacement = true,
+  onChangeAdaptivePlacement,
   requestedTakeId = null,
   analysisTab,
   selectedBarIndex,
@@ -329,6 +333,8 @@ export function SessionHistoryView({
                 take={history.selectedTake}
                 midi={midi}
                 terminology={terminology}
+                adaptivePlacement={adaptivePlacement}
+                onChangeAdaptivePlacement={onChangeAdaptivePlacement}
                 analysisTab={analysisTab}
                 onChangeAnalysisTab={onChangeAnalysisTab}
                 selectedBarIndex={selectedBarIndex}

@@ -1,0 +1,153 @@
+# Adaptive Beat Placement, Drift-Tolerant Notation & Drift-Compensated Analysis
+
+> **Status:** Implemented (default **on** via `adaptivePlacement` in Options and toggleable **Adaptive | Raw** in Post-Take Analysis).
+
+## 1. Problem Statement
+
+Memoryless nearest-slot quantization snaps every hit independently to the closest grid slot:
+
+```ts
+gridIndex = Math.round(hit.beatPosition * subdivision);
+```
+
+This creates three compounding failure modes whenever a drummer rushes or drags near the halfway point (`±50%` of one subdivision, e.g. `±75 ms` at 100 BPM semiquavers):
+
+1. **Wrap-around discontinuity:** A hit rushing `1 ms` past `-50%` teleports to the previous grid slot as `+49%` late. That corrupts `meanMs`, inflates `stdDevMs`, breaks downbeat ownership across barlines, and creates phantom same-pad collisions.
+2. **Contradictory wrap warnings:** In raw mode, a single rushing hit wrapping backward (`-35% → +46%`) followed by the next normal early hit (`-45%`) creates an apparent jump in the opposite direction — falsely flagging the _next_ bar as a `dragging-wrap`. Pre-take warmup hits (`barIndex < 0`) also triggered spurious `"Bar 0"` warnings.
+3. **Conflation of coherent drift with rhythmic scatter in notation:** Gating `unknown-bar` / `unknown-beat` fallbacks purely on absolute error from `0 ms` (`|errorMs| > 45 ms || |errorPct| >= 40%`) marks tightly grooved, coherently rushed/dragged bars as unreadable `[untranscribed]` or `[?]` even when internal hit-to-hit timing is steady.
+
+## 2. Architecture & Data Flow
+
+```mermaid
+flowchart LR
+    Raw["RawBeatHit[] (StoredTakeV1, immutable)"]
+    Q["quantizeHits() — nearest slot"]
+    U["unwrapQuantizedHits() — 3-state Viterbi DP"]
+    D["detectWrapAround() — non-destructive warnings"]
+    N["transcribeTakeToBars() — drift-tolerant gating"]
+    C["computeDriftCompensation() — runs & internal pocket"]
+
+    Raw --> Q
+    Q -->|"adaptivePlacement = true"| U
+    Q -->|"adaptivePlacement = false (Raw)"| D
+    U --> D
+    U --> N
+    U --> C
+    Q -->|"Raw"| N
+    Q -->|"Raw"| C
+```
+
+- **Raw takes remain immutable:** `StoredTakeV1` stores untouched timestamps and beat positions (`t[]`, `b[]`). Unwrapping is strictly a deterministic, reversible read-time layer in pure TypeScript (`src/core/timing/phaseUnwrap.ts`).
+- **Full transparency:** Shifted hits carry `unwrapShift` (`-1` or `+1`), `rawGridIndex`, and `rawErrorMs`, and are surfaced with an `Unwrapped` badge in `OutlierInspector`. Unshifted hits omit these fields for clean backwards compatibility.
+- **Zero extra storage/browser deps:** Both `phaseUnwrap.ts` and `driftAnalysis.ts` live inside `src/core/timing/` under the repo's strict pure-TS ESLint rules.
+
+## 3. Adaptive Phase-Continuous Placement (`src/core/timing/phaseUnwrap.ts`)
+
+### State Space
+
+For time-ordered hits $i = 0 \dots N-1$, each hit considers discrete grid shifts $s_i \in \{-1, 0, +1\}$ around its nearest slot $g_{0,i} = \mathrm{round}(b_i \cdot \text{sub})$:
+
+- Candidate percentage error: $e_i(s_i) = e_{0,i} - 100 \cdot s_i$
+- Candidate grid slot: $g_i(s_i) = g_{0,i} + s_i$
+- Hard cap: shifts $s_i \neq 0$ with $|e_i(s_i)| > 90\%$ of one subdivision are forbidden (`Infinity` cost) so ambiguous passages can never slip across an entire subdivision.
+
+### Objective Function (3-State Viterbi DP)
+
+The DP minimizes total path cost in $O(N \cdot 3^2)$ time ($< 0.5\text{ ms}$ for 1,000 hits):
+
+$$\text{cost}(s_{0..N-1}) = \sum_i U_i(s_i) + \sum_{i \ge 1} T_i(s_{i-1}, s_i)$$
+
+**Unary grid-anchor cost $U_i(s)$:**
+
+$$U_i(s) = 1.2 \cdot \left(\frac{e_i(s)}{100}\right)^2 + \mathbb{1}[s \neq 0] \cdot 0.08 \cdot \text{subScale}$$
+
+- `subScale = 1.5` when `subdivisionDurationMs < 95 ms` (fast tempos / sextuplets) to stay extra conservative when adjacent slots sit close together; `1.0` otherwise.
+- Mild prior favoring $s = 0$ whenever neighboring evidence is weak.
+
+**Pairwise transition cost $T_i(s\_{i-1}, s_i)$:**
+
+1. **Proximity-weighted error smoothness:**
+   - Decay weight: $w(\Delta b) = 2.6 \cdot e^{-\Delta b / 0.85}$, dropping to `0` for gaps $> 2.5$ beats so continuity resets cleanly across rests.
+   - Huber-like residual penalty on $\Delta f = |e_i(s_i) - e_{i-1}(s_{i-1})| / 100$: quadratic for $\Delta f \le 0.6$, linear beyond `0.6`.
+   - Naturally handles **both single wrapped hits and multi-hit runs** (e.g., an entire tom fill rushing to `-105 ms / -70%` and returning smoothly to `0`).
+2. **Cross-limb chord cohesion (`+1.6` penalty):**
+   - Different pads within `≤ 32 ms` strongly prefer sharing the exact same `gridIndex`.
+3. **Same-pad non-flam collision avoidance (`+1.8` penalty):**
+   - Identical pads spaced `> 35 ms` apart strongly penalize sharing the same `gridIndex`.
+
+| Constant                     |  Value | Purpose                                            |
+| :--------------------------- | -----: | :------------------------------------------------- |
+| `UNWRAP_MAX_PCT`             |   `90` | Hard cap on inferred error magnitude (`%` of grid) |
+| `UNWRAP_ANCHOR_WEIGHT`       |  `1.2` | Keeps phase anchored toward metronome grid         |
+| `UNWRAP_SHIFT_PENALTY`       | `0.08` | Mild tie-breaking prior for unshifted `s = 0`      |
+| `UNWRAP_DENSE_SUBDIV_MS`     |   `95` | Tightens prior `1.5×` on fast / sextuplet grids    |
+| `UNWRAP_MAX_GAP_BEATS`       |  `2.5` | Resets phase continuity across longer rests        |
+| `UNWRAP_PROX_WEIGHT`         |  `2.6` | Strength of pairwise smoothness term               |
+| `UNWRAP_PROX_DECAY_BEATS`    | `0.85` | Exponential decay length for neighbor influence    |
+| `UNWRAP_CHORD_GAP_MS`        |   `32` | Max gap for cross-limb unison cohesion             |
+| `UNWRAP_CHORD_SPLIT_PENALTY` |  `1.6` | Cost of splitting a tight cross-limb chord         |
+| `UNWRAP_COLLISION_MIN_MS`    |   `35` | Min gap to classify same-pad hit as non-flam       |
+| `UNWRAP_COLLISION_PENALTY`   |  `1.8` | Cost of colliding two non-flam same-pad hits       |
+
+## 4. Drift-Tolerant Notation Transcription (`src/core/notation/transcriber.ts`)
+
+Unwrapping fixes slot assignment, but **coherent tempo drift** can still push an entire bar past the `45 ms / 40%` clock-relative outlier threshold. When `driftTolerant` is enabled (synced with `adaptivePlacement`, default `true`):
+
+- **Bar-level `high-outliers` gate:** If `|barMedianMs| ≥ 20 ms`, evaluate the bar's outlier ratio relative to `(barMedianMs, barMedianPct)` and compare `min(clockOutlierRatio, relativeOutlierRatio) > maxBarOutlierRatio (0.40)`.
+- **Beat-level `scatter` gate:** For beats with `≥ 4` hits where `|beatMedianMs| ≥ 20 ms` or `|barMedianMs| ≥ 20 ms`, evaluate outlier density relative to local median rather than `0 ms`.
+- **Clock honesty preserved:** `DrumBar.outlierRatio` still records the true clock-relative outlier ratio, and every notehead is still colored against the **true `0 ms` metronome clock** (so coherently rushed bars render legibly in **blue / early** ink instead of disappearing as `[untranscribed]`).
+- **True scatter & collisions still trigger fallbacks:** Scattered bars centered near `0 ms` (e.g., `-55 / +52 ms` alternation), unresolved `3+` same-pad collisions, and heavy wrap-around bars continue to emit `[?]` / `[untranscribed]` fallbacks.
+
+## 5. Tempo Drift & Internal Pocket Analysis (`src/core/timing/driftAnalysis.ts`)
+
+As a teaching aid inside **Post-Take Analysis → Tempo drift & internal pocket**, the app separates **tempo creep against the click** from **internal rhythmic pocket consistency**:
+
+1. **Sustained drift run detection (`detectDriftSegments`):**
+   - Scans eligible bars (`barIndex ≥ 0`, `count ≥ 2`) for maximal monotonic-ish rushing or dragging runs allowing `≤ 4.0 ms` step reversals and bar gaps `≤ 2`.
+   - Trims flat bookend bars, deduplicates overlapping candidates, and requires either:
+     - Multi-bar run (`spanBars ≥ 2`): `|deltaMs| ≥ 20 ms` and `|rateMsPerBar| ≥ 5 ms/bar`, or
+     - Single-bar jump (`spanBars === 1`): `|deltaMs| ≥ 25 ms`.
+   - Estimates implied tempo over the segment:
+     $$\text{effectiveBpm} = \text{nominalBpm} \cdot \frac{\text{nominalSpanMs}}{\text{nominalSpanMs} + \Delta\text{ms}}$$
+2. **Piecewise-linear drift compensation (`computeDriftCompensation`):**
+   - Anchors each eligible bar's median error at its bar center (`barIndex * beatsPerBar + beatsPerBar / 2`), clamped at the outer edges.
+   - Subtracts the interpolated local phase from each hit's `errorMs` to compute `compensatedStats`, `compensatedHistogramMs`, and `compensatedHistogramPct` on the exact same axis range as the clock-relative distribution.
+   - Emits concise, factual coaching insights (e.g. which bars drifted early/late, implied BPM error, and whether timing spread is caused by tempo creep vs. hit-to-hit variance within bars).
+
+## 6. Bug Fixes Included
+
+1. **Spurious `"Bar 0"` wrap-around warnings (`diagnostics.ts`):** `detectWrapAround` now skips pre-Bar-1 warmup hits (`barIndex < 0`), matching `transcribeTakeToBars`.
+2. **Contradictory exit-edge wrap warnings (`diagnostics.ts`):** `detectWrapAround` now tracks `lastTransition` and suppresses opposite-direction jumps immediately leaving an isolated single-hit wrap, preventing a rushing wrap in Bar 6 from spawning a fake `dragging-wrap` flag in Bar 7.
+3. **Histogram & scatter range truncation (`stats.ts`, `OutlierInspector.tsx`):**
+   - `analyzeTimingHits` expands `histogramPct` range dynamically above `±50%` (up to `±90%`) when unwrapped hits exceed `±50%`.
+   - `computeChartRangeMs` allows observed errors to grow the ms chart range up to `±160 ms` instead of clamping to `snapBoundaryMs * 1.08`.
+   - `OutlierInspector` expands `%` scatter `yRange` dynamically when zoomed hits exceed `±55%`.
+
+## 7. Tradeoffs & Guardrails
+
+| Tradeoff                                   | Benefit                                                             | Risk                                                                                  | Mitigation                                                                                                                          |
+| :----------------------------------------- | :------------------------------------------------------------------ | :------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------- |
+| **Intentional syncopation / feel changes** | Recovers wrapped hits cleanly across rushing/dragging runs.         | An aggressive swung hit or sudden feel shift could be pulled onto a neighboring slot. | Mild `s = 0` prior, `90%` hard cap, `1.5×` stricter penalty on dense grids (`< 95 ms`), and one-click `Adaptive \| Raw` A/B toggle. |
+| **Runaway phase slip**                     | Tracks continuous drift across barlines.                            | Unbounded unwrapping could hide being a full 16th ahead/behind the click.             | Shifts capped strictly to `s ∈ {-1, 0, +1}`; beyond `±90%`, hits remain wrapped/flagged as outliers.                                |
+| **Live vs. Post-Take parity**              | Post-take DP sees both previous and next hits bidirectionally.      | Live practice is causal until the `150 ms` barline settle grace expires.              | Live strip re-evaluates the active bar as hits arrive and invalidates frozen cache when `adaptivePlacement` toggles.                |
+| **Transparency (ADR-010)**                 | Eliminates distorted `meanMs`/`stdDevMs` and missing Kick/barlines. | Silently mutating grid slots would undermine trust.                                   | Raw `StoredTakeV1` stays immutable; `Unwrapped` badges show original vs. shifted error (`raw +68.3 ms → −81.7 ms`).                 |
+
+## 8. Empirical Results on `DEMO_TAKE` (100 BPM, 4/4, `beatOffset: 4`)
+
+Across Bars 1–7, `DEMO_TAKE` drifts smoothly early from `+18.3 ms` (Bar 1) to `-54.7 ms` (Bar 7). On the Bar 6 → Bar 7 downbeat, a 16th-note Kick pickup (`#79`, raw beat `23.8639`, `13.9 ms` before Bar 7 Beat 1 Hi-Hat, `121.1 ms` after the preceding `4a` Kick) crosses `-75 ms`:
+
+| Metric                                    |      Raw (`adaptivePlacement: false`, `driftTolerant: false`)      |          Adaptive (`adaptivePlacement: true`, `driftTolerant: true`)          |
+| :---------------------------------------- | :----------------------------------------------------------------: | :---------------------------------------------------------------------------: |
+| Hit `#79` (Kick, `b = 23.8639`)           |                 Bar 6 `4a`, `+68.3 ms` (`+45.6%`)                  |          **Bar 7 Beat 1, `-81.7 ms` (`-54.5%`), `unwrapShift: +1`**           |
+| Unwrapped hits                            |                                `0`                                 |                                    **`1`**                                    |
+| Wrap-around flags (after Bug 1 & 2 fixes) |                     `[Bar 6]` (`rushing-wrap`)                     |                                **None (`[]`)**                                |
+| Bar 6 hits / `stdDevMs`                   |          `16` hits / `29.2 ms` (with `4a` Kick collision)          |                **`15` hits / `13.5 ms`** (collision resolved)                 |
+| Bar 7 hits / Beat 1                       |                      `10` hits (missing Kick)                      |                    **`11` hits (Kick + Hi-Hat restored)**                     |
+| Notation transcription (Bars 1–8)         |  Bar 6 `[unknown: wrap-around]`, Bar 7 `[unknown: high-outliers]`  |            **8/8 transcribed · 0 unknown bars · 0 unknown beats**             |
+| Drift-compensated pocket (Bars 1–8)       | Raw: `stdDev 24.5 ms`, `IQR 31.7 ms`, `±10 ms: 17%`, `15` outliers | **Compensated: `stdDev 11.7 ms`, `IQR 12.0 ms`, `±10 ms: 67%`, `0` outliers** |
+| Detected drift segment                    |                                 —                                  |       **Bars 1–7 · rushed `-73.0 ms` (`-12.2 ms/bar` · `~100.5 BPM`)**        |
+
+## 9. Verification
+
+- Pure unit suites: `src/core/timing/phaseUnwrap.test.ts`, `src/core/timing/driftAnalysis.test.ts`, `src/core/timing/diagnostics.test.ts`, `src/core/notation/notation.test.ts`, `src/core/storage/storage.test.ts`.
+- End-to-end `DEMO_TAKE` before/after regression suite: `src/core/storage/demoTake.test.ts`.

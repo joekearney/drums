@@ -195,7 +195,10 @@ export function OutlierInspector({
     let filtered = indexedHits;
     if (mode === 'outliers') {
       filtered = filtered.filter(
-        (item) => item.qHit.isOutlier || wrapHitIndices.has(item.originalIndex),
+        (item) =>
+          item.qHit.isOutlier ||
+          wrapHitIndices.has(item.originalIndex) ||
+          (item.qHit.unwrapShift ?? 0) !== 0,
       );
     }
     if (regionFilter === 'early') {
@@ -212,8 +215,13 @@ export function OutlierInspector({
   const scatterScale = useMemo(() => {
     const suffix = unit === 'pct' ? '%' : 'ms';
     if (unit === 'pct') {
+      let maxAbsPct = 55;
+      for (const item of zoomedHits) {
+        maxAbsPct = Math.max(maxAbsPct, Math.abs(item.qHit.errorPctOfSubdivision));
+      }
+      const yRange = maxAbsPct > 55 ? Math.ceil((maxAbsPct * 1.15) / 10) * 10 : 60;
       return {
-        yRange: 60,
+        yRange,
         snapBound: 50,
         goodHalf: 10,
         suffix,
@@ -647,7 +655,14 @@ export function OutlierInspector({
                       )} · ${formatSigned(qHit.errorMs, ' ms')} (${formatSigned(
                         qHit.errorPctOfSubdivision,
                         '%',
-                      )}) · vel ${qHit.hit.velocity7}`}</title>
+                      )}) · vel ${qHit.hit.velocity7}${
+                        (qHit.unwrapShift ?? 0) !== 0 && qHit.rawErrorMs !== undefined
+                          ? ` · unwrapped ${(qHit.unwrapShift ?? 0) > 0 ? '+1' : '−1'} slot (raw ${formatSigned(
+                              qHit.rawErrorMs,
+                              ' ms',
+                            )})`
+                          : ''
+                      }`}</title>
                     </circle>
                   </g>
                 );
@@ -719,6 +734,21 @@ export function OutlierInspector({
                       <span className={styles.flagRow}>
                         {qHit.isOutlier && <span className={styles.flagOutlier}>Outlier</span>}
                         {isWrap && <span className={styles.flagWrap}>Wrap</span>}
+                        {(qHit.unwrapShift ?? 0) !== 0 && (
+                          <span
+                            className={styles.flagUnwrapped}
+                            title={`Shifted ${(qHit.unwrapShift ?? 0) > 0 ? '+1' : '−1'} slot${
+                              qHit.rawErrorMs !== undefined
+                                ? ` (raw ${formatSigned(qHit.rawErrorMs, ' ms')} → ${formatSigned(
+                                    qHit.errorMs,
+                                    ' ms',
+                                  )})`
+                                : ''
+                            }`}
+                          >
+                            Unwrapped
+                          </span>
+                        )}
                       </span>
                     </td>
                     <td className={styles.td}>

@@ -13,6 +13,7 @@ Before planning or editing code, read these living documents:
 5. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Deferred GitHub Pages deployment plan (`drums.joekearney.co.uk` canonical + `.ch` redirect).
 6. [docs/STANDALONE_DESKTOP.md](docs/STANDALONE_DESKTOP.md) — Deferred standalone desktop (Tauri + native CoreAudio) & multi-channel Scarlett 16i16 routing plan.
 7. [docs/NOTATION.md](docs/NOTATION.md) — Played-rhythm drum notation design (VexFlow v5 + Leland SMuFL, pure bitmask speller, `[unknown]` fallbacks; Post-Take M10a & Live-ish M10b implemented, MusicXML M10c planned).
+8. [docs/ADAPTIVE_PLACEMENT.md](docs/ADAPTIVE_PLACEMENT.md) — Adaptive phase-continuous beat placement (3-state Viterbi DP), drift-tolerant notation gating, tempo-drift segment detection & drift-compensated pocket analysis, bug fixes, and `DEMO_TAKE` empirical results.
 
 ## Mandatory Documentation Maintenance
 

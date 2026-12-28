@@ -108,6 +108,7 @@ Because drum hits are impulses (zero sustain) and `src/core/timing` already snap
 
 - **Same-pad slot collisions:** Tight pairs (`10–35 ms` apart on the same pad) collapse cleanly (or mark as a flam); `3+` same-pad hits crammed onto one slot or severely scattered beat clusters emit a beat-level **`[?]`** (`unknown-beat`) placeholder while keeping the rest of the bar legible.
 - **Bar-level fallback (`[untranscribed · N hits]`):** Emitted as `unknown-bar` when `detectWrapAround()` ([diagnostics.ts](../src/core/timing/diagnostics.ts)) flags heavy wrap-around for that bar or when bar outlier density exceeds a configurable threshold (default `> 40%`). Clicking an `unknown-bar` opens its raw hits in `OutlierInspector` (in `PostTakeAnalysisPanel`), opens an inline raw-hit drawer in `LiveNotationStrip`, and shows a static `"Raw hits shown below"` hint when already inside `OutlierInspector`.
+- **Drift-tolerant coherent-drift gating (default on, synced with `adaptivePlacement`):** When a bar or beat sits coherently offset from the click (`|medianMs| ≥ 20 ms`), `high-outliers` and `scatter` checks evaluate residual spread around the local median instead of absolute `0 ms` while preserving clock-relative `outlierRatio` and notehead timing-zone colors (so coherently rushed bars render legibly in blue/early ink). Truly scattered bars centered near `0 ms`, collisions, and heavy wrap-around bars still emit fallbacks. See [docs/ADAPTIVE_PLACEMENT.md](ADAPTIVE_PLACEMENT.md).
 
 ## Styling & Interaction
 

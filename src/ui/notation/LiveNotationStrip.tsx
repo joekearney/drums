@@ -19,6 +19,7 @@ export interface LiveNotationStripProps {
   readonly subdivision: SubdivisionGrid;
   readonly isRunning: boolean;
   readonly isCountingIn: boolean;
+  readonly driftTolerant?: boolean;
   readonly getTakeBeatAtTimeMs: (perfMs: number) => LiveNotationBeatSnapshot;
   readonly fallbackBpm: number;
 }
@@ -64,6 +65,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
   subdivision,
   isRunning,
   isCountingIn,
+  driftTolerant = true,
   getTakeBeatAtTimeMs,
   fallbackBpm,
 }: LiveNotationStripProps) {
@@ -153,7 +155,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
     return () => clearInterval(id);
   }, [isRunning]);
 
-  const cacheKey = `${takeId}:${timeSignature.numerator}/${timeSignature.denominator}:${subdivision}`;
+  const cacheKey = `${takeId}:${timeSignature.numerator}/${timeSignature.denominator}:${subdivision}:${driftTolerant ? 'dt' : 'raw'}`;
   if (cacheKeyRef.current !== cacheKey) {
     cacheKeyRef.current = cacheKey;
     frozenCacheRef.current.clear();
@@ -193,6 +195,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
         currentTakeBeat: effectiveBeat,
         beatDurationMs,
         isRunning,
+        driftTolerant,
         startBarOverride: manualStartBar,
       },
       frozenCacheRef.current,
@@ -205,6 +208,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
     return { rollingWindow: windowResult, isIdlePaused: idlePaused };
   }, [
     clockTick,
+    driftTolerant,
     fallbackBpm,
     isCountingIn,
     isRunning,

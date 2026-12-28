@@ -1,3 +1,4 @@
+import { unwrapQuantizedHits } from './phaseUnwrap';
 import {
   DEFAULT_BEATS_PER_BAR,
   DEFAULT_OUTLIER_THRESHOLD_MS,
@@ -387,7 +388,7 @@ export function computeChartRangeMs(
     const sorted = [...absErrorsMs].sort((a, b) => a - b);
     const observed =
       sorted.length >= 5 ? quantile(sorted, 0.95) * 1.2 : (sorted[sorted.length - 1] ?? 0) * 1.15;
-    needed = Math.max(baseTarget, Math.min(160, Math.min(snapBoundaryMs * 1.08, observed)));
+    needed = Math.max(baseTarget, Math.min(160, observed));
   }
 
   let rangeMs = 160;
@@ -470,17 +471,31 @@ export function analyzeTimingHits(
   const mode = options?.subdivisionMode ?? 'auto';
   const beatsPerBar = options?.beatsPerBar ?? DEFAULT_BEATS_PER_BAR;
   const outlierThresholdMs = options?.outlierThresholdMs ?? DEFAULT_OUTLIER_THRESHOLD_MS;
+  const adaptivePlacement = options?.adaptivePlacement ?? true;
 
   const detection = detectSubdivision(hits, mode);
-  const quantized = quantizeHits(hits, detection.subdivision, beatsPerBar, outlierThresholdMs);
+  const rawQuantized = quantizeHits(hits, detection.subdivision, beatsPerBar, outlierThresholdMs);
+  const quantized = adaptivePlacement
+    ? unwrapQuantizedHits(rawQuantized, { beatsPerBar, outlierThresholdMs })
+    : rawQuantized;
   const stats = computeTimingStats(quantized);
   const histogramMs = buildTimingHistogram(quantized, {
     unit: 'ms',
     range: options?.histogramRangeMs,
     binWidth: options?.histogramBinWidthMs,
   });
+
+  let maxAbsPct = 0;
+  for (const h of quantized) {
+    maxAbsPct = Math.max(maxAbsPct, Math.abs(h.errorPctOfSubdivision));
+  }
+  const pctRange =
+    maxAbsPct > DEFAULT_HISTOGRAM_RANGE_PCT
+      ? Math.min(90, Math.ceil((maxAbsPct + 2) / 10) * 10)
+      : DEFAULT_HISTOGRAM_RANGE_PCT;
   const histogramPct = buildTimingHistogram(quantized, {
     unit: 'pct',
+    range: pctRange,
   });
   const driftByBar = computeDriftByBar(quantized);
 

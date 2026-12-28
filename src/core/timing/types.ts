@@ -29,6 +29,9 @@ export interface QuantizedHit {
   readonly subdivisionDurationMs: number;
   readonly barIndex: number;
   readonly isOutlier: boolean;
+  readonly unwrapShift?: -1 | 0 | 1;
+  readonly rawGridIndex?: number;
+  readonly rawErrorMs?: number;
 }
 
 export interface SubdivisionDetectionResult {
@@ -180,6 +183,44 @@ export interface QuantizeOptions {
   readonly outlierThresholdMs?: number;
   readonly histogramRangeMs?: number;
   readonly histogramBinWidthMs?: number;
+  readonly adaptivePlacement?: boolean;
+}
+
+export type DriftDirection = 'rushing' | 'dragging';
+
+export interface DriftPhaseAnchor {
+  readonly barIndex: number;
+  readonly centerBeat: number;
+  readonly medianMs: number;
+}
+
+export interface DriftSegment {
+  readonly startBarIndex: number;
+  readonly endBarIndex: number;
+  readonly barCount: number;
+  readonly direction: DriftDirection;
+  readonly startMedianMs: number;
+  readonly endMedianMs: number;
+  readonly deltaMs: number;
+  readonly rateMsPerBar: number;
+  readonly nominalBpm: number;
+  readonly effectiveBpm: number;
+  readonly impliedBpmDelta: number;
+}
+
+export interface DriftCompensationSummary {
+  readonly anchors: readonly DriftPhaseAnchor[];
+  readonly segments: readonly DriftSegment[];
+  readonly unwrappedHitCount: number;
+  readonly rawStats: TimingStats;
+  readonly compensatedStats: TimingStats;
+  readonly compensatedHistogramMs: HistogramData;
+  readonly compensatedHistogramPct: HistogramData;
+  readonly compensatedHits: readonly QuantizedHit[];
+  readonly stdDevReductionMs: number;
+  readonly within10msGainPct: number;
+  readonly hasSignificantDrift: boolean;
+  readonly insights: readonly string[];
 }
 
 export interface TimingAnalysis {
