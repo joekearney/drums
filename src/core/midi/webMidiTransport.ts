@@ -27,6 +27,7 @@ export class WebMidiTransport implements MidiTransport {
   private inputs: MidiPortInfo[] = [];
   private outputs: MidiPortInfo[] = [];
   private enabledInputIds: ReadonlySet<string> | null = null;
+  private connectGeneration = 0;
   private readonly parser = new MidiMessageParser();
   private readonly eventListeners = new Set<MidiEventListener>();
   private readonly stateListeners = new Set<MidiStateListener>();
@@ -41,6 +42,7 @@ export class WebMidiTransport implements MidiTransport {
       return;
     }
 
+    const generation = ++this.connectGeneration;
     this.detachListeners();
     this.state = 'connecting';
     this.error = null;
@@ -48,6 +50,9 @@ export class WebMidiTransport implements MidiTransport {
 
     try {
       const access = await navigator.requestMIDIAccess({ sysex: Boolean(options?.sysex) });
+      if (generation !== this.connectGeneration) {
+        return;
+      }
       this.access = access;
       this.sysexEnabled = Boolean(access.sysexEnabled);
       this.state = 'connected';
@@ -59,6 +64,9 @@ export class WebMidiTransport implements MidiTransport {
       };
       this.syncPorts();
     } catch (err) {
+      if (generation !== this.connectGeneration) {
+        return;
+      }
       this.access = null;
       this.sysexEnabled = false;
       this.state = 'error';
@@ -70,6 +78,7 @@ export class WebMidiTransport implements MidiTransport {
   }
 
   disconnect(): void {
+    this.connectGeneration += 1;
     this.detachListeners();
     this.access = null;
     this.sysexEnabled = false;

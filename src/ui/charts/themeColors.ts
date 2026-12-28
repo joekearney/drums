@@ -16,6 +16,8 @@ export interface ResolvedChartPalette {
   readonly bgInset: string;
   readonly borderSubtle: string;
   readonly borderDefault: string;
+  readonly borderStrong: string;
+  readonly warningBorder: string;
   readonly textMuted: string;
   readonly textFaint: string;
   readonly timingEarly: string;
@@ -36,6 +38,8 @@ export function readChartPalette(element: Element): ResolvedChartPalette {
     bgInset: readToken(styles, '--color-bg-inset'),
     borderSubtle: readToken(styles, '--color-border-subtle'),
     borderDefault: readToken(styles, '--color-border-default'),
+    borderStrong: readToken(styles, '--color-border-strong'),
+    warningBorder: readToken(styles, '--color-warning-border'),
     textMuted: readToken(styles, '--color-text-muted'),
     textFaint: readToken(styles, '--color-text-faint'),
     timingEarly: readToken(styles, '--color-timing-early'),

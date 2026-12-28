@@ -43,7 +43,7 @@ flowchart TD
 ### `src/core/midi` (Implemented in M1, extended in M2)
 
 - `MidiTransport`: hardware-agnostic transport interface implemented by `WebMidiTransport` and `MockMidiTransport`.
-  - `connect(options?: { sysex?: boolean }) / disconnect()` _(opt-in `sysex`, default `false`)_
+  - `connect(options?: { sysex?: boolean }) / disconnect()` _(opt-in `sysex`, default `false`; `connectGeneration` guard ignores stale async `requestMIDIAccess()` resolutions after `disconnect()`, preventing React StrictMode duplicate listeners)_
   - `isSysexEnabled(): boolean`
   - `getState() / getError()`
   - `getInputs() / getOutputs()`
@@ -69,14 +69,14 @@ flowchart TD
 ### `src/core/clock` (M3 Implemented; M6 Planned)
 
 - `ClockSource`:
-  - `start() / stop() / setBpm(bpm) / setTimeSignature(ts) / setSubdivision(sub) / setVolume(v) / setMuted(m) / setManualOffsetMs(ms)`
+  - `start() / stop() / setBpm(bpm) / setTimeSignature(ts) / setSubdivision(sub) / setAccentDownbeat(enabled) / setVolume(v) / setMuted(m) / setManualOffsetMs(ms)`
   - `getBeatAtTimestamp(tsMs: number): BeatSnapshot`
   - `getState(): ClockState`
   - `onBeat(cb: BeatListener) / onBpmChange(cb) / onStateChange(cb)`
 - `BeatTimeline` (pure TS): piecewise-linear tempo segment timeline supporting live mid-session BPM changes without phase jumps, negative pre-downbeat hits, `3/4 | 4/4 | 5/4 | 6/8` time signatures, accent classification (`downbeat | secondary | beat | subdivision`), and manual latency offset.
 - `HardwareSyncAdapter` (optional vendor-neutral hook; `NoopHardwareSyncAdapter` default — V51 MIDI Implementation v2.00 confirms `Sync Mode` is **not** exposed via SysEx).
 - Clock implementations:
-  - `WebAudioClock` (M3 — **primary/default**): lookahead Web Audio click scheduler (`25 ms` interval / `100 ms` lookahead) routed to V51 USB audio via `setSinkId()`; V51 stays in `INTERNAL` mode permanently. Aligns audio time to the `performance.now()` timeline via `AudioContext.getOutputTimestamp()` with fallback to `baseLatency + outputLatency` (no calibration wizard; optional manual `ms` tweak in Settings only). Schedules visual `onBeat` callbacks at the audible timestamp rather than ahead of time.
+  - `WebAudioClock` (M3 — **primary/default**): lookahead Web Audio click scheduler (`25 ms` interval / `100 ms` lookahead) routed to V51 USB audio via `setSinkId()` (awaited before `resume()` on startup); V51 stays in `INTERNAL` mode permanently. Defaults to `accentDownbeat: false` (straight metronome sound without bar differentiation; toggleable in Options). Anchors `BeatTimeline` directly on `AudioContext` time (`audioTimeSec * 1000`) and converts incoming MIDI timestamps live via `AudioContext.getOutputTimestamp()` with fallback to `baseLatency + outputLatency` (no calibration wizard; optional manual `ms` tweak in Debug → Audio & Latency). Exposes read-only `getDiagnostics(): ClockDiagnostics`.
   - `MockClock` (M3): deterministic `BeatTimeline`-backed `ClockSource` for unit testing.
   - `MidiClockOut` (M6 — planned): lookahead `0xFA`/`0xF8` for pure-MIDI V51 `EXTERNAL` sync (toggled on the module).
   - `MidiClockIn` (M6 — planned): strictly standard MIDI 1.0 (`0xFA` Start + `0xF8` 24 PPQN + `0xFC` Stop); reports live BPM only if `0xF8` arrives without `0xFA`.
@@ -92,6 +92,7 @@ flowchart TD
   - `buildTimingHistogram` → `HistogramData`: odd-count symmetric bins centered at `0` (Early ← `0` → Late) with `underflowCount`, `overflowCount`, `mean`, `stdDev`, and `median`.
   - `computeDriftByBar` → `DriftPoint[]`: per-bar `{ barIndex, meanMs, stdDevMs, medianMs, count }`.
   - `analyzeTimingHits` → `TimingAnalysis` orchestrating detection, quantization, stats, `ms`/`%` histograms, and drift.
+  - Display & window helpers (`stats.ts`): `computeChartRangeMs` (starts at a tempo-relative `±30–50 ms` and expands adaptively with wider hits), `computeMusicalBoundaries` (UK/US `NoteTerminology`, keeping `1/32` concise), `computeNiceAxisTicks` (symmetric round x-axis ticks down to `10 ms` steps), `getSubdivisionLabel`, and `trimHitsToRecentWindow` (hit-driven rolling window that pauses when stopped).
 
 ### `src/core/storage` (Planned — M5)
 
@@ -124,6 +125,6 @@ flowchart TD
 ### `src/ui/charts` (M4 Implemented; M5 Planned)
 
 - `themeColors.ts`: reads semantic `--color-timing-*` and `--color-group-*` CSS tokens cleanly for canvas rendering.
-- `HitStripCanvas` (M4): HTML5 `<canvas>` driven by `requestAnimationFrame` while running (static frame when stopped) with DPR scaling, `ResizeObserver`, and `data-theme` `MutationObserver`.
-- `TimingHistogramSvg` (M4): purpose-built React SVG symmetric histogram (`0 ms` center, mean marker, `±1σ` band, underflow/overflow edge pills) accepting pure `HistogramData` props.
+- `HitStripCanvas` (M4): optional (default on) frameless HTML5 `<canvas>` driven by `requestAnimationFrame` while running (pauses scrolling `1 s` after last hit; static frame when stopped) with DPR scaling, `ResizeObserver`, `data-theme` `MutationObserver`, round vertical axis labels, beat-aligned vertical gridlines (bold bar lines only when `accentDownbeat` is enabled), and early/late color-matched horizontal musical boundaries.
+- `TimingHistogramSvg` (M4): purpose-built React SVG symmetric histogram (`0 ms` center, green `±10 ms` good band, subtle `±1σ` band, round axis ticks via `computeNiceAxisTicks`, median marker, early/late color-matched dashed musical boundaries, underflow/overflow edge pills) accepting pure `HistogramData` props.
 - `DriftTimelineSvg` (M5 — planned): React SVG bar-by-bar drift timeline accepting pure `DriftPoint[]` props.

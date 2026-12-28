@@ -6,6 +6,7 @@ import {
   type BeatEvent,
   type BeatSnapshot,
   type ClickSubdivision,
+  type ClockDiagnostics,
   type ClockState,
   type TimeSignature,
 } from '../core/clock';
@@ -24,12 +25,14 @@ export interface ClockControllerState extends ClockState {
   readonly nudgeBpm: (delta: number) => void;
   readonly setTimeSignature: (ts: TimeSignature) => void;
   readonly setSubdivision: (subdivision: ClickSubdivision) => void;
+  readonly setAccentDownbeat: (enabled: boolean) => void;
   readonly setVolume: (volume: number) => void;
   readonly setMuted: (muted: boolean) => void;
   readonly setManualOffsetMs: (offsetMs: number) => void;
   readonly setSinkId: (sinkId: string) => Promise<void>;
   readonly refreshAudioOutputs: () => Promise<void>;
   readonly getBeatAtTimestamp: (tsMs: number) => BeatSnapshot;
+  readonly getDiagnostics: () => ClockDiagnostics;
 }
 
 function shouldIgnoreSpacebar(target: EventTarget | null): boolean {
@@ -55,6 +58,7 @@ export function useClock(): ClockControllerState {
       bpm: initialPrefs.bpm,
       timeSignature: initialPrefs.timeSignature,
       subdivision: initialPrefs.subdivision,
+      accentDownbeat: initialPrefs.accentDownbeat,
       volume: initialPrefs.volume,
       muted: initialPrefs.muted,
       manualOffsetMs: initialPrefs.manualOffsetMs,
@@ -88,6 +92,7 @@ export function useClock(): ClockControllerState {
       bpm: state.bpm,
       timeSignature: state.timeSignature,
       subdivision: state.subdivision,
+      accentDownbeat: state.accentDownbeat,
       volume: state.volume,
       muted: state.muted,
       manualOffsetMs: state.manualOffsetMs,
@@ -97,6 +102,7 @@ export function useClock(): ClockControllerState {
     state.bpm,
     state.timeSignature,
     state.subdivision,
+    state.accentDownbeat,
     state.volume,
     state.muted,
     state.manualOffsetMs,
@@ -203,6 +209,10 @@ export function useClock(): ClockControllerState {
     clockRef.current?.setSubdivision(subdivision);
   }, []);
 
+  const setAccentDownbeat = useCallback((enabled: boolean) => {
+    clockRef.current?.setAccentDownbeat(enabled);
+  }, []);
+
   const setVolume = useCallback((volume: number) => {
     clockRef.current?.setVolume(volume);
   }, []);
@@ -230,6 +240,10 @@ export function useClock(): ClockControllerState {
     return clockRef.current!.getBeatAtTimestamp(tsMs);
   }, []);
 
+  const getDiagnostics = useCallback((): ClockDiagnostics => {
+    return clockRef.current!.getDiagnostics();
+  }, []);
+
   return {
     ...state,
     lastBeatEvent,
@@ -242,11 +256,13 @@ export function useClock(): ClockControllerState {
     nudgeBpm,
     setTimeSignature,
     setSubdivision,
+    setAccentDownbeat,
     setVolume,
     setMuted,
     setManualOffsetMs,
     setSinkId,
     refreshAudioOutputs,
     getBeatAtTimestamp,
+    getDiagnostics,
   };
 }

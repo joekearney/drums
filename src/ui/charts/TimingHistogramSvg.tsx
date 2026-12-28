@@ -1,16 +1,22 @@
-import type { HistogramData, TimingZone } from '../../core/timing';
+import {
+  computeNiceAxisTicks,
+  type HistogramData,
+  type MusicalBoundary,
+  type TimingZone,
+} from '../../core/timing';
 import styles from './TimingHistogramSvg.module.css';
 
 export interface TimingHistogramSvgProps {
   readonly data: HistogramData;
+  readonly boundaries?: readonly MusicalBoundary[];
   readonly ariaLabel?: string;
 }
 
 const VIEW_WIDTH = 560;
-const VIEW_HEIGHT = 220;
+const VIEW_HEIGHT = 228;
 const MARGIN_LEFT = 24;
 const MARGIN_RIGHT = 24;
-const MARGIN_TOP = 30;
+const MARGIN_TOP = 38;
 const MARGIN_BOTTOM = 42;
 const PLOT_WIDTH = VIEW_WIDTH - MARGIN_LEFT - MARGIN_RIGHT;
 const PLOT_HEIGHT = VIEW_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM;
@@ -36,6 +42,7 @@ function zoneBarClass(zone: TimingZone): string {
 
 export function TimingHistogramSvg({
   data,
+  boundaries = [],
   ariaLabel = 'Timing error distribution histogram',
 }: TimingHistogramSvgProps) {
   const unitSuffix = data.unit === 'pct' ? '%' : 'ms';
@@ -47,13 +54,18 @@ export function TimingHistogramSvg({
   };
 
   const zeroX = xForValue(0);
-  const meanX = xForValue(data.mean);
+  const medianX = xForValue(data.median);
   const bandLeft = xForValue(data.mean - data.stdDev);
   const bandRight = xForValue(data.mean + data.stdDev);
   const bandWidth = Math.max(0, bandRight - bandLeft);
 
-  const ticks = [-range, -range / 2, 0, range / 2, range];
+  const ticks = computeNiceAxisTicks(range);
   const barGap = 1.5;
+
+  const positiveBoundaries = boundaries.filter((b) => b.offsetMs > 0);
+  const boundaryKeyText = positiveBoundaries
+    .map((b) => `${b.label} = ${Math.round(b.offsetMs)}ms`)
+    .join(' · ');
 
   return (
     <div className={styles.wrapper}>
@@ -62,6 +74,9 @@ export function TimingHistogramSvg({
           Timing Distribution ({data.unit === 'pct' ? '% of subdivision' : 'ms'})
         </span>
         <div className={styles.edgeCounts}>
+          {data.unit === 'ms' && boundaryKeyText && (
+            <span className={styles.boundaryKey}>{boundaryKeyText}</span>
+          )}
           {data.underflowCount > 0 && (
             <span className={`${styles.edgePill} ${styles.edgePillEarly}`}>
               &lt;-{Math.round(range)}
@@ -98,6 +113,17 @@ export function TimingHistogramSvg({
               />
             );
           })}
+
+          {/* Green ±10 ms good highlight band (matching Live Hit Strip) */}
+          {data.unit === 'ms' && (
+            <rect
+              x={xForValue(-Math.min(10, range))}
+              y={MARGIN_TOP}
+              width={Math.max(0, xForValue(Math.min(10, range)) - xForValue(-Math.min(10, range)))}
+              height={PLOT_HEIGHT}
+              className={styles.goodBand}
+            />
+          )}
 
           {/* ±1σ band around mean */}
           {data.totalCount >= 2 && bandWidth > 0 && (
@@ -136,6 +162,45 @@ export function TimingHistogramSvg({
               );
             })}
 
+          {/* Musical subdivision boundary lines (ms view) */}
+          {data.unit === 'ms' &&
+            boundaries.map((boundary) => {
+              if (Math.abs(boundary.offsetMs) > range) return null;
+              const bx = xForValue(boundary.offsetMs);
+              const signedMs = `${boundary.offsetMs > 0 ? '+' : ''}${Math.round(boundary.offsetMs)} ms`;
+              return (
+                <g key={boundary.shortLabel}>
+                  <line
+                    x1={bx}
+                    y1={MARGIN_TOP}
+                    x2={bx}
+                    y2={PLOT_BOTTOM}
+                    className={
+                      boundary.offsetMs < 0
+                        ? boundary.isSnapBoundary
+                          ? styles.boundaryLineEarlySnap
+                          : styles.boundaryLineEarly
+                        : boundary.isSnapBoundary
+                          ? styles.boundaryLineLateSnap
+                          : styles.boundaryLineLate
+                    }
+                  >
+                    <title>{`${boundary.label} (${signedMs})`}</title>
+                  </line>
+                  <text
+                    x={bx}
+                    y={MARGIN_TOP - 4}
+                    textAnchor="middle"
+                    className={
+                      boundary.offsetMs < 0 ? styles.boundaryLabelEarly : styles.boundaryLabelLate
+                    }
+                  >
+                    {boundary.shortLabel}
+                  </text>
+                </g>
+              );
+            })}
+
           {/* Zero line */}
           <line
             x1={zeroX}
@@ -154,27 +219,27 @@ export function TimingHistogramSvg({
             className={styles.baseline}
           />
 
-          {/* Mean marker + label */}
+          {/* Median marker + label */}
           {data.totalCount > 0 && (
             <g>
               <line
-                x1={meanX}
+                x1={medianX}
                 y1={MARGIN_TOP}
-                x2={meanX}
+                x2={medianX}
                 y2={PLOT_BOTTOM}
                 className={styles.meanLine}
               />
               <polygon
-                points={`${meanX},${MARGIN_TOP + 2} ${meanX - 5},${MARGIN_TOP - 6} ${meanX + 5},${MARGIN_TOP - 6}`}
+                points={`${medianX},${MARGIN_TOP + 2} ${medianX - 5},${MARGIN_TOP - 6} ${medianX + 5},${MARGIN_TOP - 6}`}
                 className={styles.meanMarker}
               />
               <text
-                x={Math.max(MARGIN_LEFT + 44, Math.min(VIEW_WIDTH - MARGIN_RIGHT - 44, meanX))}
-                y={MARGIN_TOP - 12}
+                x={Math.max(MARGIN_LEFT + 52, Math.min(VIEW_WIDTH - MARGIN_RIGHT - 52, medianX))}
+                y={MARGIN_TOP - 20}
                 textAnchor="middle"
                 className={styles.meanLabel}
               >
-                {`μ ${formatSignedValue(data.mean, data.unit)}`}
+                {`med ${formatSignedValue(data.median, data.unit)}`}
               </text>
             </g>
           )}
@@ -182,8 +247,7 @@ export function TimingHistogramSvg({
           {/* X-axis tick labels */}
           {ticks.map((tick) => {
             const x = xForValue(tick);
-            const label =
-              tick === 0 ? `0 ${unitSuffix}` : `${tick > 0 ? '+' : ''}${Math.round(tick)}`;
+            const label = tick === 0 ? `0 ${unitSuffix}` : `${tick > 0 ? '+' : ''}${tick}`;
             return (
               <text
                 key={tick}
@@ -214,19 +278,6 @@ export function TimingHistogramSvg({
           >
             LATE →
           </text>
-
-          {/* Calm empty state */}
-          {data.totalCount === 0 && (
-            <text
-              x={VIEW_WIDTH / 2}
-              y={MARGIN_TOP + PLOT_HEIGHT / 2}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              className={styles.emptyLabel}
-            >
-              Press Start [Space] and play to see live timing distribution
-            </text>
-          )}
         </svg>
       </div>
     </div>

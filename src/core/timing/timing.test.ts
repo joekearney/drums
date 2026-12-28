@@ -3,11 +3,16 @@ import {
   analyzeTimingHits,
   buildTimingHistogram,
   classifyTimingZone,
+  computeChartRangeMs,
   computeDriftByBar,
+  computeMusicalBoundaries,
+  computeNiceAxisTicks,
   computeTimingStats,
   detectSubdivision,
+  getSubdivisionLabel,
   quantizeHit,
   quantizeHits,
+  trimHitsToRecentWindow,
   type RawBeatHit,
   type SubdivisionGrid,
 } from './index';
@@ -273,5 +278,102 @@ describe('histogram, stats, drift, and empty input handling', () => {
     expect(drift[1]?.meanMs).toBeCloseTo(0, 6);
     expect(drift[2]?.barIndex).toBe(2);
     expect(drift[2]?.meanMs).toBeCloseTo(14, 6);
+  });
+
+  it('starts chart range sensibly relative to tempo and grows with wider hits', () => {
+    // 100 BPM: beat = 600ms -> tempoBase = 50ms
+    const base100 = computeChartRangeMs(100, 1);
+    expect(base100.rangeMs).toBe(50);
+    expect(base100.binWidthMs).toBe(4);
+
+    // 120 BPM: beat = 500ms -> tempoBase = 40ms
+    const base120 = computeChartRangeMs(120, 4);
+    expect(base120.rangeMs).toBe(40);
+    expect(base120.binWidthMs).toBe(4);
+
+    // 160 BPM: beat = 375ms -> tempoBase = 30ms
+    const base160 = computeChartRangeMs(160, 4);
+    expect(base160.rangeMs).toBe(30);
+    expect(base160.binWidthMs).toBe(2);
+
+    // Wide hits grow range cleanly (capped at 160ms and active snap boundary)
+    const grown100_4 = computeChartRangeMs(100, 1, [20, 45, 70, 95, 110]);
+    expect(grown100_4.rangeMs).toBe(160);
+    expect(grown100_4.binWidthMs).toBe(8);
+
+    // Boundaries at explicit wide ranges still work accurately
+    const b100_4 = computeMusicalBoundaries(100, 1, 160);
+    expect(b100_4.map((b) => b.shortLabel)).toEqual(['-1/16', '-1/32', '+1/32', '+1/16']);
+    expect(b100_4.some((b) => b.isSnapBoundary)).toBe(false);
+
+    const b100_8 = computeMusicalBoundaries(100, 2, 160);
+    expect(b100_8.filter((b) => b.isSnapBoundary).map((b) => b.shortLabel)).toEqual([
+      '-1/16',
+      '+1/16',
+    ]);
+
+    const b100_16 = computeMusicalBoundaries(100, 4, 90);
+    expect(b100_16.map((b) => b.shortLabel)).toEqual(['-1/32', '+1/32']);
+    expect(b100_16.every((b) => b.isSnapBoundary)).toBe(true);
+
+    const b120_3 = computeMusicalBoundaries(120, 3, 90);
+    expect(b120_3.map((b) => b.shortLabel)).toEqual(['-1/24', '-1/48', '+1/48', '+1/24']);
+    expect(b120_3.filter((b) => b.isSnapBoundary).map((b) => b.shortLabel)).toEqual([
+      '-1/24',
+      '+1/24',
+    ]);
+
+    const b200_4 = computeMusicalBoundaries(200, 1, 160);
+    expect(b200_4.map((b) => b.shortLabel)).toEqual([
+      '-1/8',
+      '-1/16',
+      '-1/32',
+      '+1/32',
+      '+1/16',
+      '+1/8',
+    ]);
+    expect(b200_4.filter((b) => b.isSnapBoundary).map((b) => b.shortLabel)).toEqual([
+      '-1/8',
+      '+1/8',
+    ]);
+  });
+
+  it('produces symmetric round axis ticks and honors uk/us terminology', () => {
+    expect(computeNiceAxisTicks(30)).toEqual([-30, -20, -10, 0, 10, 20, 30]);
+    expect(computeNiceAxisTicks(40)).toEqual([-40, -20, 0, 20, 40]);
+    expect(computeNiceAxisTicks(50)).toEqual([-50, -25, 0, 25, 50]);
+    expect(computeNiceAxisTicks(60)).toEqual([-60, -40, -20, 0, 20, 40, 60]);
+    expect(computeNiceAxisTicks(93)).toEqual([-75, -50, -25, 0, 25, 50, 75]);
+    expect(computeNiceAxisTicks(120)).toEqual([-100, -50, 0, 50, 100]);
+    expect(computeNiceAxisTicks(160)).toEqual([-150, -100, -50, 0, 50, 100, 150]);
+
+    expect(getSubdivisionLabel(1, 'uk')).toBe('Crotchet');
+    expect(getSubdivisionLabel(2, 'uk')).toBe('Quaver');
+    expect(getSubdivisionLabel(4, 'uk')).toBe('Semiquaver');
+    expect(getSubdivisionLabel(1, 'us')).toBe('Quarter');
+    expect(getSubdivisionLabel(2, 'us')).toBe('8th');
+    expect(getSubdivisionLabel(4, 'us')).toBe('16th');
+
+    const ukBounds = computeMusicalBoundaries(100, 1, 160, 'uk');
+    const usBounds = computeMusicalBoundaries(100, 1, 160, 'us');
+    expect(ukBounds.find((b) => b.shortLabel === '+1/16')?.label).toBe('Semiquaver (1/16)');
+    expect(ukBounds.find((b) => b.shortLabel === '+1/32')?.label).toBe('1/32');
+    expect(usBounds.find((b) => b.shortLabel === '+1/16')?.label).toBe('16th (1/16)');
+    expect(usBounds.find((b) => b.shortLabel === '+1/32')?.label).toBe('32nd (1/32)');
+  });
+
+  it('trims hits relative to the latest hit timestamp so idle pauses preserve recent data', () => {
+    const hits = [
+      makeHit(0, 120, { timestampMs: 1000 }),
+      makeHit(2, 120, { timestampMs: 16000 }),
+      makeHit(4, 120, { timestampMs: 31000 }),
+      makeHit(6, 120, { timestampMs: 35000 }),
+    ];
+    expect(trimHitsToRecentWindow(hits, 0)).toHaveLength(4);
+    expect(trimHitsToRecentWindow(hits, 15).map((h) => h.timestampMs)).toEqual([31000, 35000]);
+    expect(trimHitsToRecentWindow(hits, 20).map((h) => h.timestampMs)).toEqual([
+      16000, 31000, 35000,
+    ]);
+    expect(trimHitsToRecentWindow([], 15)).toEqual([]);
   });
 });

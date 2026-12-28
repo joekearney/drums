@@ -3,6 +3,13 @@ import { resolveKitNote, type InstrumentGroupId } from '../core/kit';
 import {
   analyzeTimingHits,
   classifyTimingZone,
+  computeChartRangeMs,
+  computeMusicalBoundaries,
+  detectSubdivision,
+  quantizeHits,
+  trimHitsToRecentWindow,
+  type MusicalBoundary,
+  type NoteTerminology,
   type QuantizedHit,
   type RawBeatHit,
   type SubdivisionMode,
@@ -11,12 +18,17 @@ import {
 } from '../core/timing';
 import type { ClockControllerState } from './useClock';
 import type { MidiSessionState } from './useMidiSession';
-import { loadPracticePreferences, savePracticePreferences } from './practicePreferencesStorage';
+import {
+  loadPracticePreferences,
+  savePracticePreferences,
+  type RollingWindowSec,
+} from './practicePreferencesStorage';
 import { useWakeLock, type WakeLockState } from './useWakeLock';
 
 export interface RecordedTakeHit {
   readonly id: number;
   readonly timestampMs: number;
+  readonly arrivalPerfMs: number;
   readonly beatPosition: number;
   readonly bpmAtHit: number;
   readonly midiNote: number;
@@ -41,9 +53,17 @@ export interface PracticeSessionState {
   readonly setSubdivisionMode: (mode: SubdivisionMode) => void;
   readonly countInEnabled: boolean;
   readonly setCountInEnabled: (enabled: boolean) => void;
+  readonly showHitStrip: boolean;
+  readonly setShowHitStrip: (show: boolean) => void;
+  readonly terminology: NoteTerminology;
+  readonly setTerminology: (terminology: NoteTerminology) => void;
+  readonly rollingWindowSec: RollingWindowSec;
+  readonly setRollingWindowSec: (windowSec: RollingWindowSec) => void;
   readonly isCountingIn: boolean;
   readonly displayBar: number | null;
   readonly analysis: TimingAnalysis;
+  readonly chartRangeMs: number;
+  readonly musicalBoundaries: readonly MusicalBoundary[];
   readonly stripPoints: readonly PracticeStripPoint[];
   readonly lastQuantizedHit: QuantizedHit | null;
   readonly totalRecordedHits: number;
@@ -51,6 +71,40 @@ export interface PracticeSessionState {
   readonly stopTimeMs: number | null;
   readonly wakeLock: WakeLockState;
   readonly clearTake: () => void;
+  readonly buildDebugReport: () => string;
+}
+
+function round2(value: number): number {
+  const r = Math.round(value * 100) / 100;
+  return r === 0 ? 0 : r;
+}
+
+function round4(value: number): number {
+  const r = Math.round(value * 10000) / 10000;
+  return r === 0 ? 0 : r;
+}
+
+function summarizeDeltas(deltas: readonly number[]): {
+  count: number;
+  min: number | null;
+  median: number | null;
+  max: number | null;
+} {
+  if (deltas.length === 0) {
+    return { count: 0, min: null, median: null, max: null };
+  }
+  const sorted = [...deltas].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const median =
+    sorted.length % 2 === 1
+      ? (sorted[mid] ?? 0)
+      : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+  return {
+    count: sorted.length,
+    min: round2(sorted[0] ?? 0),
+    median: round2(median),
+    max: round2(sorted[sorted.length - 1] ?? 0),
+  };
 }
 
 export function usePracticeSession(
@@ -62,6 +116,11 @@ export function usePracticeSession(
     initialPrefs.subdivisionMode,
   );
   const [countInEnabled, setCountInEnabled] = useState<boolean>(initialPrefs.countInEnabled);
+  const [showHitStrip, setShowHitStrip] = useState<boolean>(initialPrefs.showHitStrip);
+  const [terminology, setTerminology] = useState<NoteTerminology>(initialPrefs.terminology);
+  const [rollingWindowSec, setRollingWindowSec] = useState<RollingWindowSec>(
+    initialPrefs.rollingWindowSec,
+  );
   const [recordedHits, setRecordedHits] = useState<readonly RecordedTakeHit[]>([]);
   const [activeCountInBeats, setActiveCountInBeats] = useState<number>(0);
   const [stopTimeMs, setStopTimeMs] = useState<number | null>(null);
@@ -82,8 +141,11 @@ export function usePracticeSession(
       schemaVersion: 1,
       subdivisionMode,
       countInEnabled,
+      showHitStrip,
+      terminology,
+      rollingWindowSec,
     });
-  }, [subdivisionMode, countInEnabled]);
+  }, [subdivisionMode, countInEnabled, showHitStrip, terminology, rollingWindowSec]);
 
   useEffect(() => {
     const wasRunning = prevRunningRef.current;
@@ -119,6 +181,7 @@ export function usePracticeSession(
       const nextRecord: RecordedTakeHit = {
         id: hitIdRef.current,
         timestampMs: hit.timestampMs,
+        arrivalPerfMs: performance.now(),
         beatPosition: takeBeatPosition,
         bpmAtHit: snapshot.bpm,
         midiNote: hit.note,
@@ -139,7 +202,14 @@ export function usePracticeSession(
         : clock.currentBar - 1
       : clock.currentBar;
 
-  const { analysis, stripPoints, excludedHitCount, lastQuantizedHit } = useMemo(() => {
+  const {
+    analysis,
+    chartRangeMs,
+    musicalBoundaries,
+    stripPoints,
+    excludedHitCount,
+    lastQuantizedHit,
+  } = useMemo(() => {
     const includedRawHits: RawBeatHit[] = [];
     const includedIds: number[] = [];
     let excludedCount = 0;
@@ -170,10 +240,33 @@ export function usePracticeSession(
       });
     }
 
-    const nextAnalysis = analyzeTimingHits(includedRawHits, {
+    const activeRawHits = trimHitsToRecentWindow(includedRawHits, rollingWindowSec);
+    const preliminary = detectSubdivision(activeRawHits, subdivisionMode);
+    const prelimQuantized = quantizeHits(
+      activeRawHits,
+      preliminary.subdivision,
+      clock.timeSignature.numerator,
+    );
+    const absErrorsMs = prelimQuantized.map((h) => Math.abs(h.errorMs));
+    const { rangeMs, binWidthMs } = computeChartRangeMs(
+      clock.bpm,
+      preliminary.subdivision,
+      absErrorsMs,
+    );
+
+    const nextAnalysis = analyzeTimingHits(activeRawHits, {
       subdivisionMode,
       beatsPerBar: clock.timeSignature.numerator,
+      histogramRangeMs: rangeMs,
+      histogramBinWidthMs: binWidthMs,
     });
+
+    const nextBoundaries = computeMusicalBoundaries(
+      clock.bpm,
+      nextAnalysis.detection.subdivision,
+      nextAnalysis.histogramMs.range,
+      terminology,
+    );
 
     const points: PracticeStripPoint[] = nextAnalysis.hits.map((q, index) => ({
       id: includedIds[index] ?? index,
@@ -193,6 +286,8 @@ export function usePracticeSession(
 
     return {
       analysis: nextAnalysis,
+      chartRangeMs: nextAnalysis.histogramMs.range,
+      musicalBoundaries: nextBoundaries,
       stripPoints: points,
       excludedHitCount: excludedCount,
       lastQuantizedHit: latest,
@@ -203,6 +298,9 @@ export function usePracticeSession(
     midi.activeOverrides,
     midi.groupInclusionOverrides,
     subdivisionMode,
+    terminology,
+    rollingWindowSec,
+    clock.bpm,
     clock.timeSignature.numerator,
   ]);
 
@@ -211,14 +309,131 @@ export function usePracticeSession(
     setStopTimeMs(null);
   }, []);
 
+  const buildDebugReport = useCallback(() => {
+    const arrivalByTs = new Map<number, number>();
+    const allArrivalDeltas: number[] = [];
+    for (const rec of recordedHits) {
+      const delta = rec.arrivalPerfMs - rec.timestampMs;
+      allArrivalDeltas.push(delta);
+      arrivalByTs.set(rec.timestampMs, delta);
+    }
+
+    const groupInclusion: Record<string, boolean> = {};
+    for (const g of midi.groupToggles) {
+      groupInclusion[g.id] = g.included;
+    }
+
+    const report = {
+      capturedAtIso: new Date().toISOString(),
+      clockDiagnostics: clock.getDiagnostics(),
+      clockState: {
+        isRunning: clock.isRunning,
+        bpm: clock.bpm,
+        timeSignature: `${clock.timeSignature.numerator}/${clock.timeSignature.denominator}`,
+        subdivision: clock.subdivision,
+        currentBar: clock.currentBar,
+        currentBeatInBar: clock.currentBeatInBar,
+      },
+      midi: {
+        connectionState: midi.connectionState,
+        selectedInputId: midi.selectedInputId,
+        connectedInputs: midi.inputs.map((p) => p.name),
+        activeProfileId: midi.activeProfile.id,
+        activeProfileName: midi.activeProfile.name,
+        groupInclusion,
+      },
+      midiArrivalDeltaMs: summarizeDeltas(allArrivalDeltas),
+      practice: {
+        subdivisionMode,
+        countInEnabled,
+        totalRecordedHits: recordedHits.length,
+        excludedHitCount,
+        detection: {
+          subdivision: analysis.detection.subdivision,
+          feel: analysis.detection.feel,
+          isAuto: analysis.detection.isAuto,
+          straightRmsMs: round2(analysis.detection.straightRmsMs),
+          triplet3RmsMs: round2(analysis.detection.triplet3RmsMs),
+          triplet6RmsMs: round2(analysis.detection.triplet6RmsMs),
+        },
+        stats: {
+          count: analysis.stats.count,
+          meanMs: round2(analysis.stats.meanMs),
+          medianMs: round2(analysis.stats.medianMs),
+          stdDevMs: round2(analysis.stats.stdDevMs),
+          iqrMs: round2(analysis.stats.iqrMs),
+          pctWithin10ms: round2(analysis.stats.pctWithin10ms),
+          pctWithin20ms: round2(analysis.stats.pctWithin20ms),
+          outlierCount: analysis.stats.outlierCount,
+        },
+        histogramMs: {
+          range: analysis.histogramMs.range,
+          binWidth: analysis.histogramMs.binWidth,
+          underflowCount: analysis.histogramMs.underflowCount,
+          overflowCount: analysis.histogramMs.overflowCount,
+          nonZeroBins: analysis.histogramMs.bins
+            .filter((b) => b.count > 0)
+            .map((b) => ({ center: b.center, count: b.count })),
+        },
+        driftByBar: analysis.driftByBar.slice(-16).map((d) => ({
+          bar: d.barIndex + 1,
+          meanMs: round2(d.meanMs),
+          medianMs: round2(d.medianMs),
+          stdDevMs: round2(d.stdDevMs),
+          count: d.count,
+        })),
+      },
+      recentHits: analysis.hits.slice(-40).map((q) => {
+        const arrDelta = arrivalByTs.get(q.hit.timestampMs);
+        return {
+          note: q.hit.midiNote,
+          pad: q.hit.padLabel ?? `Note ${q.hit.midiNote}`,
+          vel7: q.hit.velocity7,
+          beat: round4(q.hit.beatPosition),
+          grid: round4(q.gridBeatPosition),
+          errMs: round2(q.errorMs),
+          errPct: round2(q.errorPctOfSubdivision),
+          bpm: q.hit.bpmAtHit,
+          bar: q.barIndex + 1,
+          outlier: q.isOutlier,
+          tsMs: round2(q.hit.timestampMs),
+          arrDeltaMs: arrDelta !== undefined ? round2(arrDelta) : null,
+        };
+      }),
+    };
+
+    return JSON.stringify(report, null, 2);
+  }, [
+    analysis,
+    clock,
+    countInEnabled,
+    excludedHitCount,
+    midi.activeProfile.id,
+    midi.activeProfile.name,
+    midi.connectionState,
+    midi.groupToggles,
+    midi.inputs,
+    midi.selectedInputId,
+    recordedHits,
+    subdivisionMode,
+  ]);
+
   return {
     subdivisionMode,
     setSubdivisionMode,
     countInEnabled,
     setCountInEnabled,
+    showHitStrip,
+    setShowHitStrip,
+    terminology,
+    setTerminology,
+    rollingWindowSec,
+    setRollingWindowSec,
     isCountingIn,
     displayBar,
     analysis,
+    chartRangeMs,
+    musicalBoundaries,
     stripPoints,
     lastQuantizedHit,
     totalRecordedHits: recordedHits.length,
@@ -226,5 +441,6 @@ export function usePracticeSession(
     stopTimeMs,
     wakeLock,
     clearTake,
+    buildDebugReport,
   };
 }

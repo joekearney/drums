@@ -9,9 +9,12 @@ import type {
   DriftPoint,
   HistogramBin,
   HistogramData,
+  MusicalBoundary,
+  NoteTerminology,
   QuantizeOptions,
   QuantizedHit,
   RawBeatHit,
+  SubdivisionGrid,
   TimingAnalysis,
   TimingStats,
   TimingZone,
@@ -257,6 +260,180 @@ export function computeDriftByBar(hits: readonly QuantizedHit[]): DriftPoint[] {
         count: values.length,
       };
     });
+}
+
+export function getSubdivisionLabel(
+  subdivision: SubdivisionGrid,
+  terminology: NoteTerminology = 'uk',
+): string {
+  if (terminology === 'us') {
+    switch (subdivision) {
+      case 1:
+        return 'Quarter';
+      case 2:
+        return '8th';
+      case 3:
+        return 'Triplet';
+      case 4:
+        return '16th';
+      case 6:
+        return '6-tuplet';
+    }
+  }
+  switch (subdivision) {
+    case 1:
+      return 'Crotchet';
+    case 2:
+      return 'Quaver';
+    case 3:
+      return 'Triplet';
+    case 4:
+      return 'Semiquaver';
+    case 6:
+      return 'Sextuplet';
+  }
+}
+
+export function computeNiceAxisTicks(range: number): number[] {
+  const safeRange = Number.isFinite(range) && range > 0 ? range : 50;
+  const step =
+    safeRange <= 35
+      ? 10
+      : safeRange <= 45
+        ? 20
+        : safeRange <= 55
+          ? 25
+          : safeRange <= 75
+            ? 20
+            : safeRange <= 115
+              ? 25
+              : 50;
+  const maxK = Math.max(1, Math.floor(safeRange / step));
+  const ticks: number[] = [];
+  for (let k = -maxK; k <= maxK; k += 1) {
+    ticks.push(normalizeZero(k * step));
+  }
+  return ticks;
+}
+
+const RANGE_RUNGS: readonly number[] = [30, 40, 50, 60, 80, 100, 120, 160];
+
+/**
+ * Trims hits to a rolling window anchored on the latest hit's timestamp.
+ * Because the anchor is hit-driven rather than wall-clock-driven, trimming automatically
+ * pauses when the player stops so recent data never vanishes.
+ */
+export function trimHitsToRecentWindow(
+  hits: readonly RawBeatHit[],
+  windowSec: number,
+): readonly RawBeatHit[] {
+  if (!Number.isFinite(windowSec) || windowSec <= 0 || hits.length === 0) {
+    return hits;
+  }
+  let latestTs = -Infinity;
+  for (const hit of hits) {
+    if (hit.timestampMs > latestTs) {
+      latestTs = hit.timestampMs;
+    }
+  }
+  const cutoffTs = latestTs - windowSec * 1000;
+  return hits.filter((h) => h.timestampMs >= cutoffTs);
+}
+
+/**
+ * Computes a sensible tempo-relative starting chart range (±30–50 ms) that grows cleanly
+ * when wider hits arrive, capped at ±160 ms and the active subdivision snap boundary.
+ */
+export function computeChartRangeMs(
+  bpm: number,
+  subdivision: SubdivisionGrid,
+  absErrorsMs?: readonly number[],
+): { readonly rangeMs: number; readonly binWidthMs: number } {
+  const safeBpm = Number.isFinite(bpm) && bpm > 0 ? bpm : 120;
+  const beatMs = 60000 / safeBpm;
+  const snapBoundaryMs = beatMs / (2 * subdivision);
+  const tempoBase = Math.min(50, Math.max(30, Math.round(beatMs / 12 / 10) * 10));
+  const baseTarget = Math.min(Math.max(30, snapBoundaryMs * 1.05), tempoBase);
+
+  let needed = baseTarget;
+  if (absErrorsMs && absErrorsMs.length > 0) {
+    const sorted = [...absErrorsMs].sort((a, b) => a - b);
+    const observed =
+      sorted.length >= 5 ? quantile(sorted, 0.95) * 1.2 : (sorted[sorted.length - 1] ?? 0) * 1.15;
+    needed = Math.max(baseTarget, Math.min(160, Math.min(snapBoundaryMs * 1.08, observed)));
+  }
+
+  let rangeMs = 160;
+  for (const rung of RANGE_RUNGS) {
+    if (rung >= needed) {
+      rangeMs = rung;
+      break;
+    }
+  }
+  const binWidthMs = rangeMs <= 30 ? 2 : rangeMs <= 80 ? 4 : rangeMs <= 120 ? 6 : 8;
+  return { rangeMs, binWidthMs };
+}
+
+export function computeMusicalBoundaries(
+  bpm: number,
+  subdivision: SubdivisionGrid,
+  rangeMs: number,
+  terminology: NoteTerminology = 'uk',
+): MusicalBoundary[] {
+  const safeBpm = Number.isFinite(bpm) && bpm > 0 ? bpm : 120;
+  const beatMs = 60000 / safeBpm;
+  const snapBoundaryMs = beatMs / (2 * subdivision);
+
+  const candidates =
+    subdivision === 3 || subdivision === 6
+      ? terminology === 'us'
+        ? [
+            { ms: beatMs / 3, shortLabel: '1/12', label: '8th Triplet (1/12)' },
+            { ms: beatMs / 6, shortLabel: '1/24', label: '16th Triplet (1/24)' },
+            { ms: beatMs / 12, shortLabel: '1/48', label: '½ 16th Triplet (1/48)' },
+          ]
+        : [
+            { ms: beatMs / 3, shortLabel: '1/12', label: 'Quaver Triplet (1/12)' },
+            { ms: beatMs / 6, shortLabel: '1/24', label: 'Sextuplet (1/24)' },
+            { ms: beatMs / 12, shortLabel: '1/48', label: '½ Sextuplet (1/48)' },
+          ]
+      : terminology === 'us'
+        ? [
+            { ms: beatMs, shortLabel: '1/4', label: 'Quarter (1/4)' },
+            { ms: beatMs / 2, shortLabel: '1/8', label: '8th (1/8)' },
+            { ms: beatMs / 4, shortLabel: '1/16', label: '16th (1/16)' },
+            { ms: beatMs / 8, shortLabel: '1/32', label: '32nd (1/32)' },
+          ]
+        : [
+            { ms: beatMs, shortLabel: '1/4', label: 'Crotchet (1/4)' },
+            { ms: beatMs / 2, shortLabel: '1/8', label: 'Quaver (1/8)' },
+            { ms: beatMs / 4, shortLabel: '1/16', label: 'Semiquaver (1/16)' },
+            { ms: beatMs / 8, shortLabel: '1/32', label: '1/32' },
+          ];
+
+  const boundaries: MusicalBoundary[] = [];
+  for (const c of candidates) {
+    if (c.ms < 12 || c.ms > rangeMs || c.ms > snapBoundaryMs + 0.5) {
+      continue;
+    }
+    const isSnapBoundary = Math.abs(c.ms - snapBoundaryMs) < 0.5;
+    boundaries.push(
+      {
+        offsetMs: normalizeZero(-c.ms),
+        shortLabel: `-${c.shortLabel}`,
+        label: c.label,
+        isSnapBoundary,
+      },
+      {
+        offsetMs: normalizeZero(c.ms),
+        shortLabel: `+${c.shortLabel}`,
+        label: c.label,
+        isSnapBoundary,
+      },
+    );
+  }
+
+  return boundaries.sort((a, b) => a.offsetMs - b.offsetMs);
 }
 
 export function analyzeTimingHits(

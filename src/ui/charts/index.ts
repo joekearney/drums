@@ -1,5 +1,6 @@
 export {
   HitStripCanvas,
+  type HitStripBeatSnapshot,
   type HitStripCanvasProps,
   type HitStripLastReadout,
 } from './HitStripCanvas';

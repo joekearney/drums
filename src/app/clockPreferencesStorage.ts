@@ -13,6 +13,7 @@ export interface StoredClockPreferences {
   readonly bpm: number;
   readonly timeSignature: TimeSignature;
   readonly subdivision: ClickSubdivision;
+  readonly accentDownbeat: boolean;
   readonly volume: number;
   readonly muted: boolean;
   readonly manualOffsetMs: number;
@@ -24,6 +25,7 @@ export const DEFAULT_CLOCK_PREFERENCES: StoredClockPreferences = {
   bpm: DEFAULT_BPM,
   timeSignature: DEFAULT_TIME_SIGNATURE,
   subdivision: 1,
+  accentDownbeat: false,
   volume: 0.8,
   muted: false,
   manualOffsetMs: 0,
@@ -73,6 +75,10 @@ export function loadClockPreferences(): StoredClockPreferences {
       subdivision: isValidSubdivision(obj.subdivision)
         ? obj.subdivision
         : DEFAULT_CLOCK_PREFERENCES.subdivision,
+      accentDownbeat:
+        typeof obj.accentDownbeat === 'boolean'
+          ? obj.accentDownbeat
+          : DEFAULT_CLOCK_PREFERENCES.accentDownbeat,
       volume:
         typeof obj.volume === 'number' && Number.isFinite(obj.volume)
           ? Math.max(0, Math.min(1, obj.volume))

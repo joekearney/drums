@@ -1,11 +1,7 @@
 .wrapper {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  padding: 1rem;
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border-subtle);
-  background-color: var(--color-bg-surface);
+  gap: 0.45rem;
 }
 
 .header {
@@ -16,51 +12,12 @@
   gap: 0.75rem;
 }
 
-.titleGroup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
-
 .title {
   font-size: 0.75rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--color-text-muted);
-}
-
-.legend {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  font-size: 0.6875rem;
-  color: var(--color-text-faint);
-}
-
-.legendItem {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.swatch {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: var(--radius-full);
-}
-
-.swatchEarly {
-  background-color: var(--color-timing-early);
-}
-
-.swatchOnTime {
-  background-color: var(--color-timing-on-time);
-}
-
-.swatchLate {
-  background-color: var(--color-timing-late);
 }
 
 .readout {
@@ -79,7 +36,7 @@
 }
 
 .readoutValue {
-  font-size: 1.125rem;
+  font-size: 1.0625rem;
   font-weight: 700;
 }
 

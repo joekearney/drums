@@ -3,6 +3,7 @@ import type { InstrumentGroupId } from '../kit';
 export type SubdivisionGrid = 1 | 2 | 3 | 4 | 6;
 export type SubdivisionMode = 'auto' | SubdivisionGrid;
 export type DetectedSubdivisionFeel = 'straight' | 'triplet';
+export type NoteTerminology = 'uk' | 'us';
 
 export interface RawBeatHit {
   readonly timestampMs: number;
@@ -86,6 +87,13 @@ export interface DriftPoint {
   readonly stdDevMs: number;
   readonly medianMs: number;
   readonly count: number;
+}
+
+export interface MusicalBoundary {
+  readonly offsetMs: number;
+  readonly shortLabel: string;
+  readonly label: string;
+  readonly isSnapBoundary: boolean;
 }
 
 export interface QuantizeOptions {

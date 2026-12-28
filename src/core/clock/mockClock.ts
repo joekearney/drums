@@ -23,6 +23,7 @@ export interface MockClockOptions {
   readonly bpm?: number;
   readonly timeSignature?: TimeSignature;
   readonly subdivision?: ClickSubdivision;
+  readonly accentDownbeat?: boolean;
   readonly volume?: number;
   readonly muted?: boolean;
   readonly manualOffsetMs?: number;
@@ -39,6 +40,7 @@ export class MockClock implements ClockSource {
   private bpm: number;
   private timeSignature: TimeSignature;
   private subdivision: ClickSubdivision;
+  private accentDownbeat: boolean;
   private volume: number;
   private muted: boolean;
   private manualOffsetMs: number;
@@ -57,6 +59,7 @@ export class MockClock implements ClockSource {
     this.bpm = clampBpm(options?.bpm ?? DEFAULT_BPM);
     this.timeSignature = options?.timeSignature ?? DEFAULT_TIME_SIGNATURE;
     this.subdivision = options?.subdivision ?? 1;
+    this.accentDownbeat = options?.accentDownbeat ?? false;
     this.volume = Math.max(0, Math.min(1, options?.volume ?? 0.8));
     this.muted = options?.muted ?? false;
     this.manualOffsetMs = options?.manualOffsetMs ?? 0;
@@ -99,6 +102,11 @@ export class MockClock implements ClockSource {
 
   setSubdivision(subdivision: ClickSubdivision): void {
     this.subdivision = subdivision;
+    this.notifyState();
+  }
+
+  setAccentDownbeat(enabled: boolean): void {
+    this.accentDownbeat = enabled;
     this.notifyState();
   }
 
@@ -156,6 +164,7 @@ export class MockClock implements ClockSource {
       bpm: this.bpm,
       timeSignature: this.timeSignature,
       subdivision: this.subdivision,
+      accentDownbeat: this.accentDownbeat,
       volume: this.volume,
       muted: this.muted,
       manualOffsetMs: this.manualOffsetMs,

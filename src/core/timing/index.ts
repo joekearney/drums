@@ -24,8 +24,13 @@ export {
   analyzeTimingHits,
   buildTimingHistogram,
   classifyTimingZone,
+  computeChartRangeMs,
   computeDriftByBar,
+  computeMusicalBoundaries,
+  computeNiceAxisTicks,
   computeTimingStats,
+  getSubdivisionLabel,
+  trimHitsToRecentWindow,
   type BuildHistogramOptions,
 } from './stats';
 export type {
@@ -33,6 +38,8 @@ export type {
   DriftPoint,
   HistogramBin,
   HistogramData,
+  MusicalBoundary,
+  NoteTerminology,
   QuantizeOptions,
   QuantizedHit,
   RawBeatHit,

@@ -13,6 +13,7 @@ import type {
   BeatSnapshot,
   BpmChangeListener,
   ClickSubdivision,
+  ClockDiagnostics,
   ClockMode,
   ClockSource,
   ClockState,
@@ -32,6 +33,7 @@ export interface WebAudioClockOptions {
   readonly bpm?: number;
   readonly timeSignature?: TimeSignature;
   readonly subdivision?: ClickSubdivision;
+  readonly accentDownbeat?: boolean;
   readonly volume?: number;
   readonly muted?: boolean;
   readonly manualOffsetMs?: number;
@@ -66,6 +68,7 @@ export class WebAudioClock implements ClockSource {
   private bpm: number;
   private timeSignature: TimeSignature;
   private subdivision: ClickSubdivision;
+  private accentDownbeat: boolean;
   private volume: number;
   private muted: boolean;
   private manualOffsetMs: number;
@@ -78,6 +81,9 @@ export class WebAudioClock implements ClockSource {
   private nextBeatIndex = 0;
   private nextSubdivisionIndex = 0;
   private nextNoteAudioTimeSec = 0;
+  private lastStartAudioTimeSec: number | null = null;
+  private lastStartPerfMs: number | null = null;
+  private sinkReadyPromise: Promise<void> | null = null;
 
   private readonly beatListeners = new Set<BeatListener>();
   private readonly bpmListeners = new Set<BpmChangeListener>();
@@ -87,6 +93,7 @@ export class WebAudioClock implements ClockSource {
     this.bpm = clampBpm(options?.bpm ?? DEFAULT_BPM);
     this.timeSignature = options?.timeSignature ?? DEFAULT_TIME_SIGNATURE;
     this.subdivision = options?.subdivision ?? 1;
+    this.accentDownbeat = options?.accentDownbeat ?? false;
     this.volume = Math.max(0, Math.min(1, options?.volume ?? 0.8));
     this.muted = options?.muted ?? false;
     this.manualOffsetMs = options?.manualOffsetMs ?? 0;
@@ -99,6 +106,9 @@ export class WebAudioClock implements ClockSource {
     }
 
     const ctx = this.ensureContext();
+    if (this.sinkReadyPromise) {
+      await this.sinkReadyPromise;
+    }
     if (ctx.state === 'suspended') {
       await ctx.resume();
     }
@@ -108,7 +118,9 @@ export class WebAudioClock implements ClockSource {
     const startAudioTimeSec = ctx.currentTime + START_LEAD_SEC;
     const startAudiblePerfMs = this.audioTimeToAudiblePerfMs(ctx, startAudioTimeSec);
 
-    this.timeline.start(startAudiblePerfMs, this.bpm, this.timeSignature);
+    this.lastStartAudioTimeSec = startAudioTimeSec;
+    this.lastStartPerfMs = startAudiblePerfMs;
+    this.timeline.start(startAudioTimeSec * 1000, this.bpm, this.timeSignature);
     this.isRunning = true;
     this.currentBar = 1;
     this.currentBeatInBar = 1;
@@ -160,8 +172,7 @@ export class WebAudioClock implements ClockSource {
     }
     this.bpm = clamped;
     if (this.isRunning && this.ctx) {
-      const changePerfMs = this.audioTimeToAudiblePerfMs(this.ctx, this.nextNoteAudioTimeSec);
-      this.timeline.setBpm(changePerfMs, clamped);
+      this.timeline.setBpm(this.nextNoteAudioTimeSec * 1000, clamped);
     }
     for (const listener of this.bpmListeners) {
       listener(clamped);
@@ -183,6 +194,14 @@ export class WebAudioClock implements ClockSource {
     if (this.nextSubdivisionIndex >= subdivision) {
       this.nextSubdivisionIndex = 0;
     }
+    this.notifyState();
+  }
+
+  setAccentDownbeat(enabled: boolean): void {
+    if (this.accentDownbeat === enabled) {
+      return;
+    }
+    this.accentDownbeat = enabled;
     this.notifyState();
   }
 
@@ -218,7 +237,94 @@ export class WebAudioClock implements ClockSource {
   }
 
   getBeatAtTimestamp(tsMs: number): BeatSnapshot {
-    return this.timeline.getBeatAtTimestamp(tsMs, this.manualOffsetMs);
+    if (!this.ctx) {
+      return this.timeline.getBeatAtTimestamp(tsMs, this.manualOffsetMs);
+    }
+    const audioTimeMs = this.perfMsToAudibleAudioTimeMs(this.ctx, tsMs);
+    return this.timeline.getBeatAtTimestamp(audioTimeMs, this.manualOffsetMs);
+  }
+
+  getDiagnostics(): ClockDiagnostics {
+    const perfNowMs = Math.round(performance.now() * 100) / 100;
+    const ctx = this.ctx;
+    if (!ctx) {
+      return {
+        contextState: 'uninitialized',
+        sampleRate: null,
+        currentTimeSec: null,
+        baseLatencyMs: null,
+        outputLatencyMs: null,
+        autoLatencyMs: this.autoLatencyMs,
+        manualOffsetMs: this.manualOffsetMs,
+        sinkId: this.sinkId,
+        perfNowMs,
+        outputTimestampContextTimeSec: null,
+        outputTimestampPerfTimeMs: null,
+        timelineStartPerfMs:
+          this.lastStartPerfMs !== null ? Math.round(this.lastStartPerfMs * 100) / 100 : null,
+        startAudioTimeSec:
+          this.lastStartAudioTimeSec !== null
+            ? Math.round(this.lastStartAudioTimeSec * 10000) / 10000
+            : null,
+        startAnchorDriftMs: null,
+      };
+    }
+
+    const baseLatencyMs =
+      typeof ctx.baseLatency === 'number' && Number.isFinite(ctx.baseLatency)
+        ? Math.round(ctx.baseLatency * 1000 * 100) / 100
+        : null;
+    const outputLatencyMs =
+      typeof ctx.outputLatency === 'number' && Number.isFinite(ctx.outputLatency)
+        ? Math.round(ctx.outputLatency * 1000 * 100) / 100
+        : null;
+
+    let outputTimestampContextTimeSec: number | null = null;
+    let outputTimestampPerfTimeMs: number | null = null;
+    let startAnchorDriftMs: number | null = null;
+
+    if (typeof ctx.getOutputTimestamp === 'function') {
+      const ts = ctx.getOutputTimestamp();
+      if (typeof ts.contextTime === 'number' && Number.isFinite(ts.contextTime)) {
+        outputTimestampContextTimeSec = Math.round(ts.contextTime * 10000) / 10000;
+      }
+      if (typeof ts.performanceTime === 'number' && Number.isFinite(ts.performanceTime)) {
+        outputTimestampPerfTimeMs = Math.round(ts.performanceTime * 100) / 100;
+      }
+      if (
+        typeof ts.contextTime === 'number' &&
+        typeof ts.performanceTime === 'number' &&
+        ts.contextTime > 0 &&
+        ts.performanceTime > 0 &&
+        this.lastStartAudioTimeSec !== null &&
+        this.lastStartPerfMs !== null
+      ) {
+        const liveBeat0PerfMs =
+          ts.performanceTime + (this.lastStartAudioTimeSec - ts.contextTime) * 1000;
+        startAnchorDriftMs = Math.round((liveBeat0PerfMs - this.lastStartPerfMs) * 100) / 100;
+      }
+    }
+
+    return {
+      contextState: ctx.state,
+      sampleRate: ctx.sampleRate,
+      currentTimeSec: Math.round(ctx.currentTime * 10000) / 10000,
+      baseLatencyMs,
+      outputLatencyMs,
+      autoLatencyMs: this.autoLatencyMs,
+      manualOffsetMs: this.manualOffsetMs,
+      sinkId: this.sinkId,
+      perfNowMs,
+      outputTimestampContextTimeSec,
+      outputTimestampPerfTimeMs,
+      timelineStartPerfMs:
+        this.lastStartPerfMs !== null ? Math.round(this.lastStartPerfMs * 100) / 100 : null,
+      startAudioTimeSec:
+        this.lastStartAudioTimeSec !== null
+          ? Math.round(this.lastStartAudioTimeSec * 10000) / 10000
+          : null,
+      startAnchorDriftMs,
+    };
   }
 
   getState(): ClockState {
@@ -228,6 +334,7 @@ export class WebAudioClock implements ClockSource {
       bpm: this.bpm,
       timeSignature: this.timeSignature,
       subdivision: this.subdivision,
+      accentDownbeat: this.accentDownbeat,
       volume: this.volume,
       muted: this.muted,
       manualOffsetMs: this.manualOffsetMs,
@@ -264,9 +371,17 @@ export class WebAudioClock implements ClockSource {
     if (!this.ctx) {
       this.ctx = new AudioContext({ latencyHint: 'interactive' }) as AudioContextWithExtensions;
       if (this.sinkId && typeof this.ctx.setSinkId === 'function') {
-        void this.ctx.setSinkId(this.sinkId).catch(() => {
-          // Ignore invalid persisted device IDs; UI can select a valid sink.
-        });
+        const pending = this.ctx
+          .setSinkId(this.sinkId)
+          .catch(() => {
+            // Ignore invalid persisted device IDs; UI can select a valid sink.
+          })
+          .finally(() => {
+            if (this.sinkReadyPromise === pending) {
+              this.sinkReadyPromise = null;
+            }
+          });
+        this.sinkReadyPromise = pending;
       }
       this.refreshAutoLatency(this.ctx);
     }
@@ -291,6 +406,22 @@ export class WebAudioClock implements ClockSource {
     }
     const baseMs = computeAutoLatencyMs(ctx.baseLatency, ctx.outputLatency);
     return performance.now() + (audioTimeSec - ctx.currentTime) * 1000 + baseMs;
+  }
+
+  private perfMsToAudibleAudioTimeMs(ctx: AudioContextWithExtensions, perfTimeMs: number): number {
+    if (typeof ctx.getOutputTimestamp === 'function') {
+      const ts = ctx.getOutputTimestamp();
+      if (
+        typeof ts.contextTime === 'number' &&
+        typeof ts.performanceTime === 'number' &&
+        ts.contextTime > 0 &&
+        ts.performanceTime > 0
+      ) {
+        return ts.contextTime * 1000 + (perfTimeMs - ts.performanceTime);
+      }
+    }
+    const autoLatencyMs = computeAutoLatencyMs(ctx.baseLatency, ctx.outputLatency);
+    return ctx.currentTime * 1000 + (perfTimeMs - performance.now()) - autoLatencyMs;
   }
 
   private scheduleAhead(ctx: AudioContextWithExtensions): void {
@@ -338,12 +469,14 @@ export class WebAudioClock implements ClockSource {
     audioTimeSec: number,
     accent: BeatAccent,
   ): void {
-    const voice = CLICK_VOICES[accent];
+    const soundAccent: BeatAccent =
+      !this.accentDownbeat && (accent === 'downbeat' || accent === 'secondary') ? 'beat' : accent;
+    const voice = CLICK_VOICES[soundAccent];
     const peakGain = Math.max(0.0001, voice.gain * this.volume);
 
     const osc = ctx.createOscillator();
     const env = ctx.createGain();
-    osc.type = accent === 'downbeat' ? 'triangle' : 'sine';
+    osc.type = soundAccent === 'downbeat' ? 'triangle' : 'sine';
     osc.frequency.setValueAtTime(voice.freqHz, audioTimeSec);
     // Subtle pitch drop gives a crisp woodblock-like transient that cuts through e-kit drums.
     osc.frequency.exponentialRampToValueAtTime(voice.freqHz * 0.65, audioTimeSec + voice.decaySec);

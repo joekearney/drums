@@ -49,6 +49,7 @@ export interface ClockState {
   readonly bpm: number;
   readonly timeSignature: TimeSignature;
   readonly subdivision: ClickSubdivision;
+  readonly accentDownbeat: boolean;
   readonly volume: number;
   readonly muted: boolean;
   readonly manualOffsetMs: number;
@@ -57,6 +58,23 @@ export interface ClockState {
   readonly supportsSetSinkId: boolean;
   readonly currentBar: number;
   readonly currentBeatInBar: number;
+}
+
+export interface ClockDiagnostics {
+  readonly contextState: string;
+  readonly sampleRate: number | null;
+  readonly currentTimeSec: number | null;
+  readonly baseLatencyMs: number | null;
+  readonly outputLatencyMs: number | null;
+  readonly autoLatencyMs: number;
+  readonly manualOffsetMs: number;
+  readonly sinkId: string;
+  readonly perfNowMs: number;
+  readonly outputTimestampContextTimeSec: number | null;
+  readonly outputTimestampPerfTimeMs: number | null;
+  readonly timelineStartPerfMs: number | null;
+  readonly startAudioTimeSec: number | null;
+  readonly startAnchorDriftMs: number | null;
 }
 
 export type BeatListener = (event: BeatEvent) => void;
@@ -69,6 +87,7 @@ export interface ClockSource {
   setBpm(bpm: number): void;
   setTimeSignature(ts: TimeSignature): void;
   setSubdivision(subdivision: ClickSubdivision): void;
+  setAccentDownbeat(enabled: boolean): void;
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;
   setManualOffsetMs(offsetMs: number): void;

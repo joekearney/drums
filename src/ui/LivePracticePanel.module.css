@@ -1,287 +1,21 @@
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.1rem;
 }
 
-.controlStrip {
+.histBlock {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.65rem 0.9rem;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border-subtle);
-  background-color: var(--color-bg-surface-muted);
-}
-
-.statusCluster {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
   gap: 0.55rem;
 }
 
-.statusPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.3rem 0.7rem;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--color-border-default);
-  background-color: var(--color-bg-inset);
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.statusDot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: var(--radius-full);
-  background-color: currentColor;
-}
-
-.statusRecording {
-  border-color: var(--color-success-border);
-  background-color: var(--color-success-bg);
-  color: var(--color-success-text);
-}
-
-.statusRecording .statusDot {
-  background-color: var(--color-success);
-}
-
-.statusCountIn {
-  border-color: var(--color-warning-border);
-  background-color: var(--color-warning-bg);
-  color: var(--color-warning-text);
-}
-
-.statusCountIn .statusDot {
-  background-color: var(--color-warning);
-}
-
-.statusSummary {
-  border-color: var(--color-accent-border);
-  background-color: var(--color-accent-bg);
-  color: var(--color-accent-text);
-}
-
-.awakePill {
-  padding: 0.25rem 0.55rem;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--color-border-subtle);
-  background-color: var(--color-bg-inset);
-  font-size: 0.6875rem;
-  font-weight: 500;
-  color: var(--color-text-muted);
-}
-
-.excludedNote {
-  font-size: 0.6875rem;
-  color: var(--color-text-faint);
-  font-variant-numeric: tabular-nums;
-}
-
-.controlsRight {
+.footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem;
-}
-
-.subdivGroup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.subdivBtn {
-  min-height: 2.75rem;
-  padding: 0.35rem 0.7rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border-default);
-  background-color: var(--color-bg-inset);
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
-  font-weight: 600;
-  transition:
-    background-color var(--transition-fast),
-    border-color var(--transition-fast),
-    color var(--transition-fast);
-}
-
-.subdivBtn:hover {
-  background-color: var(--color-bg-control);
-  color: var(--color-text-primary);
-}
-
-.subdivBtnActive {
-  border-color: var(--color-accent-border);
-  background-color: var(--color-accent-bg);
-  color: var(--color-accent-text);
-}
-
-.actionBtn {
-  min-height: 2.75rem;
-  padding: 0.35rem 0.8rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border-default);
-  background-color: var(--color-bg-control);
-  color: var(--color-text-secondary);
-  font-size: 0.75rem;
-  font-weight: 600;
-  transition:
-    background-color var(--transition-fast),
-    color var(--transition-fast);
-}
-
-.actionBtn:hover {
-  background-color: var(--color-bg-control-hover);
-  color: var(--color-text-primary);
-}
-
-.analysisGrid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-}
-
-@media (min-width: 900px) {
-  .analysisGrid {
-    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  }
-}
-
-.card {
-  padding: 1.1rem;
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border-subtle);
-  background-color: var(--color-bg-surface);
-  display: flex;
-  flex-direction: column;
-}
-
-.statsCard {
-  gap: 1rem;
   justify-content: space-between;
-}
-
-.statsHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.eyebrow {
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-text-muted);
-}
-
-.gridTag {
-  padding: 0.15rem 0.45rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-default);
-  background-color: var(--color-bg-inset);
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
-  color: var(--color-text-secondary);
-}
-
-.heroRow {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-
-.heroMetric {
-  padding: 0.75rem 0.9rem;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border-subtle);
-  background-color: var(--color-bg-inset);
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.metricLabel {
-  font-size: 0.6875rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--color-text-faint);
-}
-
-.heroValue {
-  font-family: var(--font-mono);
-  font-size: 1.75rem;
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-@media (min-width: 640px) {
-  .heroValue {
-    font-size: 2rem;
-  }
-}
-
-.toneEarly {
-  color: var(--color-timing-early);
-}
-
-.toneOnTime {
-  color: var(--color-timing-on-time);
-}
-
-.toneLate {
-  color: var(--color-timing-late);
-}
-
-.toneIdle {
-  color: var(--color-text-faint);
-}
-
-.subMetricsGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.65rem;
-}
-
-.subMetric {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  padding: 0.55rem 0.75rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border-subtle);
-  background-color: var(--color-bg-surface-muted);
-}
-
-.subValue {
-  font-family: var(--font-mono);
-  font-size: 1.125rem;
-  font-weight: 700;
-  color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.footerStats {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--color-border-subtle);
+  gap: 0.5rem 1rem;
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--color-text-muted);
@@ -291,4 +25,11 @@
 .footerValue {
   font-weight: 600;
   color: var(--color-text-primary);
+}
+
+.gridTag {
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
 }

@@ -1,273 +1,216 @@
-import { useState } from 'react';
-import { TIME_SIGNATURE_PRESETS, timeSignatureKey, type ClickSubdivision } from '../core/clock';
-import { isPreferredAudioOutput, type ClockControllerState } from '../app/useClock';
+import { classifyTimingZone } from '../core/timing';
+import type { ClockControllerState } from '../app/useClock';
+import type { PracticeSessionState } from '../app/usePracticeSession';
 import styles from './ClockControlBar.module.css';
-
-const SUBDIVISION_OPTIONS: ReadonlyArray<{ value: ClickSubdivision; label: string }> = [
-  { value: 1, label: 'Beats only (default)' },
-  { value: 2, label: '8ths (×2)' },
-  { value: 3, label: 'Triplets (×3)' },
-  { value: 4, label: '16ths (×4)' },
-];
 
 export interface ClockControlBarProps {
   readonly clock: ClockControllerState;
-  readonly displayBar?: number | null;
-  readonly isCountingIn?: boolean;
-  readonly countInEnabled?: boolean;
-  readonly onToggleCountIn?: () => void;
+  readonly practice: PracticeSessionState;
 }
 
-export function ClockControlBar({
-  clock,
-  displayBar,
-  isCountingIn = false,
-  countInEnabled = false,
-  onToggleCountIn,
-}: ClockControlBarProps) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
+const BPM_SLIDER_MIN = 40;
+const BPM_SLIDER_MAX = 240;
+const BPM_TICKS: readonly number[] = [40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240];
+
+function formatSignedMs(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  const safe = rounded === 0 ? 0 : rounded;
+  return `${safe > 0 ? '+' : ''}${safe.toFixed(1)} ms`;
+}
+
+export function ClockControlBar({ clock, practice }: ClockControlBarProps) {
+  const { stats } = practice.analysis;
+  const hasHits = stats.count > 0;
+  const medianZone = hasHits ? classifyTimingZone(stats.medianMs) : null;
+  const medianToneClass =
+    medianZone === 'early'
+      ? styles.toneEarly
+      : medianZone === 'late'
+        ? styles.toneLate
+        : medianZone === 'on-time'
+          ? styles.toneOnTime
+          : styles.toneIdle;
 
   const beats = Array.from({ length: clock.timeSignature.numerator }, (_, i) => i + 1);
-  const activeKey = timeSignatureKey(clock.timeSignature);
   const isSixEight = clock.timeSignature.numerator === 6 && clock.timeSignature.denominator === 8;
+  const pulseKey = clock.isRunning && clock.lastBeatEvent ? clock.lastBeatEvent.beatIndex : 'idle';
 
   return (
-    <section className={styles.panel}>
-      <div className={styles.mainRow}>
-        <div className={styles.beatCluster}>
-          <div className={styles.barCounter}>
-            <span className={styles.barLabel}>Bar</span>
-            <span className={`${styles.barValue} ${isCountingIn ? styles.barValueCountIn : ''}`}>
-              {isCountingIn ? 'IN' : (displayBar ?? clock.currentBar)}
-            </span>
-          </div>
-          <div className={styles.beatsRow} aria-label="Beat indicator">
-            {beats.map((beatNum) => {
-              const isActive = clock.isRunning && clock.currentBeatInBar === beatNum;
-              const isDownbeat = beatNum === 1;
-              const isSecondary = isSixEight && beatNum === 4;
-
-              let stateClass = '';
-              if (isActive) {
-                stateClass = isDownbeat
-                  ? (styles.beatDownbeatActive ?? '')
-                  : isSecondary
-                    ? (styles.beatSecondaryActive ?? '')
-                    : (styles.beatNormalActive ?? '');
-              } else if (isDownbeat) {
-                stateClass = styles.beatDownbeatIdle ?? '';
-              } else if (isSecondary) {
-                stateClass = styles.beatSecondaryIdle ?? '';
-              }
-
-              return (
-                <div key={beatNum} className={`${styles.beatSquare} ${stateClass}`}>
-                  {beatNum}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className={styles.transportCluster}>
-          <div className={styles.bpmGroup}>
-            <button type="button" onClick={() => clock.nudgeBpm(-5)} className={styles.nudgeBtn}>
-              -5
-            </button>
-            <button type="button" onClick={() => clock.nudgeBpm(-1)} className={styles.nudgeBtn}>
-              -1
-            </button>
-            <div className={styles.bpmReadout}>
-              <span className={styles.bpmValue}>{clock.bpm}</span>
-              <span className={styles.bpmUnit}>BPM</span>
-            </div>
-            <button type="button" onClick={() => clock.nudgeBpm(1)} className={styles.nudgeBtn}>
-              +1
-            </button>
-            <button type="button" onClick={() => clock.nudgeBpm(5)} className={styles.nudgeBtn}>
-              +5
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={clock.toggle}
-            className={`${styles.playBtn} ${clock.isRunning ? styles.playBtnRunning : ''}`}
-          >
-            {clock.isRunning ? 'Stop' : 'Start'}
-            <span className={styles.spaceHint}>[Space]</span>
-          </button>
-        </div>
-      </div>
-
-      <div className={styles.controlsRow}>
-        <div className={styles.controlsLeft}>
-          <input
-            type="range"
-            aria-label="Tempo BPM"
-            min={40}
-            max={240}
-            step={1}
-            value={Math.max(40, Math.min(240, clock.bpm))}
-            onChange={(e) => clock.setBpm(Number(e.target.value))}
-            className={styles.bpmSlider}
-          />
-
-          <div className={styles.pillGroup} role="group" aria-label="Time signature">
-            {TIME_SIGNATURE_PRESETS.map((ts) => {
-              const key = timeSignatureKey(ts);
-              const selected = key === activeKey;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => clock.setTimeSignature(ts)}
-                  className={`${styles.pillBtn} ${styles.pillBtnMono} ${
-                    selected ? styles.pillBtnAccentActive : ''
-                  }`}
-                >
-                  {key}
-                </button>
-              );
-            })}
-          </div>
-
-          {onToggleCountIn && (
+    <section className={styles.panel} aria-label="Metronome and live timing cockpit">
+      <div className={styles.heroRow}>
+        {/* Left: Unified Start/Stop + flashing beat indicator */}
+        <div className={styles.beatZone}>
+          {clock.accentDownbeat ? (
             <button
               type="button"
-              onClick={onToggleCountIn}
-              aria-pressed={countInEnabled}
-              className={`${styles.pillBtn} ${countInEnabled ? styles.pillBtnWarningActive : ''}`}
+              onClick={clock.toggle}
+              aria-label={clock.isRunning ? 'Stop metronome' : 'Start metronome'}
+              title={clock.isRunning ? 'Stop [Space]' : 'Start [Space]'}
+              className={`${styles.multiBeatBtn} ${clock.isRunning ? styles.multiBeatBtnRunning : ''}`}
             >
-              1-Bar Count-In
+              {beats.map((beatNum) => {
+                const isActive = clock.isRunning && clock.currentBeatInBar === beatNum;
+                const isDownbeat = beatNum === 1;
+                const isSecondary = isSixEight && beatNum === 4;
+
+                let stateClass = '';
+                if (isActive) {
+                  stateClass = isDownbeat
+                    ? (styles.beatDownbeatActive ?? '')
+                    : isSecondary
+                      ? (styles.beatSecondaryActive ?? '')
+                      : (styles.beatNormalActive ?? '');
+                } else if (isDownbeat) {
+                  stateClass = styles.beatDownbeatIdle ?? '';
+                } else if (isSecondary) {
+                  stateClass = styles.beatSecondaryIdle ?? '';
+                }
+
+                return (
+                  <span key={beatNum} className={`${styles.beatSquare} ${stateClass}`}>
+                    {beatNum}
+                  </span>
+                );
+              })}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={clock.toggle}
+              aria-label={clock.isRunning ? 'Stop metronome' : 'Start metronome'}
+              title={clock.isRunning ? 'Stop [Space]' : 'Start [Space]'}
+              className={`${styles.beaconBtn} ${clock.isRunning ? styles.beaconBtnRunning : ''}`}
+            >
+              {clock.isRunning && (
+                <span
+                  key={pulseKey}
+                  className={practice.isCountingIn ? styles.beaconFlashCountIn : styles.beaconFlash}
+                  aria-hidden="true"
+                />
+              )}
+              <span className={styles.beaconLabel}>
+                {clock.isRunning ? (practice.isCountingIn ? 'IN' : 'Stop') : 'Start'}
+              </span>
             </button>
           )}
         </div>
 
-        <div className={styles.controlsRight}>
-          <div className={styles.volumeGroup}>
-            <button
-              type="button"
-              onClick={() => clock.setMuted(!clock.muted)}
-              className={`${styles.muteBtn} ${clock.muted ? styles.muteBtnActive : ''}`}
-            >
-              {clock.muted ? 'Muted' : 'Click'}
-            </button>
+        {/* Center: Hero Live Timing Metrics */}
+        <div className={styles.metricsZone}>
+          {practice.isCountingIn ? (
+            <span className={styles.countInBadge}>Count-In…</span>
+          ) : (
+            <>
+              <div className={styles.metricBlock}>
+                <span className={styles.metricLabel}>Median</span>
+                <span className={`${styles.metricValue} ${medianToneClass ?? ''}`}>
+                  {hasHits ? formatSignedMs(stats.medianMs) : '—'}
+                </span>
+              </div>
+              <div className={styles.metricBlock}>
+                <span className={styles.metricLabel}>Std Dev (σ)</span>
+                <span className={`${styles.metricValue} ${hasHits ? '' : styles.toneIdle}`}>
+                  {hasHits ? (
+                    <>
+                      {(Math.round(stats.stdDevMs * 10) / 10).toFixed(1)}
+                      <span className={styles.metricUnit}>ms</span>
+                    </>
+                  ) : (
+                    '—'
+                  )}
+                </span>
+              </div>
+              <div className={styles.metricBlock}>
+                <span className={styles.metricLabel}>±10 ms</span>
+                <span className={`${styles.metricValue} ${hasHits ? '' : styles.toneIdle}`}>
+                  {hasHits ? `${Math.round(stats.pctWithin10ms)}%` : '—'}
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Right: Editable BPM */}
+        <div className={styles.bpmZone}>
+          <input
+            type="number"
+            aria-label="Tempo BPM"
+            min={30}
+            max={300}
+            step={1}
+            value={clock.bpm}
+            onChange={(e) => {
+              const val = Number(e.target.value);
+              if (Number.isFinite(val) && val > 0) {
+                clock.setBpm(val);
+              }
+            }}
+            className={styles.bpmInput}
+          />
+          <span className={styles.bpmUnit}>BPM</span>
+        </div>
+      </div>
+
+      {/* Slim tempo slider row */}
+      <div className={styles.utilityRow}>
+        <div className={styles.sliderSection}>
+          <button
+            type="button"
+            onClick={() => clock.nudgeBpm(-5)}
+            className={styles.nudgeBtn}
+            aria-label="Decrease tempo by 5 BPM"
+          >
+            -5
+          </button>
+
+          <div className={styles.sliderWrap}>
             <input
               type="range"
-              aria-label="Click volume"
-              min={0}
-              max={1}
-              step={0.05}
-              value={clock.volume}
-              onChange={(e) => clock.setVolume(Number(e.target.value))}
-              className={styles.volumeSlider}
+              aria-label="Tempo slider"
+              min={BPM_SLIDER_MIN}
+              max={BPM_SLIDER_MAX}
+              step={1}
+              value={Math.max(BPM_SLIDER_MIN, Math.min(BPM_SLIDER_MAX, clock.bpm))}
+              onChange={(e) => clock.setBpm(Number(e.target.value))}
+              className={styles.bpmSlider}
             />
+            <div className={styles.tickRow} aria-label="Tempo presets">
+              {BPM_TICKS.map((tick, idx) => {
+                const fraction = (tick - BPM_SLIDER_MIN) / (BPM_SLIDER_MAX - BPM_SLIDER_MIN);
+                return (
+                  <button
+                    key={tick}
+                    type="button"
+                    onClick={() => clock.setBpm(tick)}
+                    style={{ left: `calc(8px + (100% - 16px) * ${fraction})` }}
+                    className={`${styles.tickBtn} ${
+                      Math.round(clock.bpm) === tick ? styles.tickBtnActive : ''
+                    } ${idx % 2 === 1 ? styles.tickAlt : ''}`}
+                  >
+                    <span className={styles.tickMark} />
+                    <span>{tick}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <button
             type="button"
-            onClick={() => setSettingsOpen((open) => !open)}
-            className={styles.settingsToggleBtn}
+            onClick={() => clock.nudgeBpm(5)}
+            className={styles.nudgeBtn}
+            aria-label="Increase tempo by 5 BPM"
           >
-            {settingsOpen ? 'Hide Audio' : 'Audio & Latency'}
+            +5
           </button>
         </div>
+
+        {practice.totalRecordedHits > 0 && (
+          <button type="button" onClick={practice.clearTake} className={styles.resetBtn}>
+            Reset
+          </button>
+        )}
       </div>
-
-      {settingsOpen && (
-        <div className={styles.settingsPanel}>
-          <div className={styles.settingsCol}>
-            <div className={styles.settingsHeader}>
-              <label htmlFor="audio-output-select" className={styles.settingsHeading}>
-                Audio Output (V51 USB)
-              </label>
-              <button
-                type="button"
-                onClick={() => void clock.refreshAudioOutputs()}
-                className={styles.linkBtn}
-              >
-                Refresh
-              </button>
-            </div>
-            <select
-              id="audio-output-select"
-              value={clock.sinkId}
-              disabled={!clock.supportsSetSinkId}
-              onChange={(e) => void clock.setSinkId(e.target.value)}
-              className={styles.select}
-            >
-              <option value="">System Default</option>
-              {clock.audioOutputs.map((out) => (
-                <option key={out.deviceId} value={out.deviceId}>
-                  {out.label}
-                  {isPreferredAudioOutput(out.label) ? ' ★' : ''}
-                </option>
-              ))}
-            </select>
-            {!clock.supportsSetSinkId && (
-              <p className={styles.hintWarning}>
-                This browser does not support <code>AudioContext.setSinkId()</code>. On Android
-                Chrome, default USB audio routes directly to the V51 in <code>GENERIC</code> mode.
-                On desktop, route audio via system sound settings or use Chrome/Edge/Brave.
-              </p>
-            )}
-            {clock.sinkError && <p className={styles.hintError}>{clock.sinkError}</p>}
-            <p className={styles.hint}>
-              Default mode keeps your V51 permanently on{' '}
-              <span className={styles.mono}>INTERNAL</span> sync (zero menu switching).
-            </p>
-            <div className={styles.offsetRow}>
-              <label htmlFor="click-subdivision-select">Audible Subdivision (Playback Only)</label>
-              <select
-                id="click-subdivision-select"
-                value={clock.subdivision}
-                onChange={(e) => clock.setSubdivision(Number(e.target.value) as ClickSubdivision)}
-                className={styles.select}
-              >
-                {SUBDIVISION_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className={styles.settingsCol}>
-            <span className={styles.settingsHeading}>Latency Compensation</span>
-            <div className={styles.latencyBox}>
-              <span className={styles.latencyLabel}>Auto (base + output):</span>
-              <span className={styles.latencyValue}>{clock.autoLatencyMs.toFixed(1)} ms</span>
-            </div>
-            <div className={styles.offsetRow}>
-              <label htmlFor="manual-offset-input">Manual Offset (ms)</label>
-              <div className={styles.offsetControls}>
-                <input
-                  id="manual-offset-input"
-                  type="number"
-                  min={-100}
-                  max={100}
-                  step={1}
-                  value={clock.manualOffsetMs}
-                  onChange={(e) => clock.setManualOffsetMs(Number(e.target.value))}
-                  className={styles.offsetInput}
-                />
-                <button
-                  type="button"
-                  onClick={() => clock.setManualOffsetMs(0)}
-                  className={styles.resetBtn}
-                >
-                  Reset
-                </button>
-              </div>
-            </div>
-            <p className={styles.hint}>
-              No calibration wizard required. Use manual offset only if fine-tuning feel.
-            </p>
-          </div>
-        </div>
-      )}
     </section>
   );
 }

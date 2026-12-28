@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { InstrumentGroupId } from '../../core/kit';
-import { classifyTimingZone } from '../../core/timing';
+import { classifyTimingZone, computeNiceAxisTicks, type MusicalBoundary } from '../../core/timing';
 import {
   getTimingZoneColor,
   readChartPalette,
@@ -15,19 +15,32 @@ export interface HitStripLastReadout {
   readonly groupId: InstrumentGroupId;
 }
 
+export interface HitStripBeatSnapshot {
+  readonly beatPosition: number;
+  readonly beatDurationMs: number;
+  readonly beatsPerBar: number;
+  readonly isRunning: boolean;
+}
+
 export interface HitStripCanvasProps {
   readonly points: readonly HitStripPoint[];
   readonly isRunning: boolean;
   readonly windowMs?: number;
   readonly rangeMs?: number;
+  readonly boundaries?: readonly MusicalBoundary[];
+  readonly getBeatAtTimeMs?: (perfMs: number) => HitStripBeatSnapshot | null;
+  readonly fallbackBpm?: number;
+  readonly fallbackBeatsPerBar?: number;
+  readonly accentDownbeat?: boolean;
   readonly referenceTimeMs?: number | null;
   readonly lastHitReadout?: HitStripLastReadout | null;
 }
 
 const DEFAULT_WINDOW_MS = 8000;
 const DEFAULT_RANGE_MS = 50;
+const IDLE_PAUSE_MS = 1000;
 const PADDING_LEFT = 76;
-const PADDING_RIGHT = 16;
+const PADDING_RIGHT = 52;
 const PADDING_TOP = 18;
 const PADDING_BOTTOM = 18;
 
@@ -46,6 +59,11 @@ function drawFrame(
   nowMs: number,
   windowMs: number,
   rangeMs: number,
+  boundaries: readonly MusicalBoundary[],
+  beatSnapshot: HitStripBeatSnapshot | null,
+  fallbackBpm: number,
+  fallbackBeatsPerBar: number,
+  accentDownbeat: boolean,
 ): void {
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = palette.bgInset;
@@ -71,31 +89,85 @@ function drawFrame(
   ctx.fillStyle = palette.timingBand;
   ctx.fillRect(plotLeft, bandTop, plotWidth, bandBottom - bandTop);
 
-  // Subtle horizontal guide lines (±20 ms, ±40 ms).
-  ctx.strokeStyle = palette.borderSubtle;
-  ctx.lineWidth = 1;
-  ctx.setLineDash([3, 4]);
-  for (const guide of [-40, -20, 20, 40]) {
-    if (Math.abs(guide) >= rangeMs) continue;
-    const y = Math.round(yForError(guide)) + 0.5;
-    ctx.beginPath();
-    ctx.moveTo(plotLeft, y);
-    ctx.lineTo(plotRight, y);
-    ctx.stroke();
+  // Horizontal musical subdivision boundaries (or fallback ±20/±40 ms guides).
+  if (boundaries.length > 0) {
+    ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (const boundary of boundaries) {
+      if (Math.abs(boundary.offsetMs) > rangeMs) continue;
+      const y = Math.round(yForError(boundary.offsetMs)) + 0.5;
+      const boundaryColor = boundary.offsetMs < 0 ? palette.timingEarly : palette.timingLate;
+      ctx.strokeStyle = boundaryColor;
+      ctx.globalAlpha = boundary.isSnapBoundary ? 0.85 : 0.55;
+      ctx.lineWidth = boundary.isSnapBoundary ? 1.25 : 1;
+      ctx.setLineDash(boundary.isSnapBoundary ? [4, 3] : [3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(plotLeft, y);
+      ctx.lineTo(plotRight, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = boundary.isSnapBoundary ? 0.95 : 0.7;
+      ctx.fillStyle = boundaryColor;
+      ctx.fillText(boundary.shortLabel, plotRight + 5, y);
+      ctx.globalAlpha = 1;
+    }
+  } else {
+    ctx.strokeStyle = palette.borderSubtle;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 4]);
+    for (const guide of [-40, -20, 20, 40]) {
+      if (Math.abs(guide) >= rangeMs) continue;
+      const y = Math.round(yForError(guide)) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(plotLeft, y);
+      ctx.lineTo(plotRight, y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
   }
-  ctx.setLineDash([]);
 
-  // Subtle vertical 1-second gridlines scrolling left with time.
+  // Vertical beat gridlines scrolling left with time.
   const startMs = nowMs - windowMs;
-  const firstTickMs = Math.ceil(startMs / 1000) * 1000;
-  ctx.strokeStyle = palette.borderSubtle;
-  ctx.lineWidth = 1;
-  for (let tickMs = firstTickMs; tickMs <= nowMs; tickMs += 1000) {
-    const x = Math.round(plotLeft + ((tickMs - startMs) / windowMs) * plotWidth) + 0.5;
-    ctx.beginPath();
-    ctx.moveTo(x, plotTop);
-    ctx.lineTo(x, plotBottom);
-    ctx.stroke();
+  const hasLiveAnchor =
+    beatSnapshot !== null &&
+    Number.isFinite(beatSnapshot.beatDurationMs) &&
+    beatSnapshot.beatDurationMs > 0 &&
+    (beatSnapshot.isRunning || beatSnapshot.beatPosition !== 0);
+
+  if (hasLiveAnchor && beatSnapshot) {
+    const safeBeatsPerBar = Math.max(1, beatSnapshot.beatsPerBar);
+    const startBeat = Math.floor(beatSnapshot.beatPosition);
+    for (let b = startBeat; ; b -= 1) {
+      const beatPerfMs = nowMs - (beatSnapshot.beatPosition - b) * beatSnapshot.beatDurationMs;
+      if (beatPerfMs < startMs) break;
+      if (beatPerfMs > nowMs + 10) continue;
+      const x = Math.round(plotLeft + ((beatPerfMs - startMs) / windowMs) * plotWidth) + 0.5;
+      const isDownbeat =
+        accentDownbeat && ((b % safeBeatsPerBar) + safeBeatsPerBar) % safeBeatsPerBar === 0;
+      ctx.strokeStyle = isDownbeat ? palette.borderDefault : palette.borderSubtle;
+      ctx.lineWidth = isDownbeat ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x, plotTop);
+      ctx.lineTo(x, plotBottom);
+      ctx.stroke();
+    }
+  } else {
+    const safeBpm = Number.isFinite(fallbackBpm) && fallbackBpm > 0 ? fallbackBpm : 120;
+    const beatMs = 60000 / safeBpm;
+    const safeBeatsPerBar = Math.max(1, fallbackBeatsPerBar);
+    for (let idx = 0; ; idx += 1) {
+      const beatPerfMs = nowMs - idx * beatMs;
+      if (beatPerfMs < startMs) break;
+      const x = Math.round(plotLeft + ((beatPerfMs - startMs) / windowMs) * plotWidth) + 0.5;
+      const isDownbeat = accentDownbeat && idx % safeBeatsPerBar === 0;
+      ctx.strokeStyle = isDownbeat ? palette.borderDefault : palette.borderSubtle;
+      ctx.lineWidth = isDownbeat ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x, plotTop);
+      ctx.lineTo(x, plotBottom);
+      ctx.stroke();
+    }
   }
 
   // Zero line (on-time center).
@@ -108,16 +180,18 @@ function drawFrame(
   ctx.stroke();
   ctx.globalAlpha = 1;
 
-  // Axis labels on left edge.
+  // Axis labels on left edge (round numbers matching histogram axis).
+  const axisTicks = computeNiceAxisTicks(rangeMs);
+  const maxAxisTick = axisTicks[axisTicks.length - 1] ?? Math.round(rangeMs);
   ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = palette.timingLate;
-  ctx.fillText(`+${rangeMs}ms`, plotLeft - 8, plotTop + 2);
+  ctx.fillText(`+${maxAxisTick}ms`, plotLeft - 8, yForError(maxAxisTick));
   ctx.fillStyle = palette.textMuted;
   ctx.fillText('0 ms', plotLeft - 8, centerY);
   ctx.fillStyle = palette.timingEarly;
-  ctx.fillText(`-${rangeMs}ms`, plotLeft - 8, plotBottom - 2);
+  ctx.fillText(`-${maxAxisTick}ms`, plotLeft - 8, yForError(-maxAxisTick));
 
   // Subtle top/bottom captions.
   ctx.font = '600 9px -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif';
@@ -194,6 +268,11 @@ export function HitStripCanvas({
   isRunning,
   windowMs = DEFAULT_WINDOW_MS,
   rangeMs = DEFAULT_RANGE_MS,
+  boundaries = [],
+  getBeatAtTimeMs,
+  fallbackBpm = 120,
+  fallbackBeatsPerBar = 4,
+  accentDownbeat = false,
   referenceTimeMs = null,
   lastHitReadout = null,
 }: HitStripCanvasProps) {
@@ -202,6 +281,10 @@ export function HitStripCanvas({
   const paletteRef = useRef<ResolvedChartPalette | null>(null);
   const pointsRef = useRef(points);
   pointsRef.current = points;
+  const boundariesRef = useRef(boundaries);
+  boundariesRef.current = boundaries;
+  const getBeatRef = useRef(getBeatAtTimeMs);
+  getBeatRef.current = getBeatAtTimeMs;
   const sizeRef = useRef({ width: 0, height: 0 });
   const referenceTimeRef = useRef(referenceTimeMs);
   referenceTimeRef.current = referenceTimeMs;
@@ -236,8 +319,26 @@ export function HitStripCanvas({
       if (width <= 0 || height <= 0) return;
 
       const lastPoint = pointsRef.current[pointsRef.current.length - 1];
-      const nowMs = referenceTimeRef.current ?? lastPoint?.timestampMs ?? performance.now();
-      drawFrame(ctx, width, height, palette, pointsRef.current, nowMs, windowMs, rangeMs);
+      const rawNowMs = referenceTimeRef.current ?? lastPoint?.timestampMs ?? performance.now();
+      const nowMs = lastPoint
+        ? Math.min(rawNowMs, lastPoint.timestampMs + IDLE_PAUSE_MS)
+        : rawNowMs;
+      const beatSnapshot = getBeatRef.current ? getBeatRef.current(nowMs) : null;
+      drawFrame(
+        ctx,
+        width,
+        height,
+        palette,
+        pointsRef.current,
+        nowMs,
+        windowMs,
+        rangeMs,
+        boundariesRef.current,
+        beatSnapshot,
+        fallbackBpm,
+        fallbackBeatsPerBar,
+        accentDownbeat,
+      );
     };
 
     refreshPalette();
@@ -270,15 +371,26 @@ export function HitStripCanvas({
         paletteRef.current = palette;
         const { width, height } = sizeRef.current;
         if (width > 0 && height > 0) {
+          const lastPoint = pointsRef.current[pointsRef.current.length - 1];
+          const rawNowMs = performance.now();
+          const nowMs = lastPoint
+            ? Math.min(rawNowMs, lastPoint.timestampMs + IDLE_PAUSE_MS)
+            : rawNowMs;
+          const beatSnapshot = getBeatRef.current ? getBeatRef.current(nowMs) : null;
           drawFrame(
             ctx,
             width,
             height,
             palette,
             pointsRef.current,
-            performance.now(),
+            nowMs,
             windowMs,
             rangeMs,
+            boundariesRef.current,
+            beatSnapshot,
+            fallbackBpm,
+            fallbackBeatsPerBar,
+            accentDownbeat,
           );
         }
         rafId = requestAnimationFrame(tick);
@@ -293,7 +405,17 @@ export function HitStripCanvas({
         cancelAnimationFrame(rafId);
       }
     };
-  }, [isRunning, windowMs, rangeMs, points, referenceTimeMs]);
+  }, [
+    isRunning,
+    windowMs,
+    rangeMs,
+    boundaries,
+    fallbackBpm,
+    fallbackBeatsPerBar,
+    accentDownbeat,
+    points,
+    referenceTimeMs,
+  ]);
 
   const readoutZone = lastHitReadout ? classifyTimingZone(lastHitReadout.errorMs) : null;
   const readoutToneClass =
@@ -306,23 +428,7 @@ export function HitStripCanvas({
   return (
     <div className={styles.wrapper}>
       <div className={styles.header}>
-        <div className={styles.titleGroup}>
-          <span className={styles.title}>Live Hit Strip ({Math.round(windowMs / 1000)}s)</span>
-          <div className={styles.legend}>
-            <span className={styles.legendItem}>
-              <span className={`${styles.swatch} ${styles.swatchEarly}`} />
-              Early
-            </span>
-            <span className={styles.legendItem}>
-              <span className={`${styles.swatch} ${styles.swatchOnTime}`} />
-              ±10ms
-            </span>
-            <span className={styles.legendItem}>
-              <span className={`${styles.swatch} ${styles.swatchLate}`} />
-              Late
-            </span>
-          </div>
-        </div>
+        <span className={styles.title}>Live Hit Strip</span>
 
         <div className={styles.readout}>
           {lastHitReadout ? (
