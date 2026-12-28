@@ -1,11 +1,13 @@
 import { classifyTimingZone } from '../core/timing';
 import type { ClockControllerState } from '../app/useClock';
 import type { PracticeSessionState } from '../app/usePracticeSession';
+import type { TakeSimulationState } from '../app/useTakeSimulation';
 import styles from './ClockControlBar.module.css';
 
 export interface ClockControlBarProps {
   readonly clock: ClockControllerState;
   readonly practice: PracticeSessionState;
+  readonly simulation?: TakeSimulationState;
   readonly onAnalyseTake?: () => void;
 }
 
@@ -19,7 +21,12 @@ function formatSignedNum(value: number): string {
   return `${safe > 0 ? '+' : ''}${safe.toFixed(1)}`;
 }
 
-export function ClockControlBar({ clock, practice, onAnalyseTake }: ClockControlBarProps) {
+export function ClockControlBar({
+  clock,
+  practice,
+  simulation,
+  onAnalyseTake,
+}: ClockControlBarProps) {
   const { stats } = practice.analysis;
   const hasHits = stats.count > 0;
   const medianZone = hasHits ? classifyTimingZone(stats.medianMs) : null;
@@ -71,6 +78,18 @@ export function ClockControlBar({ clock, practice, onAnalyseTake }: ClockControl
 
   return (
     <section className={styles.panel} aria-label="Metronome and live timing cockpit">
+      {simulation?.isPlaying && (
+        <div className={`${styles.syncBanner} ${styles.syncBannerAccent}`} role="status">
+          <span>
+            Simulating · {simulation.sequenceTitle} ({simulation.emittedHits}/{simulation.totalHits}{' '}
+            hits)
+          </span>
+          <button type="button" onClick={simulation.stopSimulation} className={styles.simStopBtn}>
+            Stop
+          </button>
+        </div>
+      )}
+
       {syncBannerText && (
         <div className={`${styles.syncBanner} ${syncBannerClass}`} role="status">
           <span>{syncBannerText}</span>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isPreferredAudioOutput, type ClockControllerState } from '../app/useClock';
 import type { MidiSessionState } from '../app/useMidiSession';
 import type { PracticeSessionState } from '../app/usePracticeSession';
+import type { TakeSimulationState } from '../app/useTakeSimulation';
 import { MidiInspectorDrawer } from './MidiInspectorDrawer';
 import styles from './DebugDrawer.module.css';
 
@@ -9,10 +10,11 @@ export interface DebugDrawerProps {
   readonly clock: ClockControllerState;
   readonly midi: MidiSessionState;
   readonly practice: PracticeSessionState;
+  readonly simulation?: TakeSimulationState;
   readonly onClose: () => void;
 }
 
-export function DebugDrawer({ clock, midi, practice, onClose }: DebugDrawerProps) {
+export function DebugDrawer({ clock, midi, practice, simulation, onClose }: DebugDrawerProps) {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -84,6 +86,26 @@ export function DebugDrawer({ clock, midi, practice, onClose }: DebugDrawerProps
           <button type="button" onClick={midi.simulateSampleHit} className={styles.btn}>
             Simulate Hit
           </button>
+          {simulation &&
+            (simulation.isPlaying ? (
+              <button
+                type="button"
+                onClick={simulation.stopSimulation}
+                className={`${styles.btn} ${styles.btnPrimary}`}
+              >
+                Stop Simulation
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void simulation.startDemoSimulation()}
+                disabled={!simulation.canSimulate}
+                title={simulation.blockedReason ?? 'Replay the demo take live as simulated MIDI'}
+                className={`${styles.btn} ${styles.btnPrimary}`}
+              >
+                Simulate Demo
+              </button>
+            ))}
           <button
             type="button"
             onClick={() => void midi.syncFromV51()}
@@ -100,6 +122,13 @@ export function DebugDrawer({ clock, midi, practice, onClose }: DebugDrawerProps
           </button>
         </div>
       </div>
+
+      {simulation?.isPlaying && (
+        <div className={`${styles.banner} ${styles.bannerInfo}`}>
+          Simulating {simulation.sequenceTitle} — {simulation.emittedHits}/{simulation.totalHits}{' '}
+          hits
+        </div>
+      )}
 
       {midi.syncMessage && (
         <div

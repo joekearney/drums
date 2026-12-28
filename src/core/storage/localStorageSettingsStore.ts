@@ -18,6 +18,7 @@ import type {
 export const CLOCK_PREFS_STORAGE_KEY = 'drums.clockPrefs.v1';
 export const KIT_PREFS_STORAGE_KEY = 'drums.kitPrefs.v1';
 export const PRACTICE_PREFS_STORAGE_KEY = 'drums.practicePrefs.v1';
+export const DEMO_TAKE_SEEDED_STORAGE_KEY = 'drums.demoTakeSeeded.v1';
 
 export const DEFAULT_CLOCK_PREFERENCES: StoredClockPreferences = {
   schemaVersion: 1,
@@ -237,6 +238,28 @@ export class LocalStorageSettingsStore {
 
   savePracticePreferences(prefs: StoredPracticePreferences): void {
     this.writeJson(PRACTICE_PREFS_STORAGE_KEY, prefs);
+  }
+
+  hasSeededDemoTake(): boolean {
+    if (!this.storage) {
+      return false;
+    }
+    try {
+      return this.storage.getItem(DEMO_TAKE_SEEDED_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  markDemoTakeSeeded(): void {
+    if (!this.storage) {
+      return;
+    }
+    try {
+      this.storage.setItem(DEMO_TAKE_SEEDED_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage quota or private-mode errors.
+    }
   }
 }
 

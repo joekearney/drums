@@ -16,6 +16,7 @@ import {
 } from '../core/kit';
 import {
   MidiMessageParser,
+  SIMULATED_MIDI_PORT_ID,
   WebMidiTransport,
   findPreferredDrumPort,
   formatHexBytes,
@@ -213,6 +214,7 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
   const learnRef = useRef(new MidiLearnController());
   const readerRef = useRef(new V51KitReader());
   const userSelectedPortRef = useRef(false);
+  const preSimSelectedInputIdRef = useRef<string | null>(null);
   const epochRef = useRef<number>(typeof performance !== 'undefined' ? performance.now() : 0);
   const hitSeqRef = useRef(0);
   const logSeqRef = useRef(0);
@@ -247,6 +249,8 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
   const [inputs, setInputs] = useState<readonly MidiPortInfo[]>([]);
   const [outputs, setOutputs] = useState<readonly MidiPortInfo[]>([]);
   const [selectedInputId, setSelectedInputIdState] = useState<string>('all');
+  const selectedInputIdRef = useRef(selectedInputId);
+  selectedInputIdRef.current = selectedInputId;
   const [lastRawHit, setLastRawHit] = useState<RawHitRecord | null>(null);
   const [recentRawHits, setRecentRawHits] = useState<readonly RawHitRecord[]>([]);
   const [totalHits, setTotalHits] = useState(0);
@@ -302,6 +306,7 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
   const setSelectedInputId = useCallback(
     (portId: string) => {
       userSelectedPortRef.current = true;
+      selectedInputIdRef.current = portId;
       setSelectedInputIdState(portId);
       const transport = transportRef.current;
       if (transport) {
@@ -462,9 +467,32 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
       setInputs(nextInputs);
       setOutputs(nextOutputs);
 
-      if (!userSelectedPortRef.current) {
+      const simPort = nextInputs.find(
+        (p) => p.id === SIMULATED_MIDI_PORT_ID && p.state === 'connected',
+      );
+      if (simPort) {
+        if (
+          preSimSelectedInputIdRef.current === null &&
+          selectedInputIdRef.current !== SIMULATED_MIDI_PORT_ID
+        ) {
+          preSimSelectedInputIdRef.current = selectedInputIdRef.current;
+        }
+        selectedInputIdRef.current = SIMULATED_MIDI_PORT_ID;
+        setSelectedInputIdState(SIMULATED_MIDI_PORT_ID);
+        applySelectedInput(transport, SIMULATED_MIDI_PORT_ID);
+      } else if (preSimSelectedInputIdRef.current !== null) {
+        const restored = preSimSelectedInputIdRef.current;
+        preSimSelectedInputIdRef.current = null;
+        const stillValid = restored === 'all' || nextInputs.some((p) => p.id === restored);
+        const preferred = findPreferredDrumPort(nextInputs);
+        const nextPortId = stillValid ? restored : preferred ? preferred.id : 'all';
+        selectedInputIdRef.current = nextPortId;
+        setSelectedInputIdState(nextPortId);
+        applySelectedInput(transport, nextPortId);
+      } else if (!userSelectedPortRef.current) {
         const preferred = findPreferredDrumPort(nextInputs);
         const nextPortId = preferred ? preferred.id : 'all';
+        selectedInputIdRef.current = nextPortId;
         setSelectedInputIdState(nextPortId);
         applySelectedInput(transport, nextPortId);
       }

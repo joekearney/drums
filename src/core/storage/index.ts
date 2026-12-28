@@ -1,4 +1,11 @@
 export {
+  DEMO_TAKE,
+  DEMO_TAKE_ID,
+  ensureDemoTakeSeeded,
+  isDemoTakeId,
+  type DemoSeedFlagStore,
+} from './demoTake';
+export {
   CREATED_AT_INDEX_NAME,
   DEFAULT_IDB_NAME,
   DEFAULT_IDB_VERSION,
@@ -12,6 +19,7 @@ export {
   DEFAULT_CLOCK_PREFERENCES,
   DEFAULT_KIT_PREFERENCES,
   DEFAULT_PRACTICE_PREFERENCES,
+  DEMO_TAKE_SEEDED_STORAGE_KEY,
   KIT_PREFS_STORAGE_KEY,
   LocalStorageSettingsStore,
   PRACTICE_PREFS_STORAGE_KEY,

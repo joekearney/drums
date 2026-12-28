@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   InMemorySessionStore,
   IndexedDbSessionStore,
+  defaultSettingsStore,
+  ensureDemoTakeSeeded,
   exportTakeToJson,
   exportTakesBundleToJson,
   importTakesFromJson,
@@ -93,7 +95,10 @@ export function useSessionHistory(): SessionHistoryState {
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
-    void withRepo((repo) => repo.listTakes())
+    void withRepo(async (repo) => {
+      await ensureDemoTakeSeeded(repo, defaultSettingsStore);
+      return repo.listTakes();
+    })
       .then((list) => {
         if (!cancelled) {
           setTakes(list);

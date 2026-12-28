@@ -1,8 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useClock } from './app/useClock';
 import { useMidiSession } from './app/useMidiSession';
 import { usePracticeSession } from './app/usePracticeSession';
 import { useSessionHistory } from './app/useSessionHistory';
+import { useAppMidiTransport, useTakeSimulation } from './app/useTakeSimulation';
+import type { StoredTake } from './core/storage';
 import { ClockControlBar } from './ui/ClockControlBar';
 import { DebugDrawer } from './ui/DebugDrawer';
 import { HelpDrawer } from './ui/HelpDrawer';
@@ -17,19 +19,26 @@ export function App() {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
 
-  const midi = useMidiSession();
+  const { transport, replayTransport } = useAppMidiTransport();
+  const midi = useMidiSession(transport);
   const clock = useClock({ transport: midi.transport, spacebarEnabled: !historyOpen });
   const history = useSessionHistory();
 
+  const isTakeSimulatedRef = useRef<(takeId: string) => boolean>(() => false);
   const { saveTake } = history;
   const handleAutoSaveTake = useCallback(
     (take: Parameters<typeof saveTake>[0]) => {
+      if (isTakeSimulatedRef.current(take.id)) {
+        return;
+      }
       void saveTake(take);
     },
     [saveTake],
   );
 
   const practice = usePracticeSession(midi, clock, { onAutoSaveTake: handleAutoSaveTake });
+  const simulation = useTakeSimulation({ replayTransport, clock, practice });
+  isTakeSimulatedRef.current = simulation.isTakeSimulated;
 
   const handleToggleHistory = useCallback(() => {
     setHistoryOpen((prev) => {
@@ -59,6 +68,17 @@ export function App() {
     setHistoryOpen(true);
   }, [history, practice]);
 
+  const handleSimulateTakeFromHistory = useCallback(
+    (take: StoredTake) => {
+      setHistoryOpen(false);
+      setHelpOpen(false);
+      setOptionsOpen(false);
+      setDebugOpen(false);
+      void simulation.startSimulation(take);
+    },
+    [simulation],
+  );
+
   const isCurrentTakeSaved = history.lastSavedTakeId === practice.currentTakeId;
 
   return (
@@ -78,6 +98,7 @@ export function App() {
         <ClockControlBar
           clock={clock}
           practice={practice}
+          simulation={simulation}
           onAnalyseTake={handleAnalyseCurrentTake}
         />
       }
@@ -87,6 +108,9 @@ export function App() {
           midi={midi}
           terminology={practice.terminology}
           onBackToLive={() => setHistoryOpen(false)}
+          onSimulateTake={handleSimulateTakeFromHistory}
+          canSimulate={simulation.canSimulate}
+          simulateDisabledReason={simulation.blockedReason}
         />
       }
       helpSlot={<HelpDrawer onClose={() => setHelpOpen(false)} />}
@@ -103,6 +127,7 @@ export function App() {
           clock={clock}
           midi={midi}
           practice={practice}
+          simulation={simulation}
           onClose={() => setDebugOpen(false)}
         />
       }

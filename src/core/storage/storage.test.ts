@@ -5,6 +5,9 @@ import {
   DEFAULT_CLOCK_PREFERENCES,
   DEFAULT_KIT_PREFERENCES,
   DEFAULT_PRACTICE_PREFERENCES,
+  DEMO_TAKE,
+  DEMO_TAKE_ID,
+  DEMO_TAKE_SEEDED_STORAGE_KEY,
   InMemorySessionStore,
   IndexedDbSessionStore,
   KIT_PREFS_STORAGE_KEY,
@@ -12,10 +15,12 @@ import {
   PRACTICE_PREFS_STORAGE_KEY,
   decodeColumnsToRawHits,
   encodeRawHitsToColumns,
+  ensureDemoTakeSeeded,
   exportTakeToJson,
   exportTakesBundleToJson,
   generateTakeTitle,
   importTakesFromJson,
+  summarizeTake,
   validateStoredTake,
   type KeyValueStorage,
   type StoredTake,
@@ -507,5 +512,50 @@ describe('LocalStorageSettingsStore', () => {
     expect(store.loadClockPreferences()).toEqual(DEFAULT_CLOCK_PREFERENCES);
     expect(store.loadKitPreferences()).toEqual(DEFAULT_KIT_PREFERENCES);
     expect(store.loadPracticePreferences()).toEqual(DEFAULT_PRACTICE_PREFERENCES);
+  });
+
+  it('validates DEMO_TAKE and seeds it once as the oldest history entry', async () => {
+    const validated = validateStoredTake(DEMO_TAKE);
+    expect(validated.ok).toBe(true);
+    expect(DEMO_TAKE.id).toBe(DEMO_TAKE_ID);
+    expect(DEMO_TAKE.createdAt).toBe('2020-01-01T00:00:00.000Z');
+    expect(DEMO_TAKE.kitProfileId).toBe('roland-v51-td516');
+    expect(DEMO_TAKE.t).toHaveLength(93);
+    expect(DEMO_TAKE.b[0]).toBe(1.407);
+    expect(DEMO_TAKE.b[92]).toBe(31.9388);
+
+    const summary = summarizeTake(DEMO_TAKE);
+    expect(summary.hitCount).toBe(93);
+    expect(summary.medianBpm).toBe(100);
+    expect(summary.medianMs).not.toBeNull();
+    expect(summary.iqrMs).not.toBeNull();
+
+    const kv = createMemoryKv();
+    const settings = new LocalStorageSettingsStore(kv);
+    const repo = new InMemorySessionStore();
+
+    // Seed alongside a newer take — demo take must sort last (oldest).
+    await repo.saveTake(makeTake({ id: 'user-take', createdAt: '2026-12-28T18:00:00.000Z' }));
+    const seededFirst = await ensureDemoTakeSeeded(repo, settings);
+    expect(seededFirst).toBe(true);
+    expect(kv.getItem(DEMO_TAKE_SEEDED_STORAGE_KEY)).toBe('1');
+
+    const listed = await repo.listTakes();
+    expect(listed.map((t) => t.id)).toEqual(['user-take', DEMO_TAKE_ID]);
+
+    // Deleting the demo take must keep it deleted across subsequent launches.
+    await repo.deleteTake(DEMO_TAKE_ID);
+    const seededSecond = await ensureDemoTakeSeeded(repo, settings);
+    expect(seededSecond).toBe(false);
+    expect((await repo.listTakes()).map((t) => t.id)).toEqual(['user-take']);
+
+    // Already-present DEMO_TAKE must not be overwritten.
+    const customRepo = new InMemorySessionStore();
+    const customSettings = new LocalStorageSettingsStore(createMemoryKv());
+    const customDemo = { ...DEMO_TAKE, title: 'Custom Demo Title' };
+    await customRepo.saveTake(customDemo);
+    const seededThird = await ensureDemoTakeSeeded(customRepo, customSettings);
+    expect(seededThird).toBe(false);
+    expect((await customRepo.getTake(DEMO_TAKE_ID))?.title).toBe('Custom Demo Title');
   });
 });

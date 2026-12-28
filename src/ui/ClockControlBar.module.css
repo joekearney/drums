@@ -125,6 +125,24 @@
   color: var(--color-text-muted);
 }
 
+.simStopBtn {
+  min-height: 1.75rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-accent-border);
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  transition: background-color var(--transition-fast);
+}
+
+.simStopBtn:hover {
+  background-color: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger-text);
+}
+
 .syncBannerAccent {
   border-color: var(--color-accent-border);
   background-color: var(--color-accent-bg);

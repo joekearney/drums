@@ -10,6 +10,7 @@ import { midiNoteName } from '../core/midi';
 import { transcribeTakeToBars } from '../core/notation';
 import {
   decodeColumnsToRawHits,
+  isDemoTakeId,
   summarizeTake,
   type StoredTake,
   type UpdateTakeMetaPatch,
@@ -45,6 +46,9 @@ export interface PostTakeAnalysisPanelProps {
   readonly onUpdateMeta: (id: string, patch: UpdateTakeMetaPatch) => Promise<StoredTake | null>;
   readonly onExportTake: (take: StoredTake) => void;
   readonly onDeleteTake: (id: string) => Promise<void>;
+  readonly onSimulateTake?: (take: StoredTake) => void;
+  readonly canSimulate?: boolean;
+  readonly simulateDisabledReason?: string | null;
 }
 
 const SUBDIV_OPTIONS: readonly SubdivisionMode[] = ['auto', 1, 2, 3, 4, 6];
@@ -99,6 +103,9 @@ export function PostTakeAnalysisPanel({
   onUpdateMeta,
   onExportTake,
   onDeleteTake,
+  onSimulateTake,
+  canSimulate = true,
+  simulateDisabledReason = null,
 }: PostTakeAnalysisPanelProps) {
   const [analysisTab, setAnalysisTab] = useState<'timing' | 'dynamics'>('timing');
   const [notationColorMode, setNotationColorMode] = useState<NotationColorMode>('timing');
@@ -342,6 +349,17 @@ export function PostTakeAnalysisPanel({
             className={styles.titleInput}
           />
           <div className={styles.headerActions}>
+            {onSimulateTake && (
+              <button
+                type="button"
+                onClick={() => onSimulateTake(take)}
+                disabled={!canSimulate}
+                title={simulateDisabledReason ?? 'Replay this take live as simulated MIDI'}
+                className={styles.actionBtn}
+              >
+                Simulate live
+              </button>
+            )}
             <button type="button" onClick={() => onExportTake(take)} className={styles.actionBtn}>
               Export JSON
             </button>
@@ -375,7 +393,7 @@ export function PostTakeAnalysisPanel({
         </div>
 
         <div className={styles.metaStrip}>
-          <span>{formatDate(take.createdAt)}</span>
+          <span>{isDemoTakeId(take.id) ? 'Demo' : formatDate(take.createdAt)}</span>
           <span>{formatDuration(summary.durationSec)}</span>
           <span>{bpmLabel}</span>
           <span>

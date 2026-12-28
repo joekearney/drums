@@ -46,7 +46,7 @@ flowchart TD
 
 ### `src/core/midi` (Implemented in M1, extended in M2)
 
-- `MidiTransport`: hardware-agnostic transport interface implemented by `WebMidiTransport` and `MockMidiTransport`.
+- `MidiTransport`: hardware-agnostic transport interface implemented by `WebMidiTransport`, `MockMidiTransport`, `TakeReplayMidiTransport`, and `CompositeMidiTransport`.
   - `connect(options?: { sysex?: boolean }) / disconnect()` _(opt-in `sysex`, default `false`; `connectGeneration` guard ignores stale async `requestMIDIAccess()` resolutions after `disconnect()`, preventing React StrictMode duplicate listeners)_
   - `isSysexEnabled(): boolean`
   - `getState() / getError()`
@@ -58,6 +58,8 @@ flowchart TD
   - `note-hit`: includes `velocity7`, `velocity14` (pairing preceding `CC#88` LSB if within 15 ms), and latest `hiHatCc4`.
   - `note-off` (resets any pending `CC#88` prefix on that `(portId, channel)`), `cc`, `poly-aftertouch`, `clock-tick` (`0xF8`), `transport` (`0xFA`/`0xFB`/`0xFC`), `sysex` (`0xF0..0xF7`), `other`.
   - Silently drops Active Sensing (`0xFE`) and never emits `poly-aftertouch` or `vel === 0` Note-On as `note-hit`.
+- `TakeReplayMidiTransport`: standalone fake MIDI input source implementing `MidiTransport` with zero dependencies outside `src/core/midi`. Replays a `MidiReplaySequence` through `MidiMessageParser` (`CC#4` deduped, `CC#88` 14-bit velocity prefix, `Note-On` ch 10) in either clock-anchored mode (exact beat-aligned `timestampMs`, leading empty-bar trimming, count-in wait, tail completion) or standalone wall-clock mode. Supports `portVisibility: 'always' | 'while-playing'`, `setEnabledInputIds`, and replay status subscriptions.
+- `CompositeMidiTransport`: multiplexes a primary `MidiTransport` (e.g. `WebMidiTransport`) with secondary transports (e.g. `TakeReplayMidiTransport`), aggregating ports/events, reporting `'connected'` while any child is connected, and routing `send()` to the owning child.
 
 ### `src/core/kit` (Implemented in M2)
 
@@ -137,7 +139,8 @@ flowchart TD
 }
 ```
 
-- **`localStorage`** (`LocalStorageSettingsStore`): unified preferences store preserving exact keys (`drums.clockPrefs.v1`, `drums.kitPrefs.v1`, `drums.practicePrefs.v1`) for clock mode/MIDI output/tempo/audio/latency (`clockMode` defaults to `'web-audio'`, `midiOutputId` defaults to `''` for backwards compatibility), kit profile/overrides, and practice display settings.
+- **`localStorage`** (`LocalStorageSettingsStore`): unified preferences store preserving exact keys (`drums.clockPrefs.v1`, `drums.kitPrefs.v1`, `drums.practicePrefs.v1`, plus `drums.demoTakeSeeded.v1` one-time seed flag) for clock mode/MIDI output/tempo/audio/latency (`clockMode` defaults to `'web-audio'`, `midiOutputId` defaults to `''` for backwards compatibility), kit profile/overrides, and practice display settings.
+- **Built-in Demo Take** (`demoTake.ts`): `DEMO_TAKE` (`id: 'demo-semiquaver-100-bpm'`, `createdAt: '2020-01-01T00:00:00.000Z'`, 93 hits at 100 BPM in 4/4 under `roland-v51-td516`) with `ensureDemoTakeSeeded(repo, settingsStore)` seeding it once as the oldest history entry without re-seeding after user deletion.
 
 ### `src/ui/charts` (M4, M5 & M7 Implemented)
 

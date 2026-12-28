@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { exportTakeToJson, type StoredTake, type TakeSummary } from '../core/storage';
+import { exportTakeToJson, isDemoTakeId, type StoredTake, type TakeSummary } from '../core/storage';
 import { classifyTimingZone, type NoteTerminology } from '../core/timing';
 import type { MidiSessionState } from '../app/useMidiSession';
 import type { SessionHistoryState } from '../app/useSessionHistory';
@@ -11,6 +11,9 @@ export interface SessionHistoryViewProps {
   readonly midi: MidiSessionState;
   readonly terminology: NoteTerminology;
   readonly onBackToLive: () => void;
+  readonly onSimulateTake?: (take: StoredTake) => void;
+  readonly canSimulate?: boolean;
+  readonly simulateDisabledReason?: string | null;
 }
 
 function sanitizeFilename(title: string): string {
@@ -62,6 +65,9 @@ export function SessionHistoryView({
   midi,
   terminology,
   onBackToLive,
+  onSimulateTake,
+  canSimulate,
+  simulateDisabledReason,
 }: SessionHistoryViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [listCollapsed, setListCollapsed] = useState(false);
@@ -239,8 +245,8 @@ export function SessionHistoryView({
                   >
                     <span className={styles.takeTitle}>{take.title}</span>
                     <span className={styles.takeMeta}>
-                      {formatSummaryDate(take.createdAt)} · {formatSummaryBpm(take)} ·{' '}
-                      {take.hitCount} hits
+                      {isDemoTakeId(take.id) ? 'Demo' : formatSummaryDate(take.createdAt)} ·{' '}
+                      {formatSummaryBpm(take)} · {take.hitCount} hits
                     </span>
                     <span className={styles.takeStats}>
                       {take.medianMs !== null && take.iqrMs !== null ? (
@@ -268,6 +274,9 @@ export function SessionHistoryView({
                 onUpdateMeta={history.updateTakeMeta}
                 onExportTake={handleExportTake}
                 onDeleteTake={history.deleteTake}
+                onSimulateTake={onSimulateTake}
+                canSimulate={canSimulate}
+                simulateDisabledReason={simulateDisabledReason}
               />
             ) : (
               <div className={styles.emptyCard}>Select a take from the list to analyse it.</div>

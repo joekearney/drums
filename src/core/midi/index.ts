@@ -6,7 +6,23 @@ export {
   formatHexBytes,
   midiNoteName,
 } from './parser';
+export { CompositeMidiTransport } from './compositeMidiTransport';
 export { MockMidiTransport, type SentMidiMessage } from './mockMidiTransport';
+export {
+  SIMULATED_MIDI_PORT_ID,
+  SIMULATED_MIDI_PORT_NAME,
+  TakeReplayMidiTransport,
+  type MidiReplayHit,
+  type MidiReplaySequence,
+  type ReplayClockAnchor,
+  type ReplayClockSnapshot,
+  type TakeReplayPortVisibility,
+  type TakeReplayStartOptions,
+  type TakeReplayStatus,
+  type TakeReplayStatusListener,
+  type TakeReplayTimers,
+  type TakeReplayTransportOptions,
+} from './takeReplayTransport';
 export { WebMidiTransport } from './webMidiTransport';
 export type {
   ControlChangeEvent,
