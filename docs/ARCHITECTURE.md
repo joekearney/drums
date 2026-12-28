@@ -81,14 +81,17 @@ flowchart TD
   - `MidiClockOut` (M6 — planned): lookahead `0xFA`/`0xF8` for pure-MIDI V51 `EXTERNAL` sync (toggled on the module).
   - `MidiClockIn` (M6 — planned): strictly standard MIDI 1.0 (`0xFA` Start + `0xF8` 24 PPQN + `0xFC` Stop); reports live BPM only if `0xF8` arrives without `0xFA`.
 
-### `src/core/timing` (Planned — M4)
+### `src/core/timing` (Implemented in M4)
 
-- Input: raw beat-relative hits (`timestampMs`, `beatPosition`, `bpmAtHit`, `midiNote`, `velocity7`, `velocity14`, `hiHatCc4`).
-- Auto-subdivision: compares Straight (`4`/beat) vs Triplet (`3` or `6`/beat) using RMS error with a mild Straight prior; manual override supports `1 | 2 | 3 | 4 | 6`.
-- Output:
-  - `TimingStats`: `count`, `meanMs`, `stdDevMs`, `medianMs`, `iqrMs`, `pctWithin10ms`, `pctWithin20ms`, `outlierCount` (plus `% of subdivision`).
-  - `HistogramData`: symmetric bins centered at `0` (Early ← `0` → Late).
-  - `DriftPoint[]`: per-bar `{ barIndex, meanMs, stdDevMs, count }`.
+- 100% pure TypeScript (zero DOM/Web API globals, zero `midi`/`clock`/`storage` imports, enforced by ESLint).
+- Input: `RawBeatHit` (`timestampMs`, `beatPosition`, `bpmAtHit`, `midiNote`, `velocity7`, `velocity14`, `hiHatCc4`, plus optional `groupId`, `padLabel`, `articulationId`).
+- Quantizer (`quantizer.ts`): `quantizeHit` / `quantizeHits` snap to nearest slot on `SubdivisionGrid` (`1 | 2 | 3 | 4 | 6`), emitting signed `errorMs`, `errorPctOfSubdivision`, `subdivisionDurationMs`, snapped `barIndex` (early Beat 1 pickups stay in bar `0`), and `isOutlier`.
+- Auto-subdivision (`subdivisionDetector.ts`): `detectSubdivision` compares Straight (`4`/beat) vs. Triplet (`3` or `6`/beat) using RMS error with a mild Straight prior (and `SEXTUPLET_MAX_PCT_RMS` guard so high-jitter straight fills stay on `4`), plus manual override (`1 | 2 | 3 | 4 | 6`).
+- Stats & histograms (`stats.ts`):
+  - `computeTimingStats` → `TimingStats`: `count`, `meanMs`, `stdDevMs`, `medianMs`, `iqrMs`, `pctWithin10ms`, `pctWithin20ms`, `outlierCount`, and matching `% of subdivision` metrics.
+  - `buildTimingHistogram` → `HistogramData`: odd-count symmetric bins centered at `0` (Early ← `0` → Late) with `underflowCount`, `overflowCount`, `mean`, `stdDev`, and `median`.
+  - `computeDriftByBar` → `DriftPoint[]`: per-bar `{ barIndex, meanMs, stdDevMs, medianMs, count }`.
+  - `analyzeTimingHits` → `TimingAnalysis` orchestrating detection, quantization, stats, `ms`/`%` histograms, and drift.
 
 ### `src/core/storage` (Planned — M5)
 
@@ -118,7 +121,9 @@ flowchart TD
 - **`localStorage`** (`LocalStorageSettingsStore`): active kit profile, custom remappings, per-device latency calibration offset, default subdivision mode, group visibility toggles.
 - **JSON Export / Import**: uses the exact same `schemaVersion: 1` payload format.
 
-### `src/ui/charts` (Planned — M4 & M5)
+### `src/ui/charts` (M4 Implemented; M5 Planned)
 
-- `HitStripCanvas`: HTML5 `<canvas>` driven by `requestAnimationFrame` for 60 fps scrolling feedback.
-- `TimingHistogramSvg` & `DriftTimelineSvg`: purpose-built React SVG components accepting pure `HistogramData` / `DriftPoint[]` props.
+- `themeColors.ts`: reads semantic `--color-timing-*` and `--color-group-*` CSS tokens cleanly for canvas rendering.
+- `HitStripCanvas` (M4): HTML5 `<canvas>` driven by `requestAnimationFrame` while running (static frame when stopped) with DPR scaling, `ResizeObserver`, and `data-theme` `MutationObserver`.
+- `TimingHistogramSvg` (M4): purpose-built React SVG symmetric histogram (`0 ms` center, mean marker, `±1σ` band, underflow/overflow edge pills) accepting pure `HistogramData` props.
+- `DriftTimelineSvg` (M5 — planned): React SVG bar-by-bar drift timeline accepting pure `DriftPoint[]` props.

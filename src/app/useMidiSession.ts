@@ -126,8 +126,10 @@ export interface MidiSessionState {
   readonly selectProfile: (profileId: string) => void;
   readonly activeOverrides: KitOverrideMap;
   readonly overrideCount: number;
+  readonly groupInclusionOverrides: GroupInclusionOverrides;
   readonly groupToggles: readonly GroupToggleState[];
   readonly toggleGroupInclusion: (groupId: InstrumentGroupId) => void;
+  readonly subscribeNoteHits: (listener: (hit: LiveHitSummary) => void) => () => void;
   readonly learningTarget: PadArticulation | null;
   readonly startLearning: (target: PadArticulation) => void;
   readonly cancelLearning: () => void;
@@ -213,6 +215,7 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
   const simIndexRef = useRef(0);
   const simParserRef = useRef(new MidiMessageParser());
   const lastClockTsRef = useRef<number | null>(null);
+  const hitListenersRef = useRef<Set<(hit: LiveHitSummary) => void>>(new Set());
   const rawNotesMapRef = useRef<
     Map<
       string,
@@ -415,6 +418,28 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
             },
       );
       setNotesVersion((v) => v + 1);
+
+      if (hitListenersRef.current.size > 0) {
+        const resolved = resolveKitNote(
+          activeProfileRef.current,
+          hit.note,
+          activeOverridesRef.current,
+          groupOverridesRef.current,
+        );
+        const summary: LiveHitSummary = {
+          ...rawRecord,
+          noteName: midiNoteName(hit.note),
+          padLabel: resolved.articulation.label,
+          groupId: resolved.group.id,
+          groupLabel: resolved.group.label,
+          isMapped: resolved.isMapped,
+          isIncluded: resolved.isIncluded,
+          isOverride: resolved.isOverride,
+        };
+        for (const listener of hitListenersRef.current) {
+          listener(summary);
+        }
+      }
     }
   }, []);
 
@@ -716,6 +741,13 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
     if (hitEv) handleMidiEvent(hitEv);
   }, [handleMidiEvent]);
 
+  const subscribeNoteHits = useCallback((listener: (hit: LiveHitSummary) => void) => {
+    hitListenersRef.current.add(listener);
+    return () => {
+      hitListenersRef.current.delete(listener);
+    };
+  }, []);
+
   const overrideCount = useMemo(() => Object.keys(activeOverrides).length, [activeOverrides]);
 
   return {
@@ -739,8 +771,10 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
     selectProfile,
     activeOverrides,
     overrideCount,
+    groupInclusionOverrides: prefs.groupInclusionOverrides,
     groupToggles,
     toggleGroupInclusion,
+    subscribeNoteHits,
     learningTarget,
     startLearning,
     cancelLearning,

@@ -20,9 +20,10 @@ function statusClassName(state: MidiSessionState['connectionState']): string {
 export interface KitPracticeShellProps {
   readonly midi: MidiSessionState;
   readonly headerSlot?: ReactNode;
+  readonly practiceSlot?: ReactNode;
 }
 
-export function KitPracticeShell({ midi, headerSlot }: KitPracticeShellProps) {
+export function KitPracticeShell({ midi, headerSlot, practiceSlot }: KitPracticeShellProps) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
 
   const velPct = midi.lastHit ? Math.round((midi.lastHit.velocity7 / 127) * 100) : 0;
@@ -98,6 +99,8 @@ export function KitPracticeShell({ midi, headerSlot }: KitPracticeShellProps) {
             {midi.syncMessage}
           </div>
         )}
+
+        {practiceSlot}
 
         <section className={styles.groupBar}>
           <span className={styles.groupBarLabel}>Included Groups</span>

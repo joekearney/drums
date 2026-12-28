@@ -12,9 +12,19 @@ const SUBDIVISION_OPTIONS: ReadonlyArray<{ value: ClickSubdivision; label: strin
 
 export interface ClockControlBarProps {
   readonly clock: ClockControllerState;
+  readonly displayBar?: number | null;
+  readonly isCountingIn?: boolean;
+  readonly countInEnabled?: boolean;
+  readonly onToggleCountIn?: () => void;
 }
 
-export function ClockControlBar({ clock }: ClockControlBarProps) {
+export function ClockControlBar({
+  clock,
+  displayBar,
+  isCountingIn = false,
+  countInEnabled = false,
+  onToggleCountIn,
+}: ClockControlBarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const beats = Array.from({ length: clock.timeSignature.numerator }, (_, i) => i + 1);
@@ -27,7 +37,9 @@ export function ClockControlBar({ clock }: ClockControlBarProps) {
         <div className={styles.beatCluster}>
           <div className={styles.barCounter}>
             <span className={styles.barLabel}>Bar</span>
-            <span className={styles.barValue}>{clock.currentBar}</span>
+            <span className={`${styles.barValue} ${isCountingIn ? styles.barValueCountIn : ''}`}>
+              {isCountingIn ? 'IN' : (displayBar ?? clock.currentBar)}
+            </span>
           </div>
           <div className={styles.beatsRow} aria-label="Beat indicator">
             {beats.map((beatNum) => {
@@ -119,6 +131,17 @@ export function ClockControlBar({ clock }: ClockControlBarProps) {
               );
             })}
           </div>
+
+          {onToggleCountIn && (
+            <button
+              type="button"
+              onClick={onToggleCountIn}
+              aria-pressed={countInEnabled}
+              className={`${styles.pillBtn} ${countInEnabled ? styles.pillBtnWarningActive : ''}`}
+            >
+              1-Bar Count-In
+            </button>
+          )}
         </div>
 
         <div className={styles.controlsRight}>
@@ -184,8 +207,9 @@ export function ClockControlBar({ clock }: ClockControlBarProps) {
             </select>
             {!clock.supportsSetSinkId && (
               <p className={styles.hintWarning}>
-                This browser does not support <code>AudioContext.setSinkId()</code>. Route audio to
-                V51 via system sound settings or use Chrome/Edge/Brave.
+                This browser does not support <code>AudioContext.setSinkId()</code>. On Android
+                Chrome, default USB audio routes directly to the V51 in <code>GENERIC</code> mode.
+                On desktop, route audio via system sound settings or use Chrome/Edge/Brave.
               </p>
             )}
             {clock.sinkError && <p className={styles.hintError}>{clock.sinkError}</p>}

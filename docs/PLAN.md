@@ -19,13 +19,13 @@ This document is the living source of truth for milestones, progress, and design
   - `src/core/clock/` (`ClockSource` interface, pure `BeatTimeline` with phase-preserving mid-session BPM changes, `HardwareSyncAdapter` / `NoopHardwareSyncAdapter`, `MockClock`, and `WebAudioClock` default mode leaving V51 `Sync Mode = INTERNAL` permanently).
   - Lookahead Web Audio scheduler, accented Beat 1 (plus secondary beat 4 accent in `6/8`), configurable time signatures (`3/4, 4/4, 5/4, 6/8`), optional subdivision click voices (`1/2/3/4`), `AudioContext.setSinkId()` routing to V51 USB audio, automatic latency compensation via `AudioContext.getOutputTimestamp()` / `baseLatency + outputLatency` (no calibration wizard; optional manual `ms` offset in Settings only).
   - High-contrast kit-side `ClockControlBar` with large beat pulse, Spacebar start/stop, persisted preferences (`localStorage`), and collapsible Audio & Latency settings.
-- [ ] **M4 — Timing Quantizer & Live Practice View**
-  - `src/core/timing/` (pure TS beat-grid quantizer, bar/take-level auto-subdivision `4` vs `3/6` + manual override `1/2/3/4/6`, robust stats & symmetric histograms).
-  - Kit-side dark **Live Practice View**: large beat pulse, Spacebar start/stop, optional 1-bar count-in, 60 fps `<canvas>` scrolling early/late hit strip, and **one single aggregated live histogram + summary stats**.
+- [x] **M4 — Timing Quantizer & Live Practice View**
+  - `src/core/timing/` (100% pure TS beat-grid quantizer, auto-subdivision `4` vs `3`/`6` with mild Straight prior + manual override `1/2/3/4/6`, robust stats `mean/stdDev/median/IQR/±10ms/±20ms/outliers`, symmetric histograms, per-bar drift computation, and Vitest suite).
+  - Kit-side dark **Live Practice View** (`src/app/usePracticeSession.ts`, `src/ui/LivePracticePanel.tsx`, `src/ui/charts/`): large beat pulse, Spacebar start/stop, optional 1-bar count-in toggle, 60 fps `<canvas>` scrolling early/late hit strip (`HitStripCanvas`), and **one single aggregated live histogram (`TimingHistogramSvg`) + summary stats**.
   - **Tablet & kit-side polish (Android Chrome + desktop):**
-    - Request `Screen Wake Lock` (`navigator.wakeLock.request('screen')`, re-acquiring on `visibilitychange`) while a practice session/clock is active so tablet screens do not dim mid-take.
-    - Touch-friendly controls (`≥44px` tap targets) for Start/Stop, BPM, and subdivision override, plus responsive portrait/landscape tablet layout.
-    - Keep `AudioContext.setSinkId()` cleanly feature-detected (desktop Chrome only; Android routes default USB audio straight to the V51 in `GENERIC` mode).
+    - `useWakeLock` (`navigator.wakeLock.request('screen')`, re-acquiring on `visibilitychange`) while a practice session/clock is active so tablet screens do not dim mid-take.
+    - Touch-friendly controls (`≥44px` tap targets) for Start/Stop, BPM, time signature, count-in, and subdivision override, plus responsive portrait/landscape tablet layout.
+    - Clean `AudioContext.setSinkId()` feature detection with Android `GENERIC` USB audio guidance in Audio & Latency settings.
 - [ ] **M5 — Post-Take Analysis, Session History & Local Storage**
   - `src/core/storage/` (`StorageRepository`, IndexedDB columnar raw takes `t[]/b[]/bpm[]/n[]/v7[]/v14[]/hh[]`, `localStorage` settings/profiles/calibration, JSON export/import).
   - **Post-Take Analysis View**: per-group histograms with **expandable per-pad/articulation drill-down**, `ms` vs `% of subdivision` toggle, manual subdivision override re-quantizing saved takes, Mean / Std Dev / Median / IQR / `% ±10ms / ±20ms`, bar-by-bar drift timeline, and session history list.

@@ -214,7 +214,8 @@
 }
 
 .groupPill {
-  padding: 0.25rem 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.9rem;
   border-radius: var(--radius-full);
   border: 1px solid var(--color-border-default);
   font-size: 0.75rem;
@@ -223,6 +224,13 @@
     background-color var(--transition-fast),
     border-color var(--transition-fast),
     color var(--transition-fast);
+}
+
+@media (min-width: 768px) {
+  .groupPill {
+    min-height: auto;
+    padding: 0.3rem 0.8rem;
+  }
 }
 
 .groupPillIncluded {
