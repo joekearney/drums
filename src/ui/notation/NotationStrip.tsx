@@ -1,7 +1,14 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type { DrumBar } from '../../core/notation';
 import { DrumBarSvg, type NotationColorMode } from './DrumBarSvg';
 import styles from './NotationStrip.module.css';
+
+function pickBarsPerRow(widthPx: number): 1 | 2 | 3 | 4 {
+  if (widthPx >= 1240) return 4;
+  if (widthPx >= 900) return 3;
+  if (widthPx >= 560) return 2;
+  return 1;
+}
 
 export interface NotationStripProps {
   readonly bars: readonly DrumBar[];
@@ -19,12 +26,37 @@ export const NotationStrip = memo(function NotationStrip({
   onSelectBar,
 }: NotationStripProps) {
   const [expanded, setExpanded] = useState(false);
+  const [barsPerRow, setBarsPerRow] = useState<1 | 2 | 3 | 4>(3);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const el = sheetRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    setBarsPerRow(pickBarsPerRow(el.clientWidth));
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const next = pickBarsPerRow(entry.contentRect.width);
+      setBarsPerRow((prev) => (prev === next ? prev : next));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [expanded]);
 
   if (bars.length === 0) {
     return null;
   }
 
   const unknownCount = bars.filter((b) => b.kind === 'unknown-bar').length;
+  const gridColsClass =
+    barsPerRow === 4
+      ? styles.grid4
+      : barsPerRow === 3
+        ? styles.grid3
+        : barsPerRow === 2
+          ? styles.grid2
+          : styles.grid1;
 
   return (
     <section className={styles.panel} aria-label="Played-rhythm drum notation">
@@ -94,18 +126,20 @@ export const NotationStrip = memo(function NotationStrip({
             </div>
           )}
 
-          <div className={styles.grid}>
-            {bars.map((bar, idx) => (
-              <DrumBarSvg
-                key={bar.barIndex}
-                bar={bar}
-                colorMode={colorMode}
-                showClef={idx === 0 || idx % 4 === 0}
-                showTimeSignature={idx === 0}
-                isSelected={selectedBarIndex === bar.barIndex}
-                onSelectBar={onSelectBar}
-              />
-            ))}
+          <div ref={sheetRef} className={styles.sheet}>
+            <div className={`${styles.grid} ${gridColsClass}`}>
+              {bars.map((bar, idx) => (
+                <DrumBarSvg
+                  key={bar.barIndex}
+                  bar={bar}
+                  colorMode={colorMode}
+                  showClef={idx % barsPerRow === 0}
+                  showTimeSignature={idx === 0}
+                  isSelected={selectedBarIndex === bar.barIndex}
+                  onSelectBar={onSelectBar}
+                />
+              ))}
+            </div>
           </div>
         </>
       )}

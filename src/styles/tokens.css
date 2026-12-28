@@ -104,6 +104,8 @@
   --color-notation-ink: #0f172a;
   --color-notation-staff: #475569;
   --color-notation-muted: #64748b;
+  --color-notation-active-bg: rgba(2, 132, 199, 0.07);
+  --color-notation-unknown-bg: rgba(251, 191, 36, 0.14);
   --color-notation-early: #0284c7;
   --color-notation-on-time: #0f172a;
   --color-notation-late: #ea580c;

@@ -463,21 +463,23 @@ export function OutlierInspector({
           </div>
 
           {zoomedNotationBars.length > 0 && (
-            <div
-              className={`${styles.notationGrid} ${
-                zoomedNotationBars.length === 1 ? styles.notationGridSingle : ''
-              }`}
-            >
-              {zoomedNotationBars.map((nBar, idx) => (
-                <DrumBarSvg
-                  key={nBar.barIndex}
-                  bar={nBar}
-                  colorMode={notationColorMode}
-                  showClef={idx === 0}
-                  showTimeSignature={idx === 0}
-                  compact={zoomedNotationBars.length > 1}
-                />
-              ))}
+            <div className={styles.notationSheet}>
+              <div
+                className={`${styles.notationGrid} ${
+                  zoomedNotationBars.length === 1 ? styles.notationGridSingle : ''
+                }`}
+              >
+                {zoomedNotationBars.map((nBar, idx) => (
+                  <DrumBarSvg
+                    key={nBar.barIndex}
+                    bar={nBar}
+                    colorMode={notationColorMode}
+                    showClef={zoomedNotationBars.length === 1 ? true : idx % 2 === 0}
+                    showTimeSignature={idx === 0}
+                    compact={zoomedNotationBars.length > 1}
+                  />
+                ))}
+              </div>
             </div>
           )}
 

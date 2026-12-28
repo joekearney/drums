@@ -414,8 +414,12 @@ export const DrumBarSvg = memo(function DrumBarSvg({
         renderer.resize(width, BAR_SVG_H);
         const context = renderer.getContext();
 
-        const stave = new vf.Stave(6, 18, width - 12);
-        if (showClef) stave.addClef('percussion');
+        const stave = new vf.Stave(0, 18, width);
+        if (showClef) {
+          stave.addClef('percussion');
+        } else {
+          stave.setBegBarType(vf.BarlineType.NONE);
+        }
         if (showTimeSignature) {
           stave.addTimeSignature(`${bar.timeSignature.numerator}/${bar.timeSignature.denominator}`);
         }
@@ -582,13 +586,10 @@ export const DrumBarSvg = memo(function DrumBarSvg({
     >
       <div className={styles.cardHeader}>
         <span className={styles.barNumber}>
-          Bar {bar.barIndex + 1}
+          {bar.barIndex + 1}
           {isCountingIn && bar.barIndex === 0 ? ' · count-in' : ''}
         </span>
-        <span className={styles.headerMeta}>
-          {bar.isWrapFlagged && <span className={styles.wrapBadge}>Wrap</span>}
-          <span className={styles.hitCount}>{bar.hitCount} hits</span>
-        </span>
+        {bar.isWrapFlagged && <span className={styles.wrapBadge}>Wrap</span>}
       </div>
 
       <div className={styles.svgStage}>

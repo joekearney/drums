@@ -266,22 +266,24 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
         </div>
       </div>
 
-      <div className={`${styles.grid} ${gridClass}`}>
-        {rollingWindow.slots.map((slot, idx) => (
-          <DrumBarSvg
-            key={slot.barIndex}
-            bar={slot.bar}
-            colorMode={colorMode}
-            showClef={idx === 0}
-            showTimeSignature={idx === 0}
-            isActiveBar={slot.isActive}
-            isCountingIn={isCountingIn}
-            compact
-            showPlayheadLayer
-            playheadRef={handlePlayheadRef}
-            onGeometry={handleGeometry}
-          />
-        ))}
+      <div className={styles.sheet}>
+        <div className={`${styles.grid} ${gridClass}`}>
+          {rollingWindow.slots.map((slot, idx) => (
+            <DrumBarSvg
+              key={slot.barIndex}
+              bar={slot.bar}
+              colorMode={colorMode}
+              showClef={idx === 0}
+              showTimeSignature={idx === 0}
+              isActiveBar={slot.isActive}
+              isCountingIn={isCountingIn}
+              compact
+              showPlayheadLayer
+              playheadRef={handlePlayheadRef}
+              onGeometry={handleGeometry}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );

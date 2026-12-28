@@ -421,10 +421,19 @@
   text-align: right;
 }
 
+.notationSheet {
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-notation-border);
+  background-color: var(--color-notation-paper);
+  overflow: hidden;
+}
+
 .notationGrid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 0.55rem;
+  column-gap: 0;
+  row-gap: 0.5rem;
 }
 
 @media (min-width: 720px) {

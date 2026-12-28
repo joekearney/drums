@@ -130,27 +130,33 @@
   background-color: var(--color-notation-late);
 }
 
-/* Responsive 2-4 bars/row for desktop & Android tablets */
+.sheet {
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-notation-border);
+  background-color: var(--color-notation-paper);
+  overflow: hidden;
+}
+
+/* Responsive 1-4 bars/row continuous systems for desktop & Android tablets */
 .grid {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.6rem;
+  column-gap: 0;
+  row-gap: 0.65rem;
 }
 
-@media (min-width: 640px) {
-  .grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.grid1 {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-@media (min-width: 1024px) {
-  .grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.grid2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-@media (min-width: 1320px) {
-  .grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+.grid3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.grid4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
