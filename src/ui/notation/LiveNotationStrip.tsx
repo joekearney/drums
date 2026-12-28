@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from 'react';
 import type { TimeSignature } from '../../core/clock';
 import { buildRollingNotationWindow, type DrumBar } from '../../core/notation';
 import type { QuantizedHit, SubdivisionGrid } from '../../core/timing';
@@ -25,6 +25,8 @@ export interface LiveNotationStripProps {
 
 const ACTIVE_BAR_THROTTLE_MS = 50;
 const BARLINE_SETTLE_POLL_MS = 100;
+const IDLE_PAUSE_MS = 1000;
+const WHEEL_STEP_THRESHOLD_PX = 40;
 
 function pickWindowBars(widthPx: number): 2 | 3 | 4 {
   if (widthPx >= 1024) return 4;
@@ -60,16 +62,29 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
   const geometriesRef = useRef<Map<number, BarMeasureGeometry>>(new Map());
   const playheadElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const hostWidthsRef = useRef<Map<number, number>>(new Map());
+  const wheelAccumRef = useRef(0);
   const getBeatRef = useRef(getTakeBeatAtTimeMs);
   getBeatRef.current = getTakeBeatAtTimeMs;
+  const isCountingInRef = useRef(isCountingIn);
+  isCountingInRef.current = isCountingIn;
 
   const [colorMode, setColorMode] = useState<NotationColorMode>('timing');
   const [windowBars, setWindowBars] = useState<2 | 3 | 4>(3);
   const [clockTick, setClockTick] = useState(0);
+  const [manualStartBar, setManualStartBar] = useState<number | null>(null);
   const [throttledHits, setThrottledHits] = useState<readonly QuantizedHit[]>(hits);
+
+  const lastHitTsMs = hits.length > 0 ? (hits[hits.length - 1]?.hit.timestampMs ?? null) : null;
+  const lastHitTsRef = useRef<number | null>(lastHitTsMs);
+  lastHitTsRef.current = lastHitTsMs;
 
   const lastHitFlushRef = useRef(0);
   const hitFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Reset manual history scroll whenever a new take begins.
+  useEffect(() => {
+    setManualStartBar(null);
+  }, [takeId]);
 
   // Coalesce rapid incoming fill hits to ~50 ms so active-bar re-engraving stays smooth.
   useEffect(() => {
@@ -132,20 +147,40 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
     geometriesRef.current.clear();
   }
 
-  const rollingWindow = useMemo(() => {
+  const { rollingWindow, isIdlePaused } = useMemo(() => {
     void clockTick;
-    const snap = getBeatRef.current(performance.now());
+    const rawNowMs = performance.now();
+    const lastTs =
+      throttledHits.length > 0
+        ? (throttledHits[throttledHits.length - 1]?.hit.timestampMs ?? null)
+        : null;
+
+    let idlePaused = false;
+    let effectiveNowMs = rawNowMs;
+    if (isRunning && !isCountingIn) {
+      if (lastTs === null) {
+        idlePaused = true;
+      } else if (rawNowMs > lastTs + IDLE_PAUSE_MS) {
+        idlePaused = true;
+        effectiveNowMs = lastTs + IDLE_PAUSE_MS;
+      }
+    }
+
+    const snap = getBeatRef.current(effectiveNowMs);
+    const effectiveBeat = isRunning && !isCountingIn && lastTs === null ? 0 : snap.takeBeatPosition;
     const beatDurationMs =
       snap.beatDurationMs > 0 ? snap.beatDurationMs : 60000 / Math.max(30, fallbackBpm);
+
     const windowResult = buildRollingNotationWindow(
       throttledHits,
       {
         timeSignature,
         subdivision,
         windowBars,
-        currentTakeBeat: snap.takeBeatPosition,
+        currentTakeBeat: effectiveBeat,
         beatDurationMs,
         isRunning,
+        startBarOverride: manualStartBar,
       },
       frozenCacheRef.current,
     );
@@ -154,8 +189,18 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
         frozenCacheRef.current.set(slot.barIndex, slot.bar);
       }
     }
-    return windowResult;
-  }, [clockTick, fallbackBpm, isRunning, subdivision, throttledHits, timeSignature, windowBars]);
+    return { rollingWindow: windowResult, isIdlePaused: idlePaused };
+  }, [
+    clockTick,
+    fallbackBpm,
+    isCountingIn,
+    isRunning,
+    manualStartBar,
+    subdivision,
+    throttledHits,
+    timeSignature,
+    windowBars,
+  ]);
 
   const handleGeometry = useCallback((geometry: BarMeasureGeometry) => {
     geometriesRef.current.set(geometry.barIndex, geometry);
@@ -194,18 +239,28 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
       }
     };
 
-    if (!isRunning) {
+    if (!isRunning || !rollingWindow.isFollowingLive) {
       hideAll();
       return;
     }
 
     let rafId = 0;
     const tick = () => {
-      const snap = getBeatRef.current(performance.now());
+      const nowMs = performance.now();
+      const lastTs = lastHitTsRef.current;
+      const inCountIn = isCountingInRef.current;
+
+      if (!inCountIn && (lastTs === null || nowMs > lastTs + IDLE_PAUSE_MS)) {
+        hideAll();
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      const snap = getBeatRef.current(nowMs);
       const beatsPerBar = timeSignature.numerator;
-      const inCountIn = snap.takeBeatPosition < 0;
-      const targetBar = inCountIn ? 0 : Math.floor(snap.takeBeatPosition / beatsPerBar);
-      const beatInBar = inCountIn ? 0 : snap.takeBeatPosition - targetBar * beatsPerBar;
+      const countInBeat = snap.takeBeatPosition < 0 || inCountIn;
+      const targetBar = countInBeat ? 0 : Math.floor(snap.takeBeatPosition / beatsPerBar);
+      const beatInBar = countInBeat ? 0 : snap.takeBeatPosition - targetBar * beatsPerBar;
 
       for (const [barIndex, el] of playheadElsRef.current.entries()) {
         if (barIndex !== targetBar) {
@@ -222,7 +277,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
         const hostWidth = liveWidth > 0 ? liveWidth : (hostWidthsRef.current.get(barIndex) ?? 0);
         if (liveWidth > 0) hostWidthsRef.current.set(barIndex, liveWidth);
         const px = (svgX / geom.viewBoxWidth) * hostWidth;
-        el.setAttribute('data-count-in', inCountIn ? 'true' : 'false');
+        el.setAttribute('data-count-in', countInBeat ? 'true' : 'false');
         el.style.transform = `translate3d(${px.toFixed(1)}px, 0, 0)`;
         if (el.style.opacity !== '1') el.style.opacity = '1';
       }
@@ -235,7 +290,43 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
       cancelAnimationFrame(rafId);
       hideAll();
     };
-  }, [isRunning, timeSignature.numerator]);
+  }, [isRunning, rollingWindow.isFollowingLive, timeSignature.numerator]);
+
+  const stepBars = useCallback(
+    (delta: number) => {
+      const next = Math.max(
+        0,
+        Math.min(rollingWindow.maxStartBarIndex, rollingWindow.startBarIndex + delta),
+      );
+      if (delta > 0 && next >= rollingWindow.maxStartBarIndex) {
+        setManualStartBar(null);
+      } else {
+        setManualStartBar(next);
+      }
+    },
+    [rollingWindow.maxStartBarIndex, rollingWindow.startBarIndex],
+  );
+
+  const handleSheetWheel = useCallback(
+    (e: WheelEvent<HTMLDivElement>) => {
+      if (rollingWindow.maxStartBarIndex <= 0) return;
+      const isHorizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (!isHorizontal && !e.shiftKey) return;
+      e.preventDefault();
+      const delta = isHorizontal ? e.deltaX : e.deltaY;
+      wheelAccumRef.current += delta;
+      if (Math.abs(wheelAccumRef.current) >= WHEEL_STEP_THRESHOLD_PX) {
+        const steps = Math.trunc(wheelAccumRef.current / WHEEL_STEP_THRESHOLD_PX);
+        wheelAccumRef.current -= steps * WHEEL_STEP_THRESHOLD_PX;
+        stepBars(steps);
+      }
+    },
+    [rollingWindow.maxStartBarIndex, stepBars],
+  );
+
+  const canScroll = rollingWindow.maxStartBarIndex > 0 || !rollingWindow.isFollowingLive;
+  const visibleStart = rollingWindow.startBarIndex + 1;
+  const visibleEnd = rollingWindow.startBarIndex + rollingWindow.slots.length;
 
   const gridClass =
     windowBars === 4 ? styles.grid4 : windowBars === 3 ? styles.grid3 : styles.grid2;
@@ -250,29 +341,74 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
         <div className={styles.titleRow}>
           <span className={styles.title}>Live sheet music</span>
           {isCountingIn && <span className={styles.countInBadge}>Count-in…</span>}
+          {!isCountingIn && !rollingWindow.isFollowingLive && (
+            <span className={styles.historyBadge}>History</span>
+          )}
+          {isRunning &&
+            !isCountingIn &&
+            rollingWindow.isFollowingLive &&
+            isIdlePaused &&
+            lastHitTsMs !== null && <span className={styles.pausedBadge}>Paused</span>}
         </div>
 
-        <div className={styles.segmented} role="group" aria-label="Live notation note colours">
-          <button
-            type="button"
-            aria-pressed={colorMode === 'timing'}
-            onClick={() => setColorMode('timing')}
-            className={`${styles.segBtn} ${colorMode === 'timing' ? styles.segBtnActive : ''}`}
-          >
-            Timing colours
-          </button>
-          <button
-            type="button"
-            aria-pressed={colorMode === 'monochrome'}
-            onClick={() => setColorMode('monochrome')}
-            className={`${styles.segBtn} ${colorMode === 'monochrome' ? styles.segBtnActive : ''}`}
-          >
-            Monochrome
-          </button>
+        <div className={styles.headerControls}>
+          {canScroll && (
+            <div className={styles.scrollGroup} role="group" aria-label="Scroll notation bars">
+              <button
+                type="button"
+                aria-label="Previous bar"
+                disabled={rollingWindow.startBarIndex <= 0}
+                onClick={() => stepBars(-1)}
+                className={styles.navBtn}
+              >
+                ‹
+              </button>
+              <span className={styles.rangeLabel}>
+                Bars {visibleStart}–{visibleEnd}
+              </span>
+              <button
+                type="button"
+                aria-label="Next bar"
+                disabled={rollingWindow.isFollowingLive}
+                onClick={() => stepBars(1)}
+                className={styles.navBtn}
+              >
+                ›
+              </button>
+              {!rollingWindow.isFollowingLive && (
+                <button
+                  type="button"
+                  onClick={() => setManualStartBar(null)}
+                  className={styles.liveBtn}
+                >
+                  {isRunning ? 'Live' : 'Latest'}
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className={styles.segmented} role="group" aria-label="Live notation note colours">
+            <button
+              type="button"
+              aria-pressed={colorMode === 'timing'}
+              onClick={() => setColorMode('timing')}
+              className={`${styles.segBtn} ${colorMode === 'timing' ? styles.segBtnActive : ''}`}
+            >
+              Timing colours
+            </button>
+            <button
+              type="button"
+              aria-pressed={colorMode === 'monochrome'}
+              onClick={() => setColorMode('monochrome')}
+              className={`${styles.segBtn} ${colorMode === 'monochrome' ? styles.segBtnActive : ''}`}
+            >
+              Monochrome
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className={styles.sheet}>
+      <div className={styles.sheet} onWheel={handleSheetWheel}>
         <div className={`${styles.grid} ${gridClass}`}>
           {rollingWindow.slots.map((slot, idx) => (
             <DrumBarSvg
@@ -281,7 +417,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
               colorMode={colorMode}
               showClef={idx === 0}
               showTimeSignature={idx === 0}
-              isActiveBar={slot.isActive}
+              isActiveBar={slot.isActive && !isIdlePaused && rollingWindow.isFollowingLive}
               isCountingIn={isCountingIn}
               compact
               showPlayheadLayer

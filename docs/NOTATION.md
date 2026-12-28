@@ -129,6 +129,7 @@ Because drum hits are impulses (zero sustain) and `src/core/timing` already snap
   - Completed bars freeze `~150 ms` after the barline (allowing late Beat 4 hits to settle) and remain memoized with zero re-render.
   - Only the active bar re-engraves as hits arrive (~1–5 ms per single VexFlow bar).
   - Smooth 60 fps `requestAnimationFrame` CSS-transform beat playhead tracks `takeBeatPosition` (holding parked at Bar 1 Beat 1 during count-in) via `getBeatAtTimeMs(perfMs)` — zero React churn.
+  - Automatically pauses `1 s` after the last hit (matching `HitStripCanvas`) so finished phrases stay on screen instead of scrolling off into empty rests, collapses completely empty measures to a single centered rest (no double hands/feet rests), and allows scrolling back through earlier bars of the take (`‹` / `›` / `Live` / horizontal swipe or Shift+wheel) using untrimmed `liveNotationHits`.
 - **M10c — Optional Future: MusicXML 4.0 Export**
   - Zero-dependency MusicXML 4.0 serializer (`<clef><sign>percussion</sign>`, `<unpitched>`, `<display-step>/<display-octave>`, `<notehead>`, 2-voice `<backup>`, and 1-indexed `<midi-unpitched> = GM + 1`) for opening transcribed takes in MuseScore 4.
 

@@ -1,10 +1,11 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import type {
-  DrumBar,
-  DrumBeatSlot,
-  DrumNoteHead,
-  DrumRhythmEvent,
-  DrumStemVoice,
+import {
+  isWholeBarRest,
+  type DrumBar,
+  type DrumBeatSlot,
+  type DrumNoteHead,
+  type DrumRhythmEvent,
+  type DrumStemVoice,
 } from '../../core/notation';
 import { loadVexFlow, type VexFlowCore } from './vexflowLoader';
 import styles from './DrumBarSvg.module.css';
@@ -97,6 +98,7 @@ function buildVoiceEvents(
   vf: VexFlowCore,
   slots: readonly DrumBeatSlot[],
   stemVoice: DrumStemVoice,
+  singleLineRest = false,
 ): BuiltVoiceData {
   const tickables: InstanceType<VexFlowCore['StaveNote']>[] = [];
   const beamGroups = new Map<string, InstanceType<VexFlowCore['StaveNote']>[]>();
@@ -112,7 +114,12 @@ function buildVoiceEvents(
   }> = [];
 
   const stemDir = stemVoice === 'hands' ? vf.Stem.UP : vf.Stem.DOWN;
-  const restKey = stemVoice === 'hands' ? 'd/5' : 'g/4';
+  const restKey = singleLineRest ? 'b/4' : stemVoice === 'hands' ? 'd/5' : 'g/4';
+  const alignSingleRest =
+    singleLineRest &&
+    slots.length === 1 &&
+    slots[0]?.kind === 'spelled' &&
+    slots[0].events.length === 1;
 
   const pushEvent = (event: DrumRhythmEvent) => {
     const durationStr = event.kind === 'rest' ? `${event.duration}r` : event.duration;
@@ -127,6 +134,7 @@ function buildVoiceEvents(
       dots: event.dots,
       clef: 'percussion',
       stemDirection: stemDir,
+      ...(alignSingleRest && event.kind === 'rest' ? { alignCenter: true } : {}),
     });
 
     if (event.dots > 0) {
@@ -425,23 +433,38 @@ export const DrumBarSvg = memo(function DrumBarSvg({
         }
         stave.setContext(context).draw();
 
-        const handsData = buildVoiceEvents(vf, bar.hands, 'hands');
-        const feetData = buildVoiceEvents(vf, bar.feet, 'feet');
+        const wholeBarRest = isWholeBarRest(bar);
+        const handsData = buildVoiceEvents(vf, bar.hands, 'hands', wholeBarRest);
+        const feetData: BuiltVoiceData = wholeBarRest
+          ? {
+              tickables: [],
+              beamGroups: new Map(),
+              tupletGroups: new Map(),
+              noteHeadMeta: new Map(),
+              unknownMarkers: [],
+            }
+          : buildVoiceEvents(vf, bar.feet, 'feet');
 
         const voiceConfig = {
           numBeats: bar.timeSignature.numerator,
           beatValue: bar.timeSignature.denominator,
         };
         const handsVoice = new vf.Voice(voiceConfig).setMode(vf.Voice.Mode.SOFT);
-        const feetVoice = new vf.Voice(voiceConfig).setMode(vf.Voice.Mode.SOFT);
         handsVoice.addTickables(handsData.tickables);
-        feetVoice.addTickables(feetData.tickables);
 
         const formatWidth = Math.max(80, stave.getNoteEndX() - stave.getNoteStartX() - 10);
-        new vf.Formatter()
-          .joinVoices([handsVoice])
-          .joinVoices([feetVoice])
-          .format([handsVoice, feetVoice], formatWidth);
+        const feetVoice = wholeBarRest
+          ? null
+          : new vf.Voice(voiceConfig).setMode(vf.Voice.Mode.SOFT).addTickables(feetData.tickables);
+
+        if (feetVoice) {
+          new vf.Formatter()
+            .joinVoices([handsVoice])
+            .joinVoices([feetVoice])
+            .format([handsVoice, feetVoice], formatWidth);
+        } else {
+          new vf.Formatter().joinVoices([handsVoice]).format([handsVoice], formatWidth);
+        }
 
         const allBeams: InstanceType<VexFlowCore['Beam']>[] = [];
         for (const group of handsData.beamGroups.values()) {
@@ -480,7 +503,7 @@ export const DrumBarSvg = memo(function DrumBarSvg({
         }
 
         handsVoice.draw(context, stave);
-        feetVoice.draw(context, stave);
+        if (feetVoice) feetVoice.draw(context, stave);
         for (const beam of allBeams) beam.setContext(context).draw();
         for (const tuplet of allTuplets) tuplet.setContext(context).draw();
 

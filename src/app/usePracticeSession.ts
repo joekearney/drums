@@ -80,6 +80,7 @@ export interface PracticeSessionState {
   readonly isCountingIn: boolean;
   readonly displayBar: number | null;
   readonly analysis: TimingAnalysis;
+  readonly liveNotationHits: readonly QuantizedHit[];
   readonly chartRangeMs: number;
   readonly musicalBoundaries: readonly MusicalBoundary[];
   readonly stripPoints: readonly PracticeStripPoint[];
@@ -308,6 +309,7 @@ export function usePracticeSession(
 
   const {
     analysis,
+    liveNotationHits,
     chartRangeMs,
     musicalBoundaries,
     stripPoints,
@@ -395,8 +397,19 @@ export function usePracticeSession(
         ? (nextAnalysis.hits[nextAnalysis.hits.length - 1] ?? null)
         : null;
 
+    const nextLiveNotationHits = showLiveNotation
+      ? rollingWindowSec === 0
+        ? nextAnalysis.hits
+        : quantizeHits(
+            includedRawHits,
+            nextAnalysis.detection.subdivision,
+            clock.timeSignature.numerator,
+          )
+      : [];
+
     return {
       analysis: nextAnalysis,
+      liveNotationHits: nextLiveNotationHits,
       chartRangeMs: nextAnalysis.histogramMs.range,
       musicalBoundaries: nextBoundaries,
       stripPoints: points,
@@ -411,6 +424,7 @@ export function usePracticeSession(
     subdivisionMode,
     terminology,
     rollingWindowSec,
+    showLiveNotation,
     clock.bpm,
     clock.timeSignature.numerator,
   ]);
@@ -566,6 +580,7 @@ export function usePracticeSession(
     isCountingIn,
     displayBar,
     analysis,
+    liveNotationHits,
     chartRangeMs,
     musicalBoundaries,
     stripPoints,

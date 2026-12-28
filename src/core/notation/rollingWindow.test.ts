@@ -80,6 +80,8 @@ describe('computeRollingWindowBounds', () => {
       isCountingIn: false,
       activeBarIndex: 0,
       startBarIndex: 0,
+      maxStartBarIndex: 0,
+      isFollowingLive: true,
       windowBars: 3,
       frozenBeforeBarIndex: 0,
     });
@@ -96,6 +98,8 @@ describe('computeRollingWindowBounds', () => {
       isCountingIn: false,
       activeBarIndex: 5,
       startBarIndex: 4,
+      maxStartBarIndex: 4,
+      isFollowingLive: true,
       windowBars: 2,
       frozenBeforeBarIndex: 5,
     });
@@ -112,6 +116,8 @@ describe('computeRollingWindowBounds', () => {
       isCountingIn: false,
       activeBarIndex: 5,
       startBarIndex: 2,
+      maxStartBarIndex: 2,
+      isFollowingLive: true,
       windowBars: 4,
       frozenBeforeBarIndex: 5,
     });
@@ -157,6 +163,8 @@ describe('computeRollingWindowBounds', () => {
       isCountingIn: true,
       activeBarIndex: 0,
       startBarIndex: 0,
+      maxStartBarIndex: 0,
+      isFollowingLive: true,
       windowBars: 3,
       frozenBeforeBarIndex: 0,
     });
@@ -174,6 +182,8 @@ describe('computeRollingWindowBounds', () => {
       isCountingIn: false,
       activeBarIndex: 6,
       startBarIndex: 4,
+      maxStartBarIndex: 4,
+      isFollowingLive: true,
       windowBars: 3,
       frozenBeforeBarIndex: 7,
     });
@@ -294,5 +304,51 @@ describe('buildRollingNotationWindow caching & late end-of-bar hits', () => {
     expect(window.slots[0]?.barIndex).toBe(0);
     expect(window.slots[0]?.bar.hitCount).toBe(1);
     expect(window.slots[0]?.isFrozen).toBe(false);
+  });
+
+  it('supports scrolling back to earlier bars via startBarOverride clamped to [0, maxStartBarIndex]', () => {
+    const ts44: TimeSignature = { numerator: 4, denominator: 4 };
+    const hits = [
+      makeHit({ barIndex: 0, beatInBar: 0, groupId: 'kick' }),
+      makeHit({ barIndex: 1, beatInBar: 1, groupId: 'snare' }),
+      makeHit({ barIndex: 5, beatInBar: 0, groupId: 'kick' }),
+    ];
+
+    const scrolled = buildRollingNotationWindow(hits, {
+      timeSignature: ts44,
+      subdivision: 4,
+      windowBars: 2,
+      currentTakeBeat: 22.0, // live active bar = 5, maxStartBarIndex = 4
+      beatDurationMs: 500,
+      isRunning: true,
+      startBarOverride: 0,
+    });
+    expect(scrolled.isFollowingLive).toBe(false);
+    expect(scrolled.startBarIndex).toBe(0);
+    expect(scrolled.maxStartBarIndex).toBe(4);
+    expect(scrolled.slots.map((s) => s.barIndex)).toEqual([0, 1]);
+    expect(scrolled.slots[0]?.bar.hitCount).toBe(1);
+    expect(scrolled.slots[1]?.bar.hitCount).toBe(1);
+
+    const clampedHigh = computeRollingWindowBounds({
+      timeSignature: ts44,
+      windowBars: 2,
+      currentTakeBeat: 22.0,
+      beatDurationMs: 500,
+      isRunning: true,
+      startBarOverride: 99,
+    });
+    expect(clampedHigh.startBarIndex).toBe(4);
+    expect(clampedHigh.isFollowingLive).toBe(false);
+
+    const clampedLow = computeRollingWindowBounds({
+      timeSignature: ts44,
+      windowBars: 2,
+      currentTakeBeat: 22.0,
+      beatDurationMs: 500,
+      isRunning: true,
+      startBarOverride: -5,
+    });
+    expect(clampedLow.startBarIndex).toBe(0);
   });
 });

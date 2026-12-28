@@ -20,6 +20,8 @@ export interface RollingWindowBounds {
   readonly isCountingIn: boolean;
   readonly activeBarIndex: number;
   readonly startBarIndex: number;
+  readonly maxStartBarIndex: number;
+  readonly isFollowingLive: boolean;
   readonly windowBars: number;
   readonly frozenBeforeBarIndex: number;
 }
@@ -34,42 +36,51 @@ export function computeRollingWindowBounds(input: RollingWindowBoundsInput): Rol
   const safeWindowBars = Math.max(1, Math.floor(input.windowBars));
   const settleGraceMs = input.settleGraceMs ?? DEFAULT_SETTLE_GRACE_MS;
 
+  let isCountingIn = false;
+  let activeBarIndex = 0;
+  let frozenBeforeBarIndex = 0;
+
   if (!input.isRunning) {
-    const activeBarIndex = Math.max(0, input.lastHitBarIndex ?? 0);
-    const startBarIndex = Math.max(0, activeBarIndex - safeWindowBars + 1);
-    return {
-      isCountingIn: false,
-      activeBarIndex,
-      startBarIndex,
-      windowBars: safeWindowBars,
-      frozenBeforeBarIndex: startBarIndex + safeWindowBars,
-    };
+    activeBarIndex = Math.max(0, input.lastHitBarIndex ?? 0);
+    const liveStartBarIndex = Math.max(0, activeBarIndex - safeWindowBars + 1);
+    frozenBeforeBarIndex = liveStartBarIndex + safeWindowBars;
+  } else if (input.currentTakeBeat < 0) {
+    isCountingIn = true;
+    activeBarIndex = 0;
+    frozenBeforeBarIndex = 0;
+  } else {
+    activeBarIndex = Math.floor(input.currentTakeBeat / beatsPerBar);
+    const beatWithinBar = input.currentTakeBeat - activeBarIndex * beatsPerBar;
+    const msWithinBar =
+      input.beatDurationMs > 0 && Number.isFinite(input.beatDurationMs)
+        ? beatWithinBar * input.beatDurationMs
+        : 0;
+    frozenBeforeBarIndex =
+      msWithinBar + 1e-6 >= settleGraceMs ? activeBarIndex : Math.max(0, activeBarIndex - 1);
   }
 
-  if (input.currentTakeBeat < 0) {
-    return {
-      isCountingIn: true,
-      activeBarIndex: 0,
-      startBarIndex: 0,
-      windowBars: safeWindowBars,
-      frozenBeforeBarIndex: 0,
-    };
-  }
+  const latestBar = Math.max(activeBarIndex, input.lastHitBarIndex ?? 0);
+  const maxStartBarIndex = Math.max(0, latestBar - safeWindowBars + 1);
 
-  const activeBarIndex = Math.floor(input.currentTakeBeat / beatsPerBar);
-  const beatWithinBar = input.currentTakeBeat - activeBarIndex * beatsPerBar;
-  const msWithinBar =
-    input.beatDurationMs > 0 && Number.isFinite(input.beatDurationMs)
-      ? beatWithinBar * input.beatDurationMs
-      : 0;
-  const frozenBeforeBarIndex =
-    msWithinBar + 1e-6 >= settleGraceMs ? activeBarIndex : Math.max(0, activeBarIndex - 1);
-  const startBarIndex = Math.max(0, activeBarIndex - safeWindowBars + 1);
+  const hasOverride =
+    input.startBarOverride !== null &&
+    input.startBarOverride !== undefined &&
+    Number.isFinite(input.startBarOverride);
+  const startBarIndex = hasOverride
+    ? Math.max(0, Math.min(maxStartBarIndex, Math.floor(input.startBarOverride!)))
+    : Math.max(0, activeBarIndex - safeWindowBars + 1);
+  const isFollowingLive = !hasOverride;
+
+  if (!input.isRunning) {
+    frozenBeforeBarIndex = startBarIndex + safeWindowBars;
+  }
 
   return {
-    isCountingIn: false,
+    isCountingIn,
     activeBarIndex,
     startBarIndex,
+    maxStartBarIndex,
+    isFollowingLive,
     windowBars: safeWindowBars,
     frozenBeforeBarIndex,
   };
@@ -98,6 +109,7 @@ export function buildRollingNotationWindow(
     beatDurationMs: options.beatDurationMs,
     isRunning: options.isRunning,
     settleGraceMs: options.settleGraceMs,
+    startBarOverride: options.startBarOverride,
     lastHitBarIndex,
   });
 

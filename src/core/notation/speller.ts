@@ -5,6 +5,7 @@ import type {
   DrumNoteHead,
   DrumRhythmEvent,
   NoteDurationCode,
+  TranscribedDrumBar,
   TupletSpec,
 } from './types';
 import { compareStaffKeyAsc } from './voiceMap';
@@ -467,6 +468,18 @@ export function spellSixEightGroup(
 
 function isEmptyBeatSlot(slot: DrumBeatSlot): boolean {
   return slot.kind === 'spelled' && slot.events.length === 1 && slot.events[0]?.kind === 'rest';
+}
+
+/**
+ * True when both voices in a transcribed bar contain only rest events (zero hits).
+ * Renderers use this to collapse whole-bar rests onto a single middle-line voice
+ * instead of stacking duplicate hands/feet rests.
+ */
+export function isWholeBarRest(bar: TranscribedDrumBar): boolean {
+  if (bar.hitCount > 0) return false;
+  const allRests = (slots: readonly DrumBeatSlot[]) =>
+    slots.every((slot) => slot.kind === 'spelled' && slot.events.every((ev) => ev.kind === 'rest'));
+  return allRests(bar.hands) && allRests(bar.feet);
 }
 
 /**

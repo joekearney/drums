@@ -17,7 +17,9 @@ import {
   TICKS_PER_EIGHTH,
   TICKS_PER_QUARTER,
   TRIPLET_3_SLOT_TABLE,
+  createEmptyTranscribedBar,
   getBarTotalTicks,
+  isWholeBarRest,
   mapArticulationToVoiceId,
   mergeEmptyBeatRests,
   transcribeTakeToBars,
@@ -479,5 +481,24 @@ describe('collision collapsing & [unknown] fallbacks', () => {
       reason: 'wrap-around',
       hitCount: 4,
     });
+  });
+
+  it('detects whole-bar rest measures across all meters so renderers collapse double rests', () => {
+    const meters: TimeSignature[] = [
+      { numerator: 3, denominator: 4 },
+      { numerator: 4, denominator: 4 },
+      { numerator: 5, denominator: 4 },
+      { numerator: 6, denominator: 8 },
+    ];
+    for (const ts of meters) {
+      const emptyBar = createEmptyTranscribedBar(0, ts, 4);
+      expect(isWholeBarRest(emptyBar)).toBe(true);
+    }
+
+    const nonEmpty = transcribeTakeToBars([makeHit({ barIndex: 0, beatInBar: 0 })], {
+      timeSignature: { numerator: 4, denominator: 4 },
+      subdivision: 4,
+    });
+    expect(isWholeBarRest(nonEmpty[0] as TranscribedDrumBar)).toBe(false);
   });
 });

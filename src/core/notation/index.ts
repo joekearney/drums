@@ -19,6 +19,7 @@ export {
   TICKS_PER_QUARTER,
   TRIPLET_3_SLOT_TABLE,
   getBarTotalTicks,
+  isWholeBarRest,
   mergeEmptyBeatRests,
   spellQuarterBeat,
   spellSixEightGroup,

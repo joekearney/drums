@@ -64,7 +64,7 @@ export function LivePracticePanel({
 
       {practice.showLiveNotation && (
         <LiveNotationStrip
-          hits={analysis.hits}
+          hits={practice.liveNotationHits}
           takeId={practice.currentTakeId}
           timeSignature={clock.timeSignature}
           subdivision={detection.subdivision}

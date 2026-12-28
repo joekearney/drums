@@ -143,6 +143,7 @@ export interface RollingNotationOptions {
   readonly isRunning: boolean;
   readonly settleGraceMs?: number;
   readonly maxBarOutlierRatio?: number;
+  readonly startBarOverride?: number | null;
 }
 
 export interface RollingNotationBarSlot {
@@ -156,6 +157,8 @@ export interface RollingNotationWindow {
   readonly isCountingIn: boolean;
   readonly activeBarIndex: number;
   readonly startBarIndex: number;
+  readonly maxStartBarIndex: number;
+  readonly isFollowingLive: boolean;
   readonly windowBars: number;
   readonly frozenBeforeBarIndex: number;
   readonly slots: readonly RollingNotationBarSlot[];
