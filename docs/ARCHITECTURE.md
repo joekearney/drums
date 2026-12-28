@@ -42,7 +42,7 @@ flowchart TD
 ### `src/core/midi` (Implemented in M1)
 
 - `MidiTransport`: hardware-agnostic transport interface implemented by `WebMidiTransport` and `MockMidiTransport`.
-  - `connect() / disconnect()`
+  - `connect(options?: { sysex?: boolean }) / disconnect()` *(opt-in `sysex`, default `false`)*
   - `getState() / getError()`
   - `getInputs() / getOutputs()`
   - `setEnabledInputIds(ids: ReadonlySet<string> | null)` (`null` = all inputs)
@@ -59,7 +59,10 @@ flowchart TD
 - Groups: `snare | kick | hihat-stick | hihat-foot | toms | cymbals | other`.
 - Built-in presets: `roland-v51-td516` and `general-midi-drums`; `hihat-foot` defaults to `defaultIncluded: false`.
 - `MidiLearnController`: captures next pad hit to bind/remap a MIDI note to an articulation (persisted in `localStorage` for custom pads/kits).
-- Optional pluggable `HardwareKitReader` interface + `RolandV51KitReader` (M2, read-only SysEx `RQ1` on Model ID `01 06 01` reading `[Current]` Kit #, `[KitCommon]` name, and `[KitMidi]` 34 pad note numbers & 28 per-pad channels to derive pad/group assignments directly from the live V51, falling back to presets + MIDI Learn when SysEx is unavailable or on non-Roland kits; requires `Receive Exclusive = ON`, standalone Chromium, and Web MIDI `sysex: true`).
+- Optional 3-tier hardware kit reader (M2):
+  - `HardwareKitReader`: vendor-neutral interface for deriving pad/group assignments from a connected module.
+  - `rolandSysex`: shared Roland `RQ1`/`DT1` framing, checksum, 7-bit address math, and 4-nibble codec (reusable across V51, V71, TD-50X, TD-27).
+  - `V51KitReader`: V51-specific implementation (`Model ID 01 06 01`) reading `[Current]` Kit #, `[KitCommon]` name, and `[KitMidi]` 34 pad notes + 28 per-pad channels (falling back to presets + MIDI Learn when SysEx is unavailable or on non-Roland kits; requires `Receive Exclusive = ON`, standalone Chromium, and `connect({ sysex: true })`).
 
 ### `src/core/clock` (Planned — M3 & M6)
 
