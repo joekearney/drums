@@ -27,6 +27,30 @@
   color: var(--color-text-primary);
 }
 
+.footerRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.windowSelect {
+  padding: 0.15rem 0.45rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-subtle);
+  background-color: transparent;
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.windowSelect:hover,
+.windowSelect:focus {
+  border-color: var(--color-border-default);
+  background-color: var(--color-bg-inset);
+  outline: none;
+}
+
 .gridTag {
   padding: 0.15rem 0.5rem;
   border-radius: var(--radius-sm);

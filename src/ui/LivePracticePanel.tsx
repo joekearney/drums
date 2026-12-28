@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { getSubdivisionLabel } from '../core/timing';
 import type { ClockControllerState } from '../app/useClock';
+import type { RollingWindowSec } from '../app/practicePreferencesStorage';
 import type { PracticeSessionState } from '../app/usePracticeSession';
 import { HitStripCanvas, TimingHistogramSvg, type HitStripBeatSnapshot } from './charts';
 import styles from './LivePracticePanel.module.css';
@@ -63,11 +64,25 @@ export function LivePracticePanel({ clock, practice }: LivePracticePanelProps) {
             <span className={styles.footerValue}>
               {hasHits ? `${Math.round((stats.outlierCount / stats.count) * 100)}%` : '—'}
             </span>
-            {practice.rollingWindowSec > 0 ? ` · Last ${practice.rollingWindowSec}s` : ''}
           </span>
-          <span className={styles.gridTag}>
-            {detection.isAuto ? 'Auto' : 'Manual'} · {detectedLabel}
-          </span>
+          <div className={styles.footerRight}>
+            <select
+              aria-label="Rolling window"
+              value={practice.rollingWindowSec}
+              onChange={(e) =>
+                practice.setRollingWindowSec(Number(e.target.value) as RollingWindowSec)
+              }
+              className={styles.windowSelect}
+            >
+              <option value={15}>Last 15s</option>
+              <option value={30}>Last 30s</option>
+              <option value={60}>Last 60s</option>
+              <option value={0}>All hits</option>
+            </select>
+            <span className={styles.gridTag}>
+              {detection.isAuto ? 'Auto' : 'Manual'} · {detectedLabel}
+            </span>
+          </div>
         </div>
       </div>
     </section>

@@ -19,7 +19,7 @@ export const DEFAULT_PRACTICE_PREFERENCES: StoredPracticePreferences = {
   countInEnabled: false,
   showHitStrip: true,
   terminology: 'uk',
-  rollingWindowSec: 0,
+  rollingWindowSec: 30,
 };
 
 function isValidSubdivisionMode(value: unknown): value is SubdivisionMode {

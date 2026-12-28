@@ -2,7 +2,6 @@ import { TIME_SIGNATURE_PRESETS, timeSignatureKey, type ClickSubdivision } from 
 import { getSubdivisionLabel, type SubdivisionMode } from '../core/timing';
 import type { ClockControllerState } from '../app/useClock';
 import type { MidiSessionState } from '../app/useMidiSession';
-import type { RollingWindowSec } from '../app/practicePreferencesStorage';
 import type { PracticeSessionState } from '../app/usePracticeSession';
 import styles from './OptionsDrawer.module.css';
 
@@ -14,12 +13,6 @@ export interface OptionsDrawerProps {
 }
 
 const QUANT_MODES: readonly SubdivisionMode[] = ['auto', 1, 2, 3, 4, 6];
-const ROLLING_WINDOW_OPTIONS: ReadonlyArray<{ value: RollingWindowSec; label: string }> = [
-  { value: 0, label: 'Off' },
-  { value: 15, label: '15 s' },
-  { value: 30, label: '30 s' },
-  { value: 60, label: '60 s' },
-];
 
 export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerProps) {
   const activeTsKey = timeSignatureKey(clock.timeSignature);
@@ -179,29 +172,6 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
                     className={`${styles.pillBtn} ${selected ? styles.pillBtnActive : ''}`}
                   >
                     {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className={styles.row}>
-            <div className={styles.labelGroup}>
-              <span className={styles.label}>Rolling window</span>
-              <span className={styles.hint}>Trims on each new hit; pauses when stopped</span>
-            </div>
-            <div className={styles.pillWrap} role="group" aria-label="Rolling window">
-              {ROLLING_WINDOW_OPTIONS.map((opt) => {
-                const selected = practice.rollingWindowSec === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => practice.setRollingWindowSec(opt.value)}
-                    className={`${styles.pillBtn} ${styles.pillBtnMono} ${selected ? styles.pillBtnActive : ''}`}
-                  >
-                    {opt.label}
                   </button>
                 );
               })}
