@@ -81,7 +81,7 @@ flowchart TD
   - `MidiClockOut` (M6 — planned): lookahead `0xFA`/`0xF8` for pure-MIDI V51 `EXTERNAL` sync (toggled on the module).
   - `MidiClockIn` (M6 — planned): strictly standard MIDI 1.0 (`0xFA` Start + `0xF8` 24 PPQN + `0xFC` Stop); reports live BPM only if `0xF8` arrives without `0xFA`.
 
-### `src/core/timing` (Implemented in M4)
+### `src/core/timing` (Implemented in M4, extended in M5)
 
 - 100% pure TypeScript (zero DOM/Web API globals, zero `midi`/`clock`/`storage` imports, enforced by ESLint).
 - Input: `RawBeatHit` (`timestampMs`, `beatPosition`, `bpmAtHit`, `midiNote`, `velocity7`, `velocity14`, `hiHatCc4`, plus optional `groupId`, `padLabel`, `articulationId`).
@@ -90,14 +90,20 @@ flowchart TD
 - Stats & histograms (`stats.ts`):
   - `computeTimingStats` → `TimingStats`: `count`, `meanMs`, `stdDevMs`, `medianMs`, `q1Ms`, `q3Ms`, `iqrMs`, `pctWithin10ms`, `pctWithin20ms`, `outlierCount`, and matching `% of subdivision` metrics.
   - `buildTimingHistogram` → `HistogramData`: odd-count symmetric bins centered at `0` (Early ← `0` → Late) with `underflowCount`, `overflowCount`, `mean`, `stdDev`, `median`, `q1`, and `q3`.
-  - `computeDriftByBar` → `DriftPoint[]`: per-bar `{ barIndex, meanMs, stdDevMs, medianMs, count }`.
+  - `computeDriftByBar` → `DriftPoint[]`: per-bar `{ barIndex, meanMs, stdDevMs, medianMs, q1Ms, q3Ms, meanPct, stdDevPct, medianPct, q1Pct, q3Pct, outlierCount, count }`.
   - `analyzeTimingHits` → `TimingAnalysis` orchestrating detection, quantization, stats, `ms`/`%` histograms, and drift.
   - Display & window helpers (`stats.ts`): `computeChartRangeMs` (starts at a tempo-relative `±30–50 ms` and expands adaptively with wider hits), `computeMusicalBoundaries` (UK/US `NoteTerminology`, keeping `1/32` concise), `computeNiceAxisTicks` (symmetric round x-axis ticks down to `10 ms` steps), `getSubdivisionLabel`, and `trimHitsToRecentWindow` (hit-driven rolling window that pauses when stopped).
+- Post-take diagnostics (`diagnostics.ts`):
+  - `computeGroupBreakdowns`: canonical group-order breakdown with stats, aligned `ms`/`%` histograms, and per-pad/articulation `PadBreakdown[]` drill-down.
+  - `computeGrooveFillDiagnostics`: compares core groove (`kick`, `snare`, `hihat-stick`) vs. fills/accents (`toms`, `cymbals`), computes inter-group median spread, flags high-drift/likely-fill bars, and emits concise factual insights.
+  - `detectWrapAround`: non-destructive snap-boundary wrap-around detector combining consecutive phase-flip checks and per-bar bimodal edge clustering (see ADR-010).
 
-### `src/core/storage` (Planned — M5)
+### `src/core/storage` (Implemented in M5)
 
-- `StorageRepository` interface (swappable later with `GoogleDriveStorageRepository` in M8).
-- **IndexedDB** (`IndexedDbSessionStore`): stores saved takes using a compact, versioned **columnar JSON schema**:
+- `StorageRepository` interface (`saveTake`, `getTake`, `listTakes`, `getAllTakes`, `updateTakeMeta`, `deleteTake`, `clearAllTakes`) — swappable later with `GoogleDriveStorageRepository` in M8.
+- **IndexedDB** (`IndexedDbSessionStore`, DB `'drums-timing-coach'` v1, store `'takes'` keyed by `id` with `'by_createdAt'` index): stores saved takes using a compact, versioned **columnar JSON schema** (`StoredTakeV1`).
+- **`InMemorySessionStore`**: validation-compatible fallback repository if IndexedDB is blocked or unavailable in a browser session.
+- **Schema & JSON Export/Import** (`schema.ts`): `createTakeId`, `encodeRawHitsToColumns`, `decodeColumnsToRawHits`, `summarizeTake`, `generateTakeTitle`, strict `validateStoredTake`, `exportTakeToJson`, `exportTakesBundleToJson`, and `importTakesFromJson` (accepts single take, `TakesExportBundleV1`, or array of takes while rejecting corrupt/incompatible payloads).
 
 ```json
 {
@@ -119,12 +125,11 @@ flowchart TD
 }
 ```
 
-- **`localStorage`** (`LocalStorageSettingsStore`): active kit profile, custom remappings, per-device latency calibration offset, default subdivision mode, group visibility toggles.
-- **JSON Export / Import**: uses the exact same `schemaVersion: 1` payload format.
+- **`localStorage`** (`LocalStorageSettingsStore`): unified preferences store preserving exact keys (`drums.clockPrefs.v1`, `drums.kitPrefs.v1`, `drums.practicePrefs.v1`) for clock tempo/audio/latency, kit profile/overrides, and practice display settings.
 
-### `src/ui/charts` (M4 Implemented; M5 Planned)
+### `src/ui/charts` (M4 & M5 Implemented)
 
 - `themeColors.ts`: reads semantic `--color-timing-*` and `--color-group-*` CSS tokens cleanly for canvas rendering.
 - `HitStripCanvas` (M4): optional (default on) frameless HTML5 `<canvas>` driven by `requestAnimationFrame` while running (pauses scrolling `1 s` after last hit; static frame when stopped) with DPR scaling, `ResizeObserver`, `data-theme` `MutationObserver`, round vertical axis labels, beat-aligned vertical gridlines (bold bar lines only when `accentDownbeat` is enabled), early/late color-matched horizontal musical boundaries, and hover/tap hit inspection tooltips.
-- `TimingHistogramSvg` (M4): purpose-built React SVG symmetric histogram (`0 ms` center, green `±10 ms` good band, `[Q1, Q3]` IQR horizontal interval bar + Median tick, round axis ticks via `computeNiceAxisTicks`, early/late color-matched dashed musical boundaries, underflow/overflow edge pills) accepting pure `HistogramData` props.
-- `DriftTimelineSvg` (M5 — planned): React SVG bar-by-bar drift timeline accepting pure `DriftPoint[]` props.
+- `TimingHistogramSvg` (M4, extended M5): purpose-built React SVG symmetric histogram (`0` center, green `±10` good band in both `ms` and `%` modes, `[Q1, Q3]` IQR horizontal interval bar + Median tick, round axis ticks via `computeNiceAxisTicks`, early/late color-matched dashed musical boundaries, underflow/overflow edge pills, plus `compact`/`hideHeader`/`title` options for nested drill-down cards) accepting pure `HistogramData` props.
+- `DriftTimelineSvg` (M5): React SVG bar-by-bar drift timeline (median polyline + `[Q1, Q3]` whiskers, `±10` pocket band, likely-fill highlights, wrap-around warning halos/triangles, click-to-zoom bar columns) accepting pure `DriftPoint[]` props.

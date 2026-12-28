@@ -10,17 +10,19 @@ export interface TimingHistogramSvgProps {
   readonly data: HistogramData;
   readonly boundaries?: readonly MusicalBoundary[];
   readonly ariaLabel?: string;
+  readonly compact?: boolean;
+  readonly hideHeader?: boolean;
+  readonly title?: string;
 }
 
 const VIEW_WIDTH = 560;
-const VIEW_HEIGHT = 224;
+const FULL_VIEW_HEIGHT = 224;
+const COMPACT_VIEW_HEIGHT = 172;
 const MARGIN_LEFT = 24;
 const MARGIN_RIGHT = 24;
 const MARGIN_TOP = 26;
 const MARGIN_BOTTOM = 42;
 const PLOT_WIDTH = VIEW_WIDTH - MARGIN_LEFT - MARGIN_RIGHT;
-const PLOT_HEIGHT = VIEW_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM;
-const PLOT_BOTTOM = MARGIN_TOP + PLOT_HEIGHT;
 
 function formatSignedValue(value: number, unit: 'ms' | 'pct'): string {
   const rounded = Math.round(value * 10) / 10;
@@ -44,7 +46,13 @@ export function TimingHistogramSvg({
   data,
   boundaries = [],
   ariaLabel = 'Timing error distribution histogram',
+  compact = false,
+  hideHeader = false,
+  title,
 }: TimingHistogramSvgProps) {
+  const viewHeight = compact ? COMPACT_VIEW_HEIGHT : FULL_VIEW_HEIGHT;
+  const plotHeight = viewHeight - MARGIN_TOP - MARGIN_BOTTOM;
+  const plotBottom = MARGIN_TOP + plotHeight;
   const unitSuffix = data.unit === 'pct' ? '%' : 'ms';
   const range = Math.max(1, data.range);
   const binCount = data.bins.length;
@@ -58,7 +66,7 @@ export function TimingHistogramSvg({
   const q1X = xForValue(data.q1);
   const q3X = xForValue(data.q3);
   const iqrValue = Math.max(0, data.q3 - data.q1);
-  const iqrY = MARGIN_TOP + 20;
+  const iqrY = MARGIN_TOP + (compact ? 14 : 20);
   const iqrLabelX = Math.max(
     MARGIN_LEFT + 44,
     Math.min(VIEW_WIDTH - MARGIN_RIGHT - 44, (q1X + q3X) / 2),
@@ -72,41 +80,44 @@ export function TimingHistogramSvg({
     .map((b) => `${b.label} = ${Math.round(b.offsetMs)}ms`)
     .join(' · ');
 
+  const displayTitle =
+    title ?? `Timing Distribution (${data.unit === 'pct' ? '% of subdivision' : 'ms'})`;
+
   return (
     <div className={styles.wrapper}>
-      <div className={styles.header}>
-        <span className={styles.title}>
-          Timing Distribution ({data.unit === 'pct' ? '% of subdivision' : 'ms'})
-        </span>
-        <div className={styles.edgeCounts}>
-          {data.unit === 'ms' && boundaryKeyText && (
-            <span className={styles.boundaryKey}>{boundaryKeyText}</span>
-          )}
-          {data.underflowCount > 0 && (
-            <span className={`${styles.edgePill} ${styles.edgePillEarly}`}>
-              &lt;-{Math.round(range)}
-              {unitSuffix}: {data.underflowCount}
-            </span>
-          )}
-          {data.overflowCount > 0 && (
-            <span className={`${styles.edgePill} ${styles.edgePillLate}`}>
-              &gt;+{Math.round(range)}
-              {unitSuffix}: {data.overflowCount}
-            </span>
-          )}
+      {!hideHeader && (
+        <div className={styles.header}>
+          <span className={styles.title}>{displayTitle}</span>
+          <div className={styles.edgeCounts}>
+            {data.unit === 'ms' && boundaryKeyText && (
+              <span className={styles.boundaryKey}>{boundaryKeyText}</span>
+            )}
+            {data.underflowCount > 0 && (
+              <span className={`${styles.edgePill} ${styles.edgePillEarly}`}>
+                &lt;-{Math.round(range)}
+                {unitSuffix}: {data.underflowCount}
+              </span>
+            )}
+            {data.overflowCount > 0 && (
+              <span className={`${styles.edgePill} ${styles.edgePillLate}`}>
+                &gt;+{Math.round(range)}
+                {unitSuffix}: {data.overflowCount}
+              </span>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
-      <div className={styles.svgFrame}>
+      <div className={`${styles.svgFrame} ${compact ? styles.svgFrameCompact : ''}`}>
         <svg
           className={styles.svg}
-          viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
+          viewBox={`0 0 ${VIEW_WIDTH} ${viewHeight}`}
           role="img"
           aria-label={ariaLabel}
         >
           {/* Horizontal gridlines */}
           {[0.25, 0.5, 0.75, 1].map((frac) => {
-            const y = MARGIN_TOP + PLOT_HEIGHT * (1 - frac);
+            const y = MARGIN_TOP + plotHeight * (1 - frac);
             return (
               <line
                 key={frac}
@@ -119,16 +130,14 @@ export function TimingHistogramSvg({
             );
           })}
 
-          {/* Green ±10 ms good highlight band (matching Live Hit Strip) */}
-          {data.unit === 'ms' && (
-            <rect
-              x={xForValue(-Math.min(10, range))}
-              y={MARGIN_TOP}
-              width={Math.max(0, xForValue(Math.min(10, range)) - xForValue(-Math.min(10, range)))}
-              height={PLOT_HEIGHT}
-              className={styles.goodBand}
-            />
-          )}
+          {/* Green ±10 good highlight band (ms or % of subdivision) */}
+          <rect
+            x={xForValue(-Math.min(10, range))}
+            y={MARGIN_TOP}
+            width={Math.max(0, xForValue(Math.min(10, range)) - xForValue(-Math.min(10, range)))}
+            height={plotHeight}
+            className={styles.goodBand}
+          />
 
           {/* Histogram bars */}
           {data.totalCount > 0 &&
@@ -137,9 +146,9 @@ export function TimingHistogramSvg({
               const x0 = xForValue(bin.min) + barGap / 2;
               const x1 = xForValue(bin.max) - barGap / 2;
               const barW = Math.max(1, x1 - x0);
-              const barH =
-                data.maxBinCount > 0 ? (bin.count / data.maxBinCount) * (PLOT_HEIGHT - 28) : 0;
-              const y = PLOT_BOTTOM - barH;
+              const maxBarH = Math.max(16, plotHeight - (compact ? 22 : 28));
+              const barH = data.maxBinCount > 0 ? (bin.count / data.maxBinCount) * maxBarH : 0;
+              const y = plotBottom - barH;
               if (bin.count === 0) return null;
               return (
                 <rect
@@ -168,7 +177,7 @@ export function TimingHistogramSvg({
                     x1={bx}
                     y1={MARGIN_TOP}
                     x2={bx}
-                    y2={PLOT_BOTTOM}
+                    y2={plotBottom}
                     className={
                       boundary.offsetMs < 0
                         ? boundary.isSnapBoundary
@@ -196,20 +205,14 @@ export function TimingHistogramSvg({
             })}
 
           {/* Zero line */}
-          <line
-            x1={zeroX}
-            y1={MARGIN_TOP}
-            x2={zeroX}
-            y2={PLOT_BOTTOM}
-            className={styles.zeroLine}
-          />
+          <line x1={zeroX} y1={MARGIN_TOP} x2={zeroX} y2={plotBottom} className={styles.zeroLine} />
 
           {/* Baseline */}
           <line
             x1={MARGIN_LEFT}
-            y1={PLOT_BOTTOM}
+            y1={plotBottom}
             x2={MARGIN_LEFT + PLOT_WIDTH}
-            y2={PLOT_BOTTOM}
+            y2={plotBottom}
             className={styles.baseline}
           />
 
@@ -220,7 +223,7 @@ export function TimingHistogramSvg({
                 x1={medianX}
                 y1={iqrY}
                 x2={medianX}
-                y2={PLOT_BOTTOM}
+                y2={plotBottom}
                 className={styles.medianDropLine}
               />
               {data.totalCount >= 2 && (
@@ -248,7 +251,7 @@ export function TimingHistogramSvg({
               <text
                 key={tick}
                 x={x}
-                y={PLOT_BOTTOM + 16}
+                y={plotBottom + 16}
                 textAnchor="middle"
                 className={styles.axisLabel}
               >
@@ -260,7 +263,7 @@ export function TimingHistogramSvg({
           {/* Early / Late captions */}
           <text
             x={MARGIN_LEFT}
-            y={VIEW_HEIGHT - 8}
+            y={viewHeight - 8}
             textAnchor="start"
             className={styles.zoneCaption}
           >
@@ -268,7 +271,7 @@ export function TimingHistogramSvg({
           </text>
           <text
             x={VIEW_WIDTH - MARGIN_RIGHT}
-            y={VIEW_HEIGHT - 8}
+            y={viewHeight - 8}
             textAnchor="end"
             className={styles.zoneCaption}
           >

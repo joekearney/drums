@@ -6,6 +6,7 @@ import styles from './ClockControlBar.module.css';
 export interface ClockControlBarProps {
   readonly clock: ClockControllerState;
   readonly practice: PracticeSessionState;
+  readonly onAnalyseTake?: () => void;
 }
 
 const BPM_SLIDER_MIN = 40;
@@ -18,7 +19,7 @@ function formatSignedNum(value: number): string {
   return `${safe > 0 ? '+' : ''}${safe.toFixed(1)}`;
 }
 
-export function ClockControlBar({ clock, practice }: ClockControlBarProps) {
+export function ClockControlBar({ clock, practice, onAnalyseTake }: ClockControlBarProps) {
   const { stats } = practice.analysis;
   const hasHits = stats.count > 0;
   const medianZone = hasHits ? classifyTimingZone(stats.medianMs) : null;
@@ -220,9 +221,16 @@ export function ClockControlBar({ clock, practice }: ClockControlBarProps) {
         </div>
 
         {practice.totalRecordedHits > 0 && (
-          <button type="button" onClick={practice.clearTake} className={styles.resetBtn}>
-            Reset
-          </button>
+          <div className={styles.utilityActions}>
+            {!clock.isRunning && onAnalyseTake && (
+              <button type="button" onClick={onAnalyseTake} className={styles.analyseBtn}>
+                Analyse
+              </button>
+            )}
+            <button type="button" onClick={practice.clearTake} className={styles.resetBtn}>
+              Reset
+            </button>
+          </div>
         )}
       </div>
     </section>

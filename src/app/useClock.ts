@@ -10,7 +10,7 @@ import {
   type ClockState,
   type TimeSignature,
 } from '../core/clock';
-import { loadClockPreferences, saveClockPreferences } from './clockPreferencesStorage';
+import { loadClockPreferences, saveClockPreferences } from '../core/storage';
 
 const PREFERRED_AUDIO_OUTPUT_PATTERN = /v51|roland/i;
 
@@ -50,7 +50,14 @@ export function isPreferredAudioOutput(label: string): boolean {
   return PREFERRED_AUDIO_OUTPUT_PATTERN.test(label);
 }
 
-export function useClock(): ClockControllerState {
+export interface UseClockOptions {
+  readonly spacebarEnabled?: boolean;
+}
+
+export function useClock(options?: UseClockOptions): ClockControllerState {
+  const spacebarEnabledRef = useRef(options?.spacebarEnabled ?? true);
+  spacebarEnabledRef.current = options?.spacebarEnabled ?? true;
+
   const initialPrefs = useMemo(() => loadClockPreferences(), []);
   const clockRef = useRef<WebAudioClock | null>(null);
   if (!clockRef.current) {
@@ -172,6 +179,9 @@ export function useClock(): ClockControllerState {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!spacebarEnabledRef.current) {
+        return;
+      }
       if (
         event.code !== 'Space' ||
         event.repeat ||

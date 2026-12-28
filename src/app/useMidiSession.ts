@@ -26,7 +26,7 @@ import {
   type MidiTransport,
   type NoteHitEvent,
 } from '../core/midi';
-import { loadKitPreferences, saveKitPreferences } from './kitPreferencesStorage';
+import { loadKitPreferences, saveKitPreferences } from '../core/storage';
 
 const MAX_RECENT_EVENTS = 60;
 const MAX_RECENT_HITS = 200;

@@ -1,3 +1,4 @@
+export { DriftTimelineSvg, type DriftTimelineSvgProps } from './DriftTimelineSvg';
 export {
   HitStripCanvas,
   type HitStripBeatSnapshot,

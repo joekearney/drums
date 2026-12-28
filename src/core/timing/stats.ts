@@ -248,26 +248,41 @@ export function computeDriftByBar(hits: readonly QuantizedHit[]): DriftPoint[] {
     return [];
   }
 
-  const byBar = new Map<number, number[]>();
+  const byBar = new Map<number, QuantizedHit[]>();
   for (const hit of hits) {
     const existing = byBar.get(hit.barIndex);
     if (existing) {
-      existing.push(hit.errorMs);
+      existing.push(hit);
     } else {
-      byBar.set(hit.barIndex, [hit.errorMs]);
+      byBar.set(hit.barIndex, [hit]);
     }
   }
 
   return Array.from(byBar.entries())
     .sort(([a], [b]) => a - b)
-    .map(([barIndex, values]) => {
-      const summary = computeBasicSummary(values);
+    .map(([barIndex, barHits]) => {
+      const msValues = barHits.map((h) => h.errorMs);
+      const pctValues = barHits.map((h) => h.errorPctOfSubdivision);
+      const msSummary = computeBasicSummary(msValues);
+      const pctSummary = computeBasicSummary(pctValues);
+      let outlierCount = 0;
+      for (const h of barHits) {
+        if (h.isOutlier) outlierCount += 1;
+      }
       return {
         barIndex,
-        meanMs: summary.mean,
-        stdDevMs: summary.stdDev,
-        medianMs: summary.median,
-        count: values.length,
+        meanMs: msSummary.mean,
+        stdDevMs: msSummary.stdDev,
+        medianMs: msSummary.median,
+        q1Ms: msSummary.q1,
+        q3Ms: msSummary.q3,
+        meanPct: pctSummary.mean,
+        stdDevPct: pctSummary.stdDev,
+        medianPct: pctSummary.median,
+        q1Pct: pctSummary.q1,
+        q3Pct: pctSummary.q3,
+        outlierCount,
+        count: barHits.length,
       };
     });
 }

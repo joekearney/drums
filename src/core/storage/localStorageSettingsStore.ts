@@ -1,0 +1,248 @@
+import {
+  DEFAULT_BPM,
+  DEFAULT_TIME_SIGNATURE,
+  clampBpm,
+  type ClickSubdivision,
+  type TimeSignature,
+} from '../clock';
+import type { NoteTerminology, SubdivisionMode } from '../timing';
+import type {
+  KeyValueStorage,
+  RollingWindowSec,
+  StoredClockPreferences,
+  StoredKitPreferences,
+  StoredPracticePreferences,
+} from './types';
+
+export const CLOCK_PREFS_STORAGE_KEY = 'drums.clockPrefs.v1';
+export const KIT_PREFS_STORAGE_KEY = 'drums.kitPrefs.v1';
+export const PRACTICE_PREFS_STORAGE_KEY = 'drums.practicePrefs.v1';
+
+export const DEFAULT_CLOCK_PREFERENCES: StoredClockPreferences = {
+  schemaVersion: 1,
+  bpm: DEFAULT_BPM,
+  timeSignature: DEFAULT_TIME_SIGNATURE,
+  subdivision: 1,
+  accentDownbeat: false,
+  volume: 0.8,
+  muted: false,
+  manualOffsetMs: 0,
+  sinkId: '',
+};
+
+export const DEFAULT_KIT_PREFERENCES: StoredKitPreferences = {
+  schemaVersion: 1,
+  activeProfileId: 'roland-v51-td516',
+  syncedHardwareProfile: null,
+  noteOverrides: {},
+  groupInclusionOverrides: {},
+};
+
+export const DEFAULT_PRACTICE_PREFERENCES: StoredPracticePreferences = {
+  schemaVersion: 1,
+  subdivisionMode: 'auto',
+  countInEnabled: false,
+  showHitStrip: true,
+  terminology: 'uk',
+  rollingWindowSec: 30,
+};
+
+function isValidTimeSignature(value: unknown): value is TimeSignature {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as { numerator?: unknown; denominator?: unknown };
+  const validNum =
+    candidate.numerator === 3 ||
+    candidate.numerator === 4 ||
+    candidate.numerator === 5 ||
+    candidate.numerator === 6;
+  const validDen = candidate.denominator === 4 || candidate.denominator === 8;
+  return validNum && validDen;
+}
+
+function isValidSubdivision(value: unknown): value is ClickSubdivision {
+  return value === 1 || value === 2 || value === 3 || value === 4;
+}
+
+function isValidSubdivisionMode(value: unknown): value is SubdivisionMode {
+  return (
+    value === 'auto' || value === 1 || value === 2 || value === 3 || value === 4 || value === 6
+  );
+}
+
+function isValidTerminology(value: unknown): value is NoteTerminology {
+  return value === 'uk' || value === 'us';
+}
+
+function isValidRollingWindow(value: unknown): value is RollingWindowSec {
+  return value === 0 || value === 15 || value === 30 || value === 60;
+}
+
+function getDefaultStorage(): KeyValueStorage | null {
+  try {
+    return typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export class LocalStorageSettingsStore {
+  private readonly storage: KeyValueStorage | null;
+
+  constructor(storage?: KeyValueStorage) {
+    this.storage = storage ?? getDefaultStorage();
+  }
+
+  private readJson(key: string): Record<string, unknown> | null {
+    if (!this.storage) {
+      return null;
+    }
+    try {
+      const raw = this.storage.getItem(key);
+      if (!raw) {
+        return null;
+      }
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        return null;
+      }
+      const obj = parsed as Record<string, unknown>;
+      if (obj.schemaVersion !== 1) {
+        return null;
+      }
+      return obj;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeJson(key: string, value: unknown): void {
+    if (!this.storage) {
+      return;
+    }
+    try {
+      this.storage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Ignore storage quota or private-mode errors.
+    }
+  }
+
+  loadClockPreferences(): StoredClockPreferences {
+    const obj = this.readJson(CLOCK_PREFS_STORAGE_KEY);
+    if (!obj) {
+      return DEFAULT_CLOCK_PREFERENCES;
+    }
+    return {
+      schemaVersion: 1,
+      bpm: typeof obj.bpm === 'number' ? clampBpm(obj.bpm) : DEFAULT_CLOCK_PREFERENCES.bpm,
+      timeSignature: isValidTimeSignature(obj.timeSignature)
+        ? obj.timeSignature
+        : DEFAULT_CLOCK_PREFERENCES.timeSignature,
+      subdivision: isValidSubdivision(obj.subdivision)
+        ? obj.subdivision
+        : DEFAULT_CLOCK_PREFERENCES.subdivision,
+      accentDownbeat:
+        typeof obj.accentDownbeat === 'boolean'
+          ? obj.accentDownbeat
+          : DEFAULT_CLOCK_PREFERENCES.accentDownbeat,
+      volume:
+        typeof obj.volume === 'number' && Number.isFinite(obj.volume)
+          ? Math.max(0, Math.min(1, obj.volume))
+          : DEFAULT_CLOCK_PREFERENCES.volume,
+      muted: typeof obj.muted === 'boolean' ? obj.muted : DEFAULT_CLOCK_PREFERENCES.muted,
+      manualOffsetMs:
+        typeof obj.manualOffsetMs === 'number' && Number.isFinite(obj.manualOffsetMs)
+          ? Math.max(-250, Math.min(250, obj.manualOffsetMs))
+          : DEFAULT_CLOCK_PREFERENCES.manualOffsetMs,
+      sinkId: typeof obj.sinkId === 'string' ? obj.sinkId : DEFAULT_CLOCK_PREFERENCES.sinkId,
+    };
+  }
+
+  saveClockPreferences(prefs: StoredClockPreferences): void {
+    this.writeJson(CLOCK_PREFS_STORAGE_KEY, prefs);
+  }
+
+  loadKitPreferences(): StoredKitPreferences {
+    const obj = this.readJson(KIT_PREFS_STORAGE_KEY) as Partial<StoredKitPreferences> | null;
+    if (!obj) {
+      return DEFAULT_KIT_PREFERENCES;
+    }
+    return {
+      schemaVersion: 1,
+      activeProfileId:
+        typeof obj.activeProfileId === 'string'
+          ? obj.activeProfileId
+          : DEFAULT_KIT_PREFERENCES.activeProfileId,
+      syncedHardwareProfile:
+        obj.syncedHardwareProfile && typeof obj.syncedHardwareProfile === 'object'
+          ? obj.syncedHardwareProfile
+          : null,
+      noteOverrides:
+        obj.noteOverrides && typeof obj.noteOverrides === 'object' ? obj.noteOverrides : {},
+      groupInclusionOverrides:
+        obj.groupInclusionOverrides && typeof obj.groupInclusionOverrides === 'object'
+          ? obj.groupInclusionOverrides
+          : {},
+    };
+  }
+
+  saveKitPreferences(prefs: StoredKitPreferences): void {
+    this.writeJson(KIT_PREFS_STORAGE_KEY, prefs);
+  }
+
+  loadPracticePreferences(): StoredPracticePreferences {
+    const obj = this.readJson(PRACTICE_PREFS_STORAGE_KEY);
+    if (!obj) {
+      return DEFAULT_PRACTICE_PREFERENCES;
+    }
+    return {
+      schemaVersion: 1,
+      subdivisionMode: isValidSubdivisionMode(obj.subdivisionMode)
+        ? obj.subdivisionMode
+        : DEFAULT_PRACTICE_PREFERENCES.subdivisionMode,
+      countInEnabled:
+        typeof obj.countInEnabled === 'boolean'
+          ? obj.countInEnabled
+          : DEFAULT_PRACTICE_PREFERENCES.countInEnabled,
+      showHitStrip:
+        typeof obj.showHitStrip === 'boolean'
+          ? obj.showHitStrip
+          : DEFAULT_PRACTICE_PREFERENCES.showHitStrip,
+      terminology: isValidTerminology(obj.terminology)
+        ? obj.terminology
+        : DEFAULT_PRACTICE_PREFERENCES.terminology,
+      rollingWindowSec: isValidRollingWindow(obj.rollingWindowSec)
+        ? obj.rollingWindowSec
+        : DEFAULT_PRACTICE_PREFERENCES.rollingWindowSec,
+    };
+  }
+
+  savePracticePreferences(prefs: StoredPracticePreferences): void {
+    this.writeJson(PRACTICE_PREFS_STORAGE_KEY, prefs);
+  }
+}
+
+export const defaultSettingsStore = new LocalStorageSettingsStore();
+
+export function loadClockPreferences(): StoredClockPreferences {
+  return defaultSettingsStore.loadClockPreferences();
+}
+
+export function saveClockPreferences(prefs: StoredClockPreferences): void {
+  defaultSettingsStore.saveClockPreferences(prefs);
+}
+
+export function loadKitPreferences(): StoredKitPreferences {
+  return defaultSettingsStore.loadKitPreferences();
+}
+
+export function saveKitPreferences(prefs: StoredKitPreferences): void {
+  defaultSettingsStore.saveKitPreferences(prefs);
+}
+
+export function loadPracticePreferences(): StoredPracticePreferences {
+  return defaultSettingsStore.loadPracticePreferences();
+}
+
+export function savePracticePreferences(prefs: StoredPracticePreferences): void {
+  defaultSettingsStore.savePracticePreferences(prefs);
+}

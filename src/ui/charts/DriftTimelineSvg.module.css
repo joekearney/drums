@@ -1,0 +1,183 @@
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.title {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--color-text-muted);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.6875rem;
+  color: var(--color-text-faint);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.legendSwatchFill {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 2px;
+  background-color: var(--color-custom-bg);
+  border: 1px solid var(--color-custom-border);
+}
+
+.legendSwatchWrap {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--color-warning);
+  background-color: var(--color-warning-bg);
+}
+
+.svgFrame {
+  width: 100%;
+  min-height: 190px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-inset);
+  overflow: hidden;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.gridLine {
+  stroke: var(--color-border-subtle);
+  stroke-width: 1;
+}
+
+.goodBand {
+  fill: var(--color-timing-band);
+}
+
+.zeroLine {
+  stroke: var(--color-timing-zero-line);
+  stroke-width: 1.4;
+  opacity: 0.75;
+}
+
+.fillBand {
+  fill: var(--color-custom-bg);
+  opacity: 0.9;
+}
+
+.selectedBand {
+  fill: var(--color-accent-bg);
+  stroke: var(--color-accent-border);
+  stroke-width: 1;
+}
+
+.medianLine {
+  fill: none;
+  stroke: var(--color-text-secondary);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.65;
+}
+
+.iqrWhisker {
+  stroke: var(--color-text-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.iqrCap {
+  stroke: var(--color-text-muted);
+  stroke-width: 1.25;
+  opacity: 0.55;
+}
+
+.dotEarly {
+  fill: var(--color-timing-early);
+}
+
+.dotOnTime {
+  fill: var(--color-timing-on-time);
+}
+
+.dotLate {
+  fill: var(--color-timing-late);
+}
+
+.dotSelected {
+  stroke: var(--color-text-primary);
+  stroke-width: 2;
+}
+
+.wrapHalo {
+  fill: none;
+  stroke: var(--color-warning);
+  stroke-width: 1.75;
+  stroke-dasharray: 2.5 2;
+}
+
+.wrapTriangle {
+  fill: var(--color-warning);
+}
+
+.hitTarget {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.axisLabel {
+  fill: var(--color-text-faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.barLabel {
+  fill: var(--color-text-faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.barLabelSelected {
+  fill: var(--color-accent-text);
+  font-weight: 700;
+}
+
+.edgeCaption {
+  fill: var(--color-text-faint);
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.emptyState {
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-inset);
+  color: var(--color-text-faint);
+  font-size: 0.8125rem;
+}

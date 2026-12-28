@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { getSubdivisionLabel } from '../core/timing';
 import type { ClockControllerState } from '../app/useClock';
-import type { RollingWindowSec } from '../app/practicePreferencesStorage';
+import type { RollingWindowSec } from '../core/storage';
 import type { PracticeSessionState } from '../app/usePracticeSession';
 import { HitStripCanvas, TimingHistogramSvg, type HitStripBeatSnapshot } from './charts';
 import styles from './LivePracticePanel.module.css';
@@ -9,9 +9,14 @@ import styles from './LivePracticePanel.module.css';
 export interface LivePracticePanelProps {
   readonly clock: ClockControllerState;
   readonly practice: PracticeSessionState;
+  readonly isTakeSaved?: boolean;
 }
 
-export function LivePracticePanel({ clock, practice }: LivePracticePanelProps) {
+export function LivePracticePanel({
+  clock,
+  practice,
+  isTakeSaved = false,
+}: LivePracticePanelProps) {
   const { analysis, lastQuantizedHit, stripPoints, terminology } = practice;
   const { stats, detection, histogramMs } = analysis;
   const hasHits = stats.count > 0;
@@ -64,6 +69,9 @@ export function LivePracticePanel({ clock, practice }: LivePracticePanelProps) {
             <span className={styles.footerValue}>
               {hasHits ? `${Math.round((stats.outlierCount / stats.count) * 100)}%` : '—'}
             </span>
+            {!clock.isRunning && isTakeSaved && hasHits && (
+              <span className={styles.savedTag}>Saved</span>
+            )}
           </span>
           <div className={styles.footerRight}>
             <select

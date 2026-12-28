@@ -19,13 +19,17 @@ function statusClassName(state: MidiSessionState['connectionState']): string {
 export interface KitPracticeShellProps {
   readonly midi: MidiSessionState;
   readonly wakeLockActive?: boolean;
+  readonly historyOpen: boolean;
+  readonly savedTakeCount: number;
   readonly helpOpen: boolean;
   readonly optionsOpen: boolean;
   readonly debugOpen: boolean;
+  readonly onToggleHistory: () => void;
   readonly onToggleHelp: () => void;
   readonly onToggleOptions: () => void;
   readonly onToggleDebug: () => void;
   readonly headerSlot?: ReactNode;
+  readonly historySlot?: ReactNode;
   readonly helpSlot?: ReactNode;
   readonly optionsSlot?: ReactNode;
   readonly debugSlot?: ReactNode;
@@ -35,13 +39,17 @@ export interface KitPracticeShellProps {
 export function KitPracticeShell({
   midi,
   wakeLockActive = false,
+  historyOpen,
+  savedTakeCount,
   helpOpen,
   optionsOpen,
   debugOpen,
+  onToggleHistory,
   onToggleHelp,
   onToggleOptions,
   onToggleDebug,
   headerSlot,
+  historySlot,
   helpSlot,
   optionsSlot,
   debugSlot,
@@ -70,6 +78,14 @@ export function KitPracticeShell({
           <div className={styles.toolbar}>
             <button
               type="button"
+              aria-expanded={historyOpen}
+              onClick={onToggleHistory}
+              className={`${styles.btn} ${historyOpen ? styles.btnActive : ''}`}
+            >
+              History{savedTakeCount > 0 ? ` (${savedTakeCount})` : ''}
+            </button>
+            <button
+              type="button"
               aria-expanded={helpOpen}
               onClick={onToggleHelp}
               className={`${styles.btn} ${helpOpen ? styles.btnActive : ''}`}
@@ -95,15 +111,20 @@ export function KitPracticeShell({
           </div>
         </header>
 
-        {headerSlot}
-
         {midi.error && <div className={styles.bannerError}>{midi.error}</div>}
 
         {helpOpen && helpSlot}
         {optionsOpen && optionsSlot}
         {debugOpen && debugSlot}
 
-        {practiceSlot}
+        {historyOpen ? (
+          historySlot
+        ) : (
+          <>
+            {headerSlot}
+            {practiceSlot}
+          </>
+        )}
       </div>
     </div>
   );

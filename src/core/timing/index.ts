@@ -33,13 +33,29 @@ export {
   trimHitsToRecentWindow,
   type BuildHistogramOptions,
 } from './stats';
+export {
+  WRAP_BIMODAL_EDGE_PCT,
+  WRAP_EDGE_PCT,
+  WRAP_JUMP_PCT,
+  WRAP_MAX_GAP_BEATS,
+  WRAP_SECONDARY_PCT,
+  computeGrooveFillDiagnostics,
+  computeGroupBreakdowns,
+  detectWrapAround,
+  type GroupBreakdownOptions,
+} from './diagnostics';
 export type {
+  BarWrapFlag,
   DetectedSubdivisionFeel,
   DriftPoint,
+  GrooveFillComparison,
+  GroupBreakdown,
+  HighDriftBar,
   HistogramBin,
   HistogramData,
   MusicalBoundary,
   NoteTerminology,
+  PadBreakdown,
   QuantizeOptions,
   QuantizedHit,
   RawBeatHit,
@@ -49,4 +65,7 @@ export type {
   TimingAnalysis,
   TimingStats,
   TimingZone,
+  WrapAroundReport,
+  WrapAroundTransition,
+  WrapDirection,
 } from './types';

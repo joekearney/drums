@@ -109,6 +109,10 @@
   justify-content: center;
 }
 
+.svgFrameCompact {
+  min-height: 144px;
+}
+
 .svg {
   display: block;
   width: 100%;

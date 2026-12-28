@@ -19,11 +19,23 @@ import {
 import type { ClockControllerState } from './useClock';
 import type { MidiSessionState } from './useMidiSession';
 import {
+  SESSION_SCHEMA_VERSION,
+  createTakeId,
+  encodeRawHitsToColumns,
+  generateTakeTitle,
   loadPracticePreferences,
   savePracticePreferences,
   type RollingWindowSec,
-} from './practicePreferencesStorage';
+  type StoredTake,
+  type TimeSignatureTuple,
+} from '../core/storage';
 import { useWakeLock, type WakeLockState } from './useWakeLock';
+
+const AUTO_SAVE_MIN_HITS = 4;
+
+export interface UsePracticeSessionOptions {
+  readonly onAutoSaveTake?: (take: StoredTake) => void;
+}
 
 export interface RecordedTakeHit {
   readonly id: number;
@@ -74,6 +86,8 @@ export interface PracticeSessionState {
   readonly excludedHitCount: number;
   readonly stopTimeMs: number | null;
   readonly wakeLock: WakeLockState;
+  readonly currentTakeId: string;
+  readonly buildStoredTakeSnapshot: () => StoredTake | null;
   readonly clearTake: () => void;
   readonly buildDebugReport: () => string;
 }
@@ -114,6 +128,7 @@ function summarizeDeltas(deltas: readonly number[]): {
 export function usePracticeSession(
   midi: MidiSessionState,
   clock: ClockControllerState,
+  options?: UsePracticeSessionOptions,
 ): PracticeSessionState {
   const initialPrefs = useMemo(() => loadPracticePreferences(), []);
   const [subdivisionMode, setSubdivisionMode] = useState<SubdivisionMode>(
@@ -128,17 +143,75 @@ export function usePracticeSession(
   const [recordedHits, setRecordedHits] = useState<readonly RecordedTakeHit[]>([]);
   const [activeCountInBeats, setActiveCountInBeats] = useState<number>(0);
   const [stopTimeMs, setStopTimeMs] = useState<number | null>(null);
+  const [currentTakeId, setCurrentTakeId] = useState<string>(() => createTakeId());
 
   const wakeLock = useWakeLock(clock.isRunning);
 
   const prevRunningRef = useRef(clock.isRunning);
+  const activeTakeIdRef = useRef(currentTakeId);
+  activeTakeIdRef.current = currentTakeId;
+  const recordedHitsRef = useRef(recordedHits);
+  recordedHitsRef.current = recordedHits;
   const activeCountInBeatsRef = useRef(activeCountInBeats);
   activeCountInBeatsRef.current = activeCountInBeats;
 
   const getBeatAtTimestampRef = useRef(clock.getBeatAtTimestamp);
   getBeatAtTimestampRef.current = clock.getBeatAtTimestamp;
 
+  const onAutoSaveTakeRef = useRef(options?.onAutoSaveTake);
+  onAutoSaveTakeRef.current = options?.onAutoSaveTake;
+
+  const subdivisionModeRef = useRef(subdivisionMode);
+  subdivisionModeRef.current = subdivisionMode;
+  const terminologyRef = useRef(terminology);
+  terminologyRef.current = terminology;
+  const kitProfileIdRef = useRef(midi.activeProfile.id);
+  kitProfileIdRef.current = midi.activeProfile.id;
+  const clockModeRef = useRef(clock.mode);
+  clockModeRef.current = clock.mode;
+  const timeSignatureRef = useRef<TimeSignatureTuple>([
+    clock.timeSignature.numerator,
+    clock.timeSignature.denominator,
+  ]);
+  timeSignatureRef.current = [clock.timeSignature.numerator, clock.timeSignature.denominator];
+
   const hitIdRef = useRef(0);
+
+  const buildStoredTakeSnapshot = useCallback((): StoredTake | null => {
+    const hits = recordedHitsRef.current;
+    if (hits.length === 0) {
+      return null;
+    }
+    const rawHits: RawBeatHit[] = hits.map((h) => ({
+      timestampMs: h.timestampMs,
+      beatPosition: h.beatPosition,
+      bpmAtHit: h.bpmAtHit,
+      midiNote: h.midiNote,
+      velocity7: h.velocity7,
+      velocity14: h.velocity14,
+      hiHatCc4: h.hiHatCc4,
+    }));
+    const currentSubMode = subdivisionModeRef.current;
+    const detectedSub = detectSubdivision(rawHits, currentSubMode).subdivision;
+    const columns = encodeRawHitsToColumns(rawHits);
+    return {
+      schemaVersion: SESSION_SCHEMA_VERSION,
+      id: activeTakeIdRef.current,
+      createdAt: new Date().toISOString(),
+      title: generateTakeTitle(rawHits, detectedSub, terminologyRef.current),
+      kitProfileId: kitProfileIdRef.current,
+      clockMode: clockModeRef.current,
+      timeSignature: timeSignatureRef.current,
+      subdivisionOverride: currentSubMode === 'auto' ? null : currentSubMode,
+      t: columns.t,
+      b: columns.b,
+      bpm: columns.bpm,
+      n: columns.n,
+      v7: columns.v7,
+      v14: columns.v14,
+      hh: columns.hh,
+    };
+  }, []);
 
   useEffect(() => {
     savePracticePreferences({
@@ -159,12 +232,22 @@ export function usePracticeSession(
       const nextCountInBeats = countInEnabled ? clock.timeSignature.numerator : 0;
       activeCountInBeatsRef.current = nextCountInBeats;
       setActiveCountInBeats(nextCountInBeats);
+      const nextId = createTakeId();
+      activeTakeIdRef.current = nextId;
+      setCurrentTakeId(nextId);
+      recordedHitsRef.current = [];
       setRecordedHits([]);
       setStopTimeMs(null);
     } else if (wasRunning && !clock.isRunning) {
       setStopTimeMs(performance.now());
+      if (recordedHitsRef.current.length >= AUTO_SAVE_MIN_HITS) {
+        const snapshot = buildStoredTakeSnapshot();
+        if (snapshot) {
+          onAutoSaveTakeRef.current?.(snapshot);
+        }
+      }
     }
-  }, [clock.isRunning, clock.timeSignature.numerator, countInEnabled]);
+  }, [buildStoredTakeSnapshot, clock.isRunning, clock.timeSignature.numerator, countInEnabled]);
 
   const { subscribeNoteHits } = midi;
 
@@ -316,6 +399,10 @@ export function usePracticeSession(
   ]);
 
   const clearTake = useCallback(() => {
+    const nextId = createTakeId();
+    activeTakeIdRef.current = nextId;
+    setCurrentTakeId(nextId);
+    recordedHitsRef.current = [];
     setRecordedHits([]);
     setStopTimeMs(null);
   }, []);
@@ -451,6 +538,8 @@ export function usePracticeSession(
     excludedHitCount,
     stopTimeMs,
     wakeLock,
+    currentTakeId,
+    buildStoredTakeSnapshot,
     clearTake,
     buildDebugReport,
   };

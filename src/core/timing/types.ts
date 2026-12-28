@@ -90,7 +90,81 @@ export interface DriftPoint {
   readonly meanMs: number;
   readonly stdDevMs: number;
   readonly medianMs: number;
+  readonly q1Ms: number;
+  readonly q3Ms: number;
+  readonly meanPct: number;
+  readonly stdDevPct: number;
+  readonly medianPct: number;
+  readonly q1Pct: number;
+  readonly q3Pct: number;
+  readonly outlierCount: number;
   readonly count: number;
+}
+
+export interface PadBreakdown {
+  readonly articulationId: string;
+  readonly padLabel: string;
+  readonly midiNotes: readonly number[];
+  readonly groupId: InstrumentGroupId;
+  readonly stats: TimingStats;
+  readonly histogramMs: HistogramData;
+  readonly histogramPct: HistogramData;
+}
+
+export interface GroupBreakdown {
+  readonly groupId: InstrumentGroupId;
+  readonly stats: TimingStats;
+  readonly histogramMs: HistogramData;
+  readonly histogramPct: HistogramData;
+  readonly pads: readonly PadBreakdown[];
+}
+
+export interface HighDriftBar {
+  readonly barIndex: number;
+  readonly medianMs: number;
+  readonly deltaFromOverallMs: number;
+  readonly tomHitCount: number;
+  readonly totalHitCount: number;
+  readonly isLikelyFill: boolean;
+}
+
+export interface GrooveFillComparison {
+  readonly grooveStats: TimingStats;
+  readonly fillStats: TimingStats;
+  readonly grooveMedianDeltaMs: number | null;
+  readonly highDriftBars: readonly HighDriftBar[];
+  readonly groupSpreadMs: number;
+  readonly insights: readonly string[];
+}
+
+export type WrapDirection = 'rushing-wrap' | 'dragging-wrap' | 'mixed';
+
+export interface WrapAroundTransition {
+  readonly prevHitIndex: number;
+  readonly nextHitIndex: number;
+  readonly barIndex: number;
+  readonly prevErrorMs: number;
+  readonly nextErrorMs: number;
+  readonly prevErrorPct: number;
+  readonly nextErrorPct: number;
+  readonly direction: 'rushing-wrap' | 'dragging-wrap';
+}
+
+export interface BarWrapFlag {
+  readonly barIndex: number;
+  readonly direction: WrapDirection;
+  readonly transitionCount: number;
+  readonly edgeHitCount: number;
+  readonly snapBoundaryMs: number;
+  readonly transitions: readonly WrapAroundTransition[];
+  readonly reason: string;
+}
+
+export interface WrapAroundReport {
+  readonly hasWrapAround: boolean;
+  readonly flaggedBars: readonly BarWrapFlag[];
+  readonly flaggedBarIndices: readonly number[];
+  readonly totalTransitions: number;
 }
 
 export interface MusicalBoundary {
