@@ -90,6 +90,14 @@
   --color-timing-zero-line: #e2e8f0;
   --color-timing-band: rgba(52, 211, 153, 0.14);
 
+  /* Dynamics / velocity histogram tokens (M7) */
+  --color-dynamics-bar: #38bdf8;
+  --color-dynamics-on-beat: #38bdf8;
+  --color-dynamics-off-beat: #a78bfa;
+  --color-dynamics-ghost: #38bdf8;
+  --color-dynamics-accent: #fbbf24;
+  --color-dynamics-split: #94a3b8;
+
   /* Instrument group semantic colors */
   --color-group-kick: #f97316;
   --color-group-snare: #38bdf8;

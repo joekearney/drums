@@ -41,14 +41,18 @@ This document is the living source of truth for milestones, progress, and design
 
 ## Long-Term Roadmap (Deferred Past v1)
 
-- [ ] **M7 — Dynamics / Velocity Histogram**
-  - Use the 14-bit velocities (`CC#88` + Note-On) captured since M1 to assess hit-to-hit volume evenness, with pattern-aware grouping (e.g., accented downbeats vs. quieter off-beats / ghost notes).
+- [x] **M7 — Dynamics / Velocity Histogram**
+  - `src/core/timing/dynamics.ts`: 100% pure 14-bit (`CC#88`) velocity dynamics engine (`effectiveVelocity`, `hasHiResVelocity`, `isOnBeatHit`, `computeDynamicsStats`, Otsu-style bimodal `detectDynamicLayers` with separation/variance/valley guards, `computeBeatPositionDynamics`, `buildVelocityHistogram`, and `analyzeDynamicsHits` with canonical group + per-pad drill-down and factual insights). Zero storage schema changes (`StoredTakeV1` already captures `v7[]` and `v14[]`).
+  - `src/ui/charts/VelocityHistogramSvg.tsx`: isolated SVG velocity histogram (`0–127`, `pp..ff` captions) supporting `Dynamic layers` (bimodal ghost vs. accent colouring + split line + dual IQR whiskers), `Beats vs. off-beats` (stacked main-beat / subdivision bars), and `All` modes backed by semantic `--color-dynamics-*` tokens.
+  - `Timing | Dynamics` view switcher inside `PostTakeAnalysisPanel` (keeping Live Practice View focused on timing per ADR-006) with full velocity stats grid (`Median/IQR/Std dev/Within ±10 vel/CV/Range/Beat contrast`), pattern-aware main-beat vs. off-beat comparison, ghost/accent layer summaries, and per-group velocity histograms with expandable per-pad drill-down.
 - [ ] **M8 — Google Drive Sync**
   - Add `GoogleDriveStorageRepository` (client-side OAuth2 PKCE + Drive AppData/folder JSON sync) reusing the exact take/profile JSON schema from M5 — cross-machine sync with zero stateful backend.
 - [ ] **M9 — Backing Tracks, Plex Integration & Drumless Stem Extraction**
   - Stream backing tracks (local files or Plex), align a tempo/beat map to the `AudioContext` clock so timing analysis works against real songs, and explore drumless stem separation (e.g., Demucs via local helper or pre-processed stems).
-- [ ] **M10 — Played-Rhythm Sheet Music / Drum Notation Renderer**
-  - Render what was played as drum notation (sheet music) at bar level so outliers, fills, and timing deviations can be inspected in full musical context.
+- [ ] **M10 — Played-Rhythm Sheet Music / Drum Notation Renderer (see [docs/NOTATION.md](NOTATION.md))**
+  - **M10a (Phase 1 — Post-Take Bar Transcription):** Pure `src/core/notation/` (PAS kit mapping, `12`-tick bitmask rhythm speller, `[unknown]` bar/beat fallbacks) + lazy-loaded VexFlow v5 (`vexflow/core`) + Leland SMuFL `<DrumBarSvg>` in `src/ui/notation/`. Integrated into `OutlierInspector` and `PostTakeAnalysisPanel` with **timing-zone notehead coloring on by default** (plus monochrome toggle). _No MusicXML export in Phase 1._
+  - **M10b (Phase 2 — Live-ish Rolling Bars):** Optional toggleable 2–4 bar rolling strip in Live Practice View (default off per ADR-006); completed bars freeze ~150 ms after the barline while only the active bar updates, with a 60 fps CSS-transform beat playhead synced to `BeatTimeline`.
+  - **M10c (Optional Future — MusicXML 4.0 Export):** Zero-dependency serializer (`<midi-unpitched> = GM + 1`) for opening transcribed takes in MuseScore 4.
 - [ ] **Deployment (Deferred — see [docs/DEPLOYMENT.md](DEPLOYMENT.md))**
   - Static GitHub Pages hosting with HTTPS under `drums.joekearney.co.uk` (canonical) and `drums.joekearney.ch` (301 redirect).
 - [ ] **Standalone Desktop & Multi-Channel Audio Routing (Deferred — see [docs/STANDALONE_DESKTOP.md](STANDALONE_DESKTOP.md))**
@@ -106,3 +110,8 @@ This document is the living source of truth for milestones, progress, and design
   1. **Consecutive phase-flip:** adjacent hits within `2.0` beats that switch sign across `0` with linear jump `|Δ%| ≥ 65%` of a subdivision, at least one hit near the outer edge (`≥ 35%`), and the paired hit `≥ 22%`. `− → +` classifies as `rushing-wrap`; `+ → −` classifies as `dragging-wrap`.
   2. **Per-bar bimodal edge clustering:** bars with `≥ 4` hits containing both an early edge hit (`≤ −38%`) and a late edge hit (`≥ +38%`), catching wrap-around even when a steady limb (e.g., hi-hat) lands near `0` between wrapped fill hits.
 - **Rationale:** Rushing past `−snapBoundary` (e.g. `−75 ms` at 100 BPM semiquavers) mathematically wraps onto the previous slot as `+60..+75 ms` late errors. Flagging these bars in `DriftTimelineSvg`, the Post-Take warning banner, and `OutlierInspector` (with dashed wrap connectors in the bar-zoom scatter) lets drummers immediately diagnose wrapped fills without risking false re-quantization on normal takes.
+
+### ADR-011: Played-Rhythm Drum Notation (`VexFlow v5 + Leland SMuFL` & Pure Bitmask Speller)
+
+- **Decision:** Implement M10 strictly as **played-rhythm transcription** (no pre-authored exercise library, MusicXML/GP import, or Phase 1 MusicXML export) using a 100% pure TypeScript `src/core/notation/` layer (exhaustive `12`-tick/beat bitmask rhythm speller + beat/bar `[unknown]` fallbacks) and a lazy-loaded `src/ui/notation/` per-bar `<DrumBarSvg>` adapter built on **VexFlow v5 (`vexflow/core`, MIT)** + MuseScore's **Leland SMuFL font (`.woff2`, SIL OFL 1.1)**. Show **timing-zone notehead colors (`early`/`on-time`/`late`) by default** with a monochrome toggle. Ship **M10a (Post-Take)** first and reuse `<DrumBarSvg>` for **M10b (Live-ish rolling bars)**; keep MusicXML 4.0 export as optional M10c.
+- **Rationale:** Reusing VexFlow v5 (`~100 KB` gzip, lazy-loaded) + Leland (`~50–90 KB`, SIL OFL 1.1) avoids GPLv3/WASM bloat (MuseScore WASM, Verovio) and unnecessary orchestral/chart engines (OSMD, alphaTab) while giving direct SVG DOM control for `data-theme` tokens, default timing-zone note coloring, and a 60 fps beat cursor. See [docs/NOTATION.md](NOTATION.md) for full spec, PAS mapping, and fallback rules.

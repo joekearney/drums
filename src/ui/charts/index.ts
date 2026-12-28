@@ -6,4 +6,5 @@ export {
   type HitStripLastReadout,
 } from './HitStripCanvas';
 export { TimingHistogramSvg, type TimingHistogramSvgProps } from './TimingHistogramSvg';
+export { VelocityHistogramSvg, type VelocityHistogramSvgProps } from './VelocityHistogramSvg';
 export type { HitStripPoint } from './themeColors';

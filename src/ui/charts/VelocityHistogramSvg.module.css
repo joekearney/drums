@@ -1,0 +1,149 @@
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  height: 100%;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.title {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--color-text-muted);
+}
+
+.splitReadout {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--color-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.svgFrame {
+  width: 100%;
+  flex: 1;
+  min-height: 196px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-inset);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.svgFrameCompact {
+  min-height: 144px;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.gridLine {
+  stroke: var(--color-border-subtle);
+  stroke-width: 1;
+}
+
+.baseline {
+  stroke: var(--color-border-default);
+  stroke-width: 1;
+}
+
+.barDefault {
+  fill: var(--color-dynamics-bar);
+  opacity: 0.9;
+}
+
+.barOnBeat {
+  fill: var(--color-dynamics-on-beat);
+  opacity: 0.92;
+}
+
+.barOffBeat {
+  fill: var(--color-dynamics-off-beat);
+  opacity: 0.88;
+}
+
+.barGhost {
+  fill: var(--color-dynamics-ghost);
+  opacity: 0.88;
+}
+
+.barAccent {
+  fill: var(--color-dynamics-accent);
+  opacity: 0.92;
+}
+
+.splitLine {
+  stroke: var(--color-dynamics-split);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  opacity: 0.85;
+}
+
+.iqrLine {
+  stroke: var(--color-text-secondary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+
+.iqrCap {
+  stroke: var(--color-text-secondary);
+  stroke-width: 1.25;
+  opacity: 0.5;
+}
+
+.medianDropLine {
+  stroke: var(--color-text-secondary);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  opacity: 0.35;
+}
+
+.medianDot {
+  fill: var(--color-text-primary);
+  opacity: 0.9;
+}
+
+.medianDotGhost {
+  fill: var(--color-dynamics-ghost);
+  opacity: 0.95;
+}
+
+.medianDotAccent {
+  fill: var(--color-dynamics-accent);
+  opacity: 0.95;
+}
+
+.iqrLabel {
+  fill: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.axisLabel {
+  fill: var(--color-text-faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.dynamicCaption {
+  fill: var(--color-text-faint);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-style: italic;
+  font-weight: 600;
+}

@@ -83,7 +83,7 @@ flowchart TD
   - `MidiClockOut` (M6): lookahead MIDI 1.0 clock master (`20 ms` interval / `80 ms` lookahead / `40 ms` start lead) transmitting `0xFA` (Start) + 24 PPQN `0xF8` (Timing Clock) + `0xFC` (Stop) over a selected `MidiTransport` output (auto-preferring V51/Roland). Anchors `BeatTimeline` on exact scheduled MIDI timestamps and supports phase-preserving mid-session BPM changes.
   - `MidiClockIn` (M6): strictly standard MIDI 1.0 clock follower (`0xFA` Start + 24 PPQN `0xF8` + `0xFC` Stop; ignores `0xFB` Continue). Uses origin-shifted OLS linear regression with step-change detection and proportional phase-error correction over `BeatTimeline` to stay locked on jittered incoming ticks. When free-running `0xF8` arrives without `0xFA`, reports `externalSyncStatus = 'free-running'` and live `detectedBpm` only — never starts `BeatTimeline`, emits beats, or enables quantization.
 
-### `src/core/timing` (Implemented in M4, extended in M5)
+### `src/core/timing` (Implemented in M4, extended in M5 & M7)
 
 - 100% pure TypeScript (zero DOM/Web API globals, zero `midi`/`clock`/`storage` imports, enforced by ESLint).
 - Input: `RawBeatHit` (`timestampMs`, `beatPosition`, `bpmAtHit`, `midiNote`, `velocity7`, `velocity14`, `hiHatCc4`, plus optional `groupId`, `padLabel`, `articulationId`).
@@ -99,6 +99,12 @@ flowchart TD
   - `computeGroupBreakdowns`: canonical group-order breakdown with stats, aligned `ms`/`%` histograms, and per-pad/articulation `PadBreakdown[]` drill-down.
   - `computeGrooveFillDiagnostics`: compares core groove (`kick`, `snare`, `hihat-stick`) vs. fills/accents (`toms`, `cymbals`), computes inter-group median spread, flags high-drift/likely-fill bars, and emits concise factual insights.
   - `detectWrapAround`: non-destructive snap-boundary wrap-around detector combining consecutive phase-flip checks and per-bar bimodal edge clustering (see ADR-010).
+- Velocity dynamics (`dynamics.ts`, M7):
+  - `effectiveVelocity` / `hasHiResVelocity`: uses continuous 14-bit `CC#88` resolution (`velocity14 / 128`) with 7-bit fallback.
+  - `computeDynamicsStats`: `min`, `max`, `mean`, `stdDev`, `median`, `q1`, `q3`, `iqr`, `cvPct`, `pctWithin10Vel`, and `hiResCount`.
+  - `detectDynamicLayers`: 1D Otsu-style two-cluster split enforcing minimum separation (`≥ 24`), variance explained (`≥ 0.75`), and valley sparsity (`≤ 0.10`) to distinguish intentional ghost + accent layers without false positives on broad uniform rolls.
+  - `computeBeatPositionDynamics`: compares main-beat hits (`gridIndex % subdivision === 0`) vs. off-beat subdivisions.
+  - `buildVelocityHistogram` & `analyzeDynamicsHits`: 32-bin (`0..128`, width `4`) velocity histograms with per-bin beat-role & layer tags, canonical group breakdowns, expandable per-pad drill-down, and factual insights.
 
 ### `src/core/storage` (Implemented in M5)
 
@@ -129,9 +135,15 @@ flowchart TD
 
 - **`localStorage`** (`LocalStorageSettingsStore`): unified preferences store preserving exact keys (`drums.clockPrefs.v1`, `drums.kitPrefs.v1`, `drums.practicePrefs.v1`) for clock mode/MIDI output/tempo/audio/latency (`clockMode` defaults to `'web-audio'`, `midiOutputId` defaults to `''` for backwards compatibility), kit profile/overrides, and practice display settings.
 
-### `src/ui/charts` (M4 & M5 Implemented)
+### `src/ui/charts` (M4, M5 & M7 Implemented)
 
 - `themeColors.ts`: reads semantic `--color-timing-*` and `--color-group-*` CSS tokens cleanly for canvas rendering.
 - `HitStripCanvas` (M4): optional (default on) frameless HTML5 `<canvas>` driven by `requestAnimationFrame` while running (pauses scrolling `1 s` after last hit; static frame when stopped) with DPR scaling, `ResizeObserver`, `data-theme` `MutationObserver`, round vertical axis labels, beat-aligned vertical gridlines (bold bar lines only when `accentDownbeat` is enabled), early/late color-matched horizontal musical boundaries, and hover/tap hit inspection tooltips.
 - `TimingHistogramSvg` (M4, extended M5): purpose-built React SVG symmetric histogram (`0` center, green `±10` good band in both `ms` and `%` modes, `[Q1, Q3]` IQR horizontal interval bar + Median tick, round axis ticks via `computeNiceAxisTicks`, early/late color-matched dashed musical boundaries, underflow/overflow edge pills, plus `compact`/`hideHeader`/`title` options for nested drill-down cards) accepting pure `HistogramData` props.
 - `DriftTimelineSvg` (M5): React SVG bar-by-bar drift timeline (median polyline + `[Q1, Q3]` whiskers, `±10` pocket band, likely-fill highlights, wrap-around warning halos/triangles, click-to-zoom bar columns) accepting pure `DriftPoint[]` props.
+- `VelocityHistogramSvg` (M7): React SVG `0–127` velocity distribution histogram with `pp..ff` markings supporting `'dynamic-layer'` (bimodal ghost vs. accent colouring, dashed split line, dual IQR whiskers), `'beat-role'` (stacked main-beat vs. off-beat bars), and `'default'` modes accepting pure `VelocityHistogramData` props.
+
+### Planned Notation Modules (M10 — see [docs/NOTATION.md](NOTATION.md))
+
+- `src/core/notation` _(planned — M10a)_: 100% pure TypeScript with the same ESLint purity constraints as `src/core/timing/**` (zero React, zero browser globals, zero `midi`/`clock`/`storage` imports; imports types only from `src/core/kit`, `src/core/timing`, and `TimeSignature` from `src/core/clock`). Houses `DrumVoiceId` PAS mapping, `12`-tick bitmask rhythm speller, `[unknown]` bar/beat fallback classifier, and `transcribeTakeToBars()`.
+- `src/ui/notation` _(planned — M10a/M10b)_: isolated React + CSS Modules + lazy-loaded VexFlow v5 (`vexflow/core`) + Leland SMuFL (`.woff2`) adapter rendering pure per-bar `<DrumBarSvg>` view-models with semantic `--color-*` tokens, default timing-zone notehead coloring (plus monochrome toggle), and (in M10b) a 60 fps CSS-transform beat playhead driven by `getBeatAtTimeMs(perfMs)`.

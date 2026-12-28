@@ -14,6 +14,7 @@ import {
   type UpdateTakeMetaPatch,
 } from '../core/storage';
 import {
+  analyzeDynamicsHits,
   analyzeTimingHits,
   classifyTimingZone,
   computeChartRangeMs,
@@ -28,9 +29,10 @@ import {
   type RawBeatHit,
   type SubdivisionGrid,
   type SubdivisionMode,
+  type VelocityHistogramColorMode,
 } from '../core/timing';
 import type { MidiSessionState } from '../app/useMidiSession';
-import { DriftTimelineSvg, TimingHistogramSvg } from './charts';
+import { DriftTimelineSvg, TimingHistogramSvg, VelocityHistogramSvg } from './charts';
 import { OutlierInspector } from './OutlierInspector';
 import styles from './PostTakeAnalysisPanel.module.css';
 
@@ -96,6 +98,9 @@ export function PostTakeAnalysisPanel({
   onExportTake,
   onDeleteTake,
 }: PostTakeAnalysisPanelProps) {
+  const [analysisTab, setAnalysisTab] = useState<'timing' | 'dynamics'>('timing');
+  const [velocityColorMode, setVelocityColorMode] =
+    useState<VelocityHistogramColorMode>('dynamic-layer');
   const [unit, setUnit] = useState<'ms' | 'pct'>('ms');
   const [titleDraft, setTitleDraft] = useState(take.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -237,6 +242,8 @@ export function PostTakeAnalysisPanel({
     terminology,
   ]);
 
+  const dynamics = useMemo(() => analyzeDynamicsHits(analysis.hits), [analysis.hits]);
+
   const { stats, detection } = analysis;
   const detectedLabel = getSubdivisionLabel(detection.subdivision, terminology);
   const unitSuffix = unit === 'pct' ? '%' : ' ms';
@@ -369,26 +376,50 @@ export function PostTakeAnalysisPanel({
 
         <div className={styles.controlsBar}>
           <div className={styles.controlGroup}>
-            <span className={styles.controlLabel}>Unit</span>
-            <div className={styles.segmented} role="group" aria-label="Timing unit">
+            <span className={styles.controlLabel}>View</span>
+            <div className={styles.segmented} role="group" aria-label="Analysis view">
               <button
                 type="button"
-                aria-pressed={unit === 'ms'}
-                onClick={() => setUnit('ms')}
-                className={`${styles.segBtn} ${unit === 'ms' ? styles.segBtnActive : ''}`}
+                aria-pressed={analysisTab === 'timing'}
+                onClick={() => setAnalysisTab('timing')}
+                className={`${styles.segBtn} ${analysisTab === 'timing' ? styles.segBtnActive : ''}`}
               >
-                ms
+                Timing
               </button>
               <button
                 type="button"
-                aria-pressed={unit === 'pct'}
-                onClick={() => setUnit('pct')}
-                className={`${styles.segBtn} ${unit === 'pct' ? styles.segBtnActive : ''}`}
+                aria-pressed={analysisTab === 'dynamics'}
+                onClick={() => setAnalysisTab('dynamics')}
+                className={`${styles.segBtn} ${analysisTab === 'dynamics' ? styles.segBtnActive : ''}`}
               >
-                % of subdivision
+                Dynamics
               </button>
             </div>
           </div>
+
+          {analysisTab === 'timing' && (
+            <div className={styles.controlGroup}>
+              <span className={styles.controlLabel}>Unit</span>
+              <div className={styles.segmented} role="group" aria-label="Timing unit">
+                <button
+                  type="button"
+                  aria-pressed={unit === 'ms'}
+                  onClick={() => setUnit('ms')}
+                  className={`${styles.segBtn} ${unit === 'ms' ? styles.segBtnActive : ''}`}
+                >
+                  ms
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={unit === 'pct'}
+                  onClick={() => setUnit('pct')}
+                  className={`${styles.segBtn} ${unit === 'pct' ? styles.segBtnActive : ''}`}
+                >
+                  % of subdivision
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className={styles.controlGroup}>
             <span className={styles.controlLabel}>Grid</span>
@@ -438,277 +469,571 @@ export function PostTakeAnalysisPanel({
         </div>
       </section>
 
-      {/* Full Stats Summary */}
-      <section className={styles.statsGrid} aria-label="Take timing statistics">
-        <div className={styles.statCard}>
-          <span className={styles.statLabel}>Median</span>
-          <span className={`${styles.statValue} ${medianToneClass ?? ''}`}>
-            {stats.count > 0 ? formatSigned(medianVal, unitSuffix) : '—'}
-          </span>
-        </div>
-        <div className={styles.statCard}>
-          <span className={styles.statLabel}>Mean</span>
-          <span className={styles.statValue}>
-            {stats.count > 0 ? formatSigned(meanVal, unitSuffix) : '—'}
-          </span>
-        </div>
-        <div className={styles.statCard}>
-          <span className={styles.statLabel}>Std dev</span>
-          <span className={styles.statValue}>
-            {stats.count > 0 ? `${stdDevVal.toFixed(1)}${unitSuffix}` : '—'}
-          </span>
-        </div>
-        <div className={styles.statCard}>
-          <span className={styles.statLabel}>IQR</span>
-          <span className={styles.statValue}>
-            {stats.count > 0 ? `${iqrVal.toFixed(1)}${unitSuffix}` : '—'}
-          </span>
-          {stats.count >= 2 && unit === 'ms' && (
-            <span className={styles.statSub}>
-              {formatSigned(stats.q1Ms, '')} .. {formatSigned(stats.q3Ms, ' ms')}
-            </span>
-          )}
-        </div>
-        <div className={styles.statCard}>
-          <span className={styles.statLabel}>Within ±10 ms</span>
-          <span className={styles.statValue}>
-            {stats.count > 0 ? `${Math.round(stats.pctWithin10ms)}%` : '—'}
-          </span>
-        </div>
-        <div className={styles.statCard}>
-          <span className={styles.statLabel}>Within ±20 ms</span>
-          <span className={styles.statValue}>
-            {stats.count > 0 ? `${Math.round(stats.pctWithin20ms)}%` : '—'}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() =>
-            inspectorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-          }
-          className={`${styles.statCard} ${styles.statCardButton}`}
-        >
-          <span className={styles.statLabel}>Outliers</span>
-          <span className={styles.statValue}>
-            {stats.count > 0 ? `${Math.round((stats.outlierCount / stats.count) * 100)}%` : '—'}
-          </span>
-          <span className={styles.statSub}>{stats.outlierCount} hits</span>
-        </button>
-      </section>
-
-      {/* Wrap-around flag banner */}
-      {wrapReport.hasWrapAround && (
-        <section className={styles.wrapBanner} role="status" aria-label="Wrap-around warning">
-          <p className={styles.wrapBannerTitle}>
-            Possible snap-boundary wrap-around detected in {wrapReport.flaggedBars.length}{' '}
-            {wrapReport.flaggedBars.length === 1 ? 'bar' : 'bars'}
-          </p>
-          <div className={styles.wrapList}>
-            {wrapReport.flaggedBars.map((flag) => (
-              <div key={flag.barIndex} className={styles.wrapItem}>
-                <span>
-                  <strong>Bar {flag.barIndex + 1}:</strong> {flag.reason}
-                  {flag.transitionCount > 0 ? ` (${flag.transitionCount} phase jump)` : ''}
+      {analysisTab === 'timing' ? (
+        <>
+          {/* Full Stats Summary */}
+          <section className={styles.statsGrid} aria-label="Take timing statistics">
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>Median</span>
+              <span className={`${styles.statValue} ${medianToneClass ?? ''}`}>
+                {stats.count > 0 ? formatSigned(medianVal, unitSuffix) : '—'}
+              </span>
+            </div>
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>Mean</span>
+              <span className={styles.statValue}>
+                {stats.count > 0 ? formatSigned(meanVal, unitSuffix) : '—'}
+              </span>
+            </div>
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>Std dev</span>
+              <span className={styles.statValue}>
+                {stats.count > 0 ? `${stdDevVal.toFixed(1)}${unitSuffix}` : '—'}
+              </span>
+            </div>
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>IQR</span>
+              <span className={styles.statValue}>
+                {stats.count > 0 ? `${iqrVal.toFixed(1)}${unitSuffix}` : '—'}
+              </span>
+              {stats.count >= 2 && unit === 'ms' && (
+                <span className={styles.statSub}>
+                  {formatSigned(stats.q1Ms, '')} .. {formatSigned(stats.q3Ms, ' ms')}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => jumpToInspectorBar(flag.barIndex)}
-                  className={styles.wrapInspectBtn}
-                >
-                  Inspect Bar {flag.barIndex + 1}
-                </button>
+              )}
+            </div>
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>Within ±10 ms</span>
+              <span className={styles.statValue}>
+                {stats.count > 0 ? `${Math.round(stats.pctWithin10ms)}%` : '—'}
+              </span>
+            </div>
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>Within ±20 ms</span>
+              <span className={styles.statValue}>
+                {stats.count > 0 ? `${Math.round(stats.pctWithin20ms)}%` : '—'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                inspectorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+              }
+              className={`${styles.statCard} ${styles.statCardButton}`}
+            >
+              <span className={styles.statLabel}>Outliers</span>
+              <span className={styles.statValue}>
+                {stats.count > 0 ? `${Math.round((stats.outlierCount / stats.count) * 100)}%` : '—'}
+              </span>
+              <span className={styles.statSub}>{stats.outlierCount} hits</span>
+            </button>
+          </section>
+
+          {/* Wrap-around flag banner */}
+          {wrapReport.hasWrapAround && (
+            <section className={styles.wrapBanner} role="status" aria-label="Wrap-around warning">
+              <p className={styles.wrapBannerTitle}>
+                Possible snap-boundary wrap-around detected in {wrapReport.flaggedBars.length}{' '}
+                {wrapReport.flaggedBars.length === 1 ? 'bar' : 'bars'}
+              </p>
+              <div className={styles.wrapList}>
+                {wrapReport.flaggedBars.map((flag) => (
+                  <div key={flag.barIndex} className={styles.wrapItem}>
+                    <span>
+                      <strong>Bar {flag.barIndex + 1}:</strong> {flag.reason}
+                      {flag.transitionCount > 0 ? ` (${flag.transitionCount} phase jump)` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => jumpToInspectorBar(flag.barIndex)}
+                      className={styles.wrapInspectBtn}
+                    >
+                      Inspect Bar {flag.barIndex + 1}
+                    </button>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Overall Distribution */}
-      <section className={styles.sectionCard}>
-        <TimingHistogramSvg
-          data={unit === 'pct' ? analysis.histogramPct : analysis.histogramMs}
-          boundaries={unit === 'ms' ? boundaries : []}
-        />
-      </section>
-
-      {/* Bar-by-Bar Drift Timeline */}
-      <section className={styles.sectionCard}>
-        <DriftTimelineSvg
-          points={analysis.driftByBar}
-          unit={unit}
-          selectedBarIndex={selectedBarIndex}
-          flaggedBarIndices={wrapReport.flaggedBarIndices}
-          fillBarIndices={fillBarIndices}
-          onSelectBar={(barIndex) => jumpToInspectorBar(barIndex)}
-        />
-      </section>
-
-      {/* Groove vs. Fill Diagnostics */}
-      {(grooveFill.grooveStats.count > 0 || grooveFill.fillStats.count > 0) && (
-        <section className={styles.sectionCard} aria-label="Groove vs. fill diagnostics">
-          <div className={styles.diagHeader}>
-            <h3 className={styles.sectionHeading}>Groove vs. fill diagnostics</h3>
-            {grooveFill.grooveMedianDeltaMs !== null && (
-              <span className={styles.statSub}>
-                Fill vs. groove delta: {formatSigned(grooveFill.grooveMedianDeltaMs, ' ms')}
-              </span>
-            )}
-          </div>
-
-          <div className={styles.diagCompareGrid}>
-            <div className={styles.diagTile}>
-              <span className={styles.diagTileTitle}>Core groove (kick, snare, hi-hat)</span>
-              <span className={styles.diagTileStats}>
-                {grooveFill.grooveStats.count > 0
-                  ? `${grooveFill.grooveStats.count} hits · median ${formatSigned(
-                      grooveFill.grooveStats.medianMs,
-                      ' ms',
-                    )} · std ${grooveFill.grooveStats.stdDevMs.toFixed(1)} · IQR ${grooveFill.grooveStats.iqrMs.toFixed(1)}`
-                  : 'No groove hits'}
-              </span>
-            </div>
-            <div className={styles.diagTile}>
-              <span className={styles.diagTileTitle}>Fills &amp; accents (toms, cymbals)</span>
-              <span className={styles.diagTileStats}>
-                {grooveFill.fillStats.count > 0
-                  ? `${grooveFill.fillStats.count} hits · median ${formatSigned(
-                      grooveFill.fillStats.medianMs,
-                      ' ms',
-                    )} · std ${grooveFill.fillStats.stdDevMs.toFixed(1)} · IQR ${grooveFill.fillStats.iqrMs.toFixed(1)}`
-                  : 'No tom or cymbal hits'}
-              </span>
-            </div>
-          </div>
-
-          {grooveFill.insights.length > 0 && (
-            <ul className={styles.insightList}>
-              {grooveFill.insights.map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-            </ul>
+            </section>
           )}
 
-          {grooveFill.highDriftBars.length > 0 && (
-            <div className={styles.driftChips}>
-              <span className={styles.controlLabel}>High-drift bars:</span>
-              {grooveFill.highDriftBars.slice(0, 10).map((b) => (
-                <button
-                  key={b.barIndex}
-                  type="button"
-                  onClick={() => jumpToInspectorBar(b.barIndex)}
-                  className={styles.driftChip}
-                >
-                  Bar {b.barIndex + 1} ({formatSigned(b.medianMs, ' ms')}
-                  {b.isLikelyFill ? ' · fill' : ''})
-                </button>
-              ))}
-            </div>
+          {/* Overall Distribution */}
+          <section className={styles.sectionCard}>
+            <TimingHistogramSvg
+              data={unit === 'pct' ? analysis.histogramPct : analysis.histogramMs}
+              boundaries={unit === 'ms' ? boundaries : []}
+            />
+          </section>
+
+          {/* Bar-by-Bar Drift Timeline */}
+          <section className={styles.sectionCard}>
+            <DriftTimelineSvg
+              points={analysis.driftByBar}
+              unit={unit}
+              selectedBarIndex={selectedBarIndex}
+              flaggedBarIndices={wrapReport.flaggedBarIndices}
+              fillBarIndices={fillBarIndices}
+              onSelectBar={(barIndex) => jumpToInspectorBar(barIndex)}
+            />
+          </section>
+
+          {/* Groove vs. Fill Diagnostics */}
+          {(grooveFill.grooveStats.count > 0 || grooveFill.fillStats.count > 0) && (
+            <section className={styles.sectionCard} aria-label="Groove vs. fill diagnostics">
+              <div className={styles.diagHeader}>
+                <h3 className={styles.sectionHeading}>Groove vs. fill diagnostics</h3>
+                {grooveFill.grooveMedianDeltaMs !== null && (
+                  <span className={styles.statSub}>
+                    Fill vs. groove delta: {formatSigned(grooveFill.grooveMedianDeltaMs, ' ms')}
+                  </span>
+                )}
+              </div>
+
+              <div className={styles.diagCompareGrid}>
+                <div className={styles.diagTile}>
+                  <span className={styles.diagTileTitle}>Core groove (kick, snare, hi-hat)</span>
+                  <span className={styles.diagTileStats}>
+                    {grooveFill.grooveStats.count > 0
+                      ? `${grooveFill.grooveStats.count} hits · median ${formatSigned(
+                          grooveFill.grooveStats.medianMs,
+                          ' ms',
+                        )} · std ${grooveFill.grooveStats.stdDevMs.toFixed(1)} · IQR ${grooveFill.grooveStats.iqrMs.toFixed(1)}`
+                      : 'No groove hits'}
+                  </span>
+                </div>
+                <div className={styles.diagTile}>
+                  <span className={styles.diagTileTitle}>Fills &amp; accents (toms, cymbals)</span>
+                  <span className={styles.diagTileStats}>
+                    {grooveFill.fillStats.count > 0
+                      ? `${grooveFill.fillStats.count} hits · median ${formatSigned(
+                          grooveFill.fillStats.medianMs,
+                          ' ms',
+                        )} · std ${grooveFill.fillStats.stdDevMs.toFixed(1)} · IQR ${grooveFill.fillStats.iqrMs.toFixed(1)}`
+                      : 'No tom or cymbal hits'}
+                  </span>
+                </div>
+              </div>
+
+              {grooveFill.insights.length > 0 && (
+                <ul className={styles.insightList}>
+                  {grooveFill.insights.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              )}
+
+              {grooveFill.highDriftBars.length > 0 && (
+                <div className={styles.driftChips}>
+                  <span className={styles.controlLabel}>High-drift bars:</span>
+                  {grooveFill.highDriftBars.slice(0, 10).map((b) => (
+                    <button
+                      key={b.barIndex}
+                      type="button"
+                      onClick={() => jumpToInspectorBar(b.barIndex)}
+                      className={styles.driftChip}
+                    >
+                      Bar {b.barIndex + 1} ({formatSigned(b.medianMs, ' ms')}
+                      {b.isLikelyFill ? ' · fill' : ''})
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
           )}
-        </section>
-      )}
 
-      {/* Outlier Inspection & Bar Zoom */}
-      <div ref={inspectorRef}>
-        <OutlierInspector
-          hits={analysis.hits}
-          beatsPerBar={beatsPerBar}
-          subdivision={detection.subdivision}
-          unit={unit}
-          chartRangeMs={analysis.histogramMs.range}
-          wrapReport={wrapReport}
-          selectedBarIndex={selectedBarIndex}
-          onSelectBar={setSelectedBarIndex}
-        />
-      </div>
+          {/* Outlier Inspection & Bar Zoom */}
+          <div ref={inspectorRef}>
+            <OutlierInspector
+              hits={analysis.hits}
+              beatsPerBar={beatsPerBar}
+              subdivision={detection.subdivision}
+              unit={unit}
+              chartRangeMs={analysis.histogramMs.range}
+              wrapReport={wrapReport}
+              selectedBarIndex={selectedBarIndex}
+              onSelectBar={setSelectedBarIndex}
+            />
+          </div>
 
-      {/* Per-Group Histograms with Expandable Per-Pad Drill-Down */}
-      {groupBreakdowns.length > 0 && (
-        <section aria-label="Per-group timing histograms">
-          <div className={styles.groupGrid}>
-            {groupBreakdowns.map((group) => {
-              const meta = getInstrumentGroup(group.groupId);
-              const isExpanded = expandedGroups.has(group.groupId);
-              const gMedian =
-                unit === 'pct' ? group.stats.medianPctOfSubdivision : group.stats.medianMs;
-              const gStd =
-                unit === 'pct' ? group.stats.stdDevPctOfSubdivision : group.stats.stdDevMs;
-              const gIqr = unit === 'pct' ? group.stats.iqrPctOfSubdivision : group.stats.iqrMs;
-              return (
-                <article key={group.groupId} className={styles.groupCard}>
-                  <div className={styles.groupCardHeader}>
-                    <div className={styles.groupTitleRow}>
-                      <span
-                        className={`${styles.groupSwatch} ${groupSwatchClass(group.groupId)}`}
+          {/* Per-Group Histograms with Expandable Per-Pad Drill-Down */}
+          {groupBreakdowns.length > 0 && (
+            <section aria-label="Per-group timing histograms">
+              <div className={styles.groupGrid}>
+                {groupBreakdowns.map((group) => {
+                  const meta = getInstrumentGroup(group.groupId);
+                  const isExpanded = expandedGroups.has(group.groupId);
+                  const gMedian =
+                    unit === 'pct' ? group.stats.medianPctOfSubdivision : group.stats.medianMs;
+                  const gStd =
+                    unit === 'pct' ? group.stats.stdDevPctOfSubdivision : group.stats.stdDevMs;
+                  const gIqr = unit === 'pct' ? group.stats.iqrPctOfSubdivision : group.stats.iqrMs;
+                  return (
+                    <article key={group.groupId} className={styles.groupCard}>
+                      <div className={styles.groupCardHeader}>
+                        <div className={styles.groupTitleRow}>
+                          <span
+                            className={`${styles.groupSwatch} ${groupSwatchClass(group.groupId)}`}
+                          />
+                          <span className={styles.groupName}>{meta.label}</span>
+                          <span className={styles.groupCount}>{group.stats.count} hits</span>
+                        </div>
+                        {group.pads.length > 1 && (
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            onClick={() => toggleGroupExpand(group.groupId)}
+                            className={styles.expandBtn}
+                          >
+                            {isExpanded ? 'Hide pads ▴' : `${group.pads.length} pads ▾`}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className={styles.groupStatsLine}>
+                        <span>Med {formatSigned(gMedian, unitSuffix)}</span>
+                        <span>
+                          Std {gStd.toFixed(1)}
+                          {unitSuffix}
+                        </span>
+                        <span>
+                          IQR {gIqr.toFixed(1)}
+                          {unitSuffix}
+                        </span>
+                        <span>±10ms {Math.round(group.stats.pctWithin10ms)}%</span>
+                      </div>
+
+                      <TimingHistogramSvg
+                        data={unit === 'pct' ? group.histogramPct : group.histogramMs}
+                        boundaries={unit === 'ms' ? boundaries : []}
+                        compact
+                        hideHeader
+                        ariaLabel={`${meta.label} timing histogram`}
                       />
-                      <span className={styles.groupName}>{meta.label}</span>
-                      <span className={styles.groupCount}>{group.stats.count} hits</span>
-                    </div>
-                    {group.pads.length > 1 && (
-                      <button
-                        type="button"
-                        aria-expanded={isExpanded}
-                        onClick={() => toggleGroupExpand(group.groupId)}
-                        className={styles.expandBtn}
-                      >
-                        {isExpanded ? 'Hide pads ▴' : `${group.pads.length} pads ▾`}
-                      </button>
-                    )}
-                  </div>
 
-                  <div className={styles.groupStatsLine}>
-                    <span>Med {formatSigned(gMedian, unitSuffix)}</span>
-                    <span>
-                      Std {gStd.toFixed(1)}
-                      {unitSuffix}
+                      {isExpanded && (
+                        <div className={styles.padList}>
+                          {group.pads.map((pad) => {
+                            const pMed =
+                              unit === 'pct'
+                                ? pad.stats.medianPctOfSubdivision
+                                : pad.stats.medianMs;
+                            const pStd =
+                              unit === 'pct'
+                                ? pad.stats.stdDevPctOfSubdivision
+                                : pad.stats.stdDevMs;
+                            return (
+                              <div key={pad.articulationId} className={styles.padCard}>
+                                <div className={styles.padHeader}>
+                                  <span className={styles.padName}>{pad.padLabel}</span>
+                                  <span className={styles.padMeta}>
+                                    {pad.stats.count} {pad.stats.count === 1 ? 'hit' : 'hits'} · Med{' '}
+                                    {formatSigned(pMed, unitSuffix)} · Std {pStd.toFixed(1)}
+                                    {unitSuffix}
+                                  </span>
+                                </div>
+                                <TimingHistogramSvg
+                                  data={unit === 'pct' ? pad.histogramPct : pad.histogramMs}
+                                  compact
+                                  hideHeader
+                                  ariaLabel={`${pad.padLabel} timing histogram`}
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </>
+      ) : (
+        <>
+          {/* Dynamics Stats Summary */}
+          <section className={styles.statsGrid} aria-label="Take velocity statistics">
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>Median</span>
+              <span className={styles.statValue}>
+                {dynamics.stats.count > 0 ? dynamics.stats.median.toFixed(1) : '—'}
+              </span>
+              {dynamics.stats.count > 0 && (
+                <span className={styles.statSub}>
+                  {dynamics.stats.hiResCount > 0 ? '14-bit CC#88' : '7-bit MIDI'}
+                </span>
+              )}
+            </div>
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>IQR</span>
+              <span className={styles.statValue}>
+                {dynamics.stats.count > 0 ? dynamics.stats.iqr.toFixed(1) : '—'}
+              </span>
+              {dynamics.stats.count >= 2 && (
+                <span className={styles.statSub}>
+                  {dynamics.stats.q1.toFixed(1)} .. {dynamics.stats.q3.toFixed(1)}
+                </span>
+              )}
+            </div>
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>Std dev</span>
+              <span className={styles.statValue}>
+                {dynamics.stats.count > 0 ? dynamics.stats.stdDev.toFixed(1) : '—'}
+              </span>
+            </div>
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>Within ±10 vel</span>
+              <span className={styles.statValue}>
+                {dynamics.stats.count > 0 ? `${Math.round(dynamics.stats.pctWithin10Vel)}%` : '—'}
+              </span>
+            </div>
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>CV</span>
+              <span className={styles.statValue}>
+                {dynamics.stats.count > 0 ? `${dynamics.stats.cvPct.toFixed(1)}%` : '—'}
+              </span>
+            </div>
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>Range</span>
+              <span className={styles.statValue}>
+                {dynamics.stats.count > 0
+                  ? `${Math.round(dynamics.stats.min)}–${Math.round(dynamics.stats.max)}`
+                  : '—'}
+              </span>
+            </div>
+            <div className={styles.statCard}>
+              <span className={styles.statLabel}>Beat contrast</span>
+              <span className={styles.statValue}>
+                {dynamics.beatPosition.medianDelta !== null
+                  ? formatSigned(dynamics.beatPosition.medianDelta, '')
+                  : '—'}
+              </span>
+              {dynamics.beatPosition.medianDelta !== null && (
+                <span className={styles.statSub}>on − off vel</span>
+              )}
+            </div>
+          </section>
+
+          {/* Overall Velocity Histogram */}
+          <section className={styles.sectionCard}>
+            <div className={styles.dynamicsChartHeader}>
+              <div className={styles.controlGroup}>
+                <span className={styles.controlLabel}>Colour by</span>
+                <div className={styles.segmented} role="group" aria-label="Velocity bar colouring">
+                  <button
+                    type="button"
+                    aria-pressed={velocityColorMode === 'dynamic-layer'}
+                    onClick={() => setVelocityColorMode('dynamic-layer')}
+                    className={`${styles.segBtn} ${
+                      velocityColorMode === 'dynamic-layer' ? styles.segBtnActive : ''
+                    }`}
+                  >
+                    Dynamic layers
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={velocityColorMode === 'beat-role'}
+                    onClick={() => setVelocityColorMode('beat-role')}
+                    className={`${styles.segBtn} ${
+                      velocityColorMode === 'beat-role' ? styles.segBtnActive : ''
+                    }`}
+                  >
+                    Beats vs. off-beats
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={velocityColorMode === 'default'}
+                    onClick={() => setVelocityColorMode('default')}
+                    className={`${styles.segBtn} ${
+                      velocityColorMode === 'default' ? styles.segBtnActive : ''
+                    }`}
+                  >
+                    All
+                  </button>
+                </div>
+              </div>
+
+              <div className={styles.dynamicsLegend}>
+                {velocityColorMode === 'beat-role' ? (
+                  <>
+                    <span className={styles.legendItem}>
+                      <span className={`${styles.legendSwatch} ${styles.legendSwatchOnBeat}`} />
+                      Main beats
                     </span>
-                    <span>
-                      IQR {gIqr.toFixed(1)}
-                      {unitSuffix}
+                    <span className={styles.legendItem}>
+                      <span className={`${styles.legendSwatch} ${styles.legendSwatchOffBeat}`} />
+                      Off-beats
                     </span>
-                    <span>±10ms {Math.round(group.stats.pctWithin10ms)}%</span>
-                  </div>
+                  </>
+                ) : velocityColorMode === 'dynamic-layer' &&
+                  dynamics.histogram.layerSplit.isBimodal ? (
+                  <>
+                    <span className={styles.legendItem}>
+                      <span className={`${styles.legendSwatch} ${styles.legendSwatchGhost}`} />
+                      Ghost
+                    </span>
+                    <span className={styles.legendItem}>
+                      <span className={`${styles.legendSwatch} ${styles.legendSwatchAccent}`} />
+                      Accent
+                    </span>
+                  </>
+                ) : null}
+              </div>
+            </div>
 
-                  <TimingHistogramSvg
-                    data={unit === 'pct' ? group.histogramPct : group.histogramMs}
-                    boundaries={unit === 'ms' ? boundaries : []}
-                    compact
-                    hideHeader
-                    ariaLabel={`${meta.label} timing histogram`}
-                  />
+            <VelocityHistogramSvg data={dynamics.histogram} colorMode={velocityColorMode} />
+          </section>
 
-                  {isExpanded && (
-                    <div className={styles.padList}>
-                      {group.pads.map((pad) => {
-                        const pMed =
-                          unit === 'pct' ? pad.stats.medianPctOfSubdivision : pad.stats.medianMs;
-                        const pStd =
-                          unit === 'pct' ? pad.stats.stdDevPctOfSubdivision : pad.stats.stdDevMs;
-                        return (
-                          <div key={pad.articulationId} className={styles.padCard}>
-                            <div className={styles.padHeader}>
-                              <span className={styles.padName}>{pad.padLabel}</span>
-                              <span className={styles.padMeta}>
-                                {pad.stats.count} {pad.stats.count === 1 ? 'hit' : 'hits'} · Med{' '}
-                                {formatSigned(pMed, unitSuffix)} · Std {pStd.toFixed(1)}
-                                {unitSuffix}
-                              </span>
+          {/* Pattern-Aware Dynamics Diagnostics */}
+          <section className={styles.sectionCard} aria-label="Pattern-aware dynamics diagnostics">
+            <div className={styles.diagHeader}>
+              <h3 className={styles.sectionHeading}>Pattern-aware dynamics</h3>
+              {dynamics.beatPosition.medianDelta !== null && (
+                <span className={styles.statSub}>
+                  Main vs. off-beat delta: {formatSigned(dynamics.beatPosition.medianDelta, ' vel')}
+                </span>
+              )}
+            </div>
+
+            <div className={styles.diagCompareGrid}>
+              <div className={styles.diagTile}>
+                <span className={styles.diagTileTitle}>Main beats (1, 2, 3, 4)</span>
+                <span className={styles.diagTileStats}>
+                  {dynamics.beatPosition.onBeatStats.count > 0
+                    ? `${dynamics.beatPosition.onBeatStats.count} hits · med ${dynamics.beatPosition.onBeatStats.median.toFixed(1)} · IQR ${dynamics.beatPosition.onBeatStats.iqr.toFixed(1)} · ±10 vel ${Math.round(dynamics.beatPosition.onBeatStats.pctWithin10Vel)}%`
+                    : 'No main-beat hits'}
+                </span>
+              </div>
+              <div className={styles.diagTile}>
+                <span className={styles.diagTileTitle}>Off-beats / subdivisions</span>
+                <span className={styles.diagTileStats}>
+                  {dynamics.beatPosition.offBeatStats.count > 0
+                    ? `${dynamics.beatPosition.offBeatStats.count} hits · med ${dynamics.beatPosition.offBeatStats.median.toFixed(1)} · IQR ${dynamics.beatPosition.offBeatStats.iqr.toFixed(1)} · ±10 vel ${Math.round(dynamics.beatPosition.offBeatStats.pctWithin10Vel)}%`
+                    : 'No off-beat hits'}
+                </span>
+              </div>
+            </div>
+
+            {dynamics.histogram.layerSplit.isBimodal &&
+              dynamics.histogram.layerSplit.ghostStats &&
+              dynamics.histogram.layerSplit.accentStats && (
+                <div className={styles.layerSummaryLine}>
+                  <span>
+                    Ghost med {dynamics.histogram.layerSplit.ghostStats.median.toFixed(1)} (IQR{' '}
+                    {dynamics.histogram.layerSplit.ghostStats.iqr.toFixed(1)},{' '}
+                    {dynamics.histogram.layerSplit.ghostStats.count} hits)
+                  </span>
+                  <span>
+                    Accent med {dynamics.histogram.layerSplit.accentStats.median.toFixed(1)} (IQR{' '}
+                    {dynamics.histogram.layerSplit.accentStats.iqr.toFixed(1)},{' '}
+                    {dynamics.histogram.layerSplit.accentStats.count} hits)
+                  </span>
+                  <span>Δ {dynamics.histogram.layerSplit.separation.toFixed(1)} vel</span>
+                </div>
+              )}
+
+            {dynamics.insights.length > 0 && (
+              <ul className={styles.insightList}>
+                {dynamics.insights.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* Per-Group Velocity Histograms with Expandable Per-Pad Drill-Down */}
+          {dynamics.groups.length > 0 && (
+            <section aria-label="Per-group velocity histograms">
+              <div className={styles.groupGrid}>
+                {dynamics.groups.map((group) => {
+                  const meta = getInstrumentGroup(group.groupId);
+                  const isExpanded = expandedGroups.has(group.groupId);
+                  const split = group.histogram.layerSplit;
+                  return (
+                    <article key={group.groupId} className={styles.groupCard}>
+                      <div className={styles.groupCardHeader}>
+                        <div className={styles.groupTitleRow}>
+                          <span
+                            className={`${styles.groupSwatch} ${groupSwatchClass(group.groupId)}`}
+                          />
+                          <span className={styles.groupName}>{meta.label}</span>
+                          <span className={styles.groupCount}>{group.stats.count} hits</span>
+                          {split.isBimodal && (
+                            <span className={styles.bimodalBadge}>Ghost + Accent</span>
+                          )}
+                        </div>
+                        {group.pads.length > 1 && (
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            onClick={() => toggleGroupExpand(group.groupId)}
+                            className={styles.expandBtn}
+                          >
+                            {isExpanded ? 'Hide pads ▴' : `${group.pads.length} pads ▾`}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className={styles.groupStatsLine}>
+                        <span>Med {group.stats.median.toFixed(1)}</span>
+                        <span>IQR {group.stats.iqr.toFixed(1)}</span>
+                        <span>±10 vel {Math.round(group.stats.pctWithin10Vel)}%</span>
+                        {group.beatPosition.medianDelta !== null && (
+                          <span>Δ beats {formatSigned(group.beatPosition.medianDelta, '')}</span>
+                        )}
+                      </div>
+
+                      {split.isBimodal && split.ghostStats && split.accentStats && (
+                        <div className={styles.layerSubLine}>
+                          Ghost med {split.ghostStats.median.toFixed(1)} (IQR{' '}
+                          {split.ghostStats.iqr.toFixed(1)}) · Accent med{' '}
+                          {split.accentStats.median.toFixed(1)} (IQR{' '}
+                          {split.accentStats.iqr.toFixed(1)})
+                        </div>
+                      )}
+
+                      <VelocityHistogramSvg
+                        data={group.histogram}
+                        colorMode={velocityColorMode}
+                        compact
+                        hideHeader
+                        ariaLabel={`${meta.label} velocity histogram`}
+                      />
+
+                      {isExpanded && (
+                        <div className={styles.padList}>
+                          {group.pads.map((pad) => (
+                            <div key={pad.articulationId} className={styles.padCard}>
+                              <div className={styles.padHeader}>
+                                <span className={styles.padName}>
+                                  {pad.padLabel}
+                                  {pad.histogram.layerSplit.isBimodal && (
+                                    <span className={styles.bimodalBadge}>Ghost + Accent</span>
+                                  )}
+                                </span>
+                                <span className={styles.padMeta}>
+                                  {pad.stats.count} {pad.stats.count === 1 ? 'hit' : 'hits'} · Med{' '}
+                                  {pad.stats.median.toFixed(1)} · IQR {pad.stats.iqr.toFixed(1)} ·
+                                  ±10 vel {Math.round(pad.stats.pctWithin10Vel)}%
+                                </span>
+                              </div>
+                              <VelocityHistogramSvg
+                                data={pad.histogram}
+                                colorMode={velocityColorMode}
+                                compact
+                                hideHeader
+                                ariaLabel={`${pad.padLabel} velocity histogram`}
+                              />
                             </div>
-                            <TimingHistogramSvg
-                              data={unit === 'pct' ? pad.histogramPct : pad.histogramMs}
-                              compact
-                              hideHeader
-                              ariaLabel={`${pad.padLabel} timing histogram`}
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        </section>
+                          ))}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </>
       )}
 
       {/* Session Metadata & MIDI Mapping Suffix */}

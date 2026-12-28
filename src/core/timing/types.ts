@@ -190,3 +190,86 @@ export interface TimingAnalysis {
   readonly histogramPct: HistogramData;
   readonly driftByBar: readonly DriftPoint[];
 }
+
+export type VelocityDynamicLayer = 'uniform' | 'ghost' | 'accent';
+export type VelocityHistogramColorMode = 'default' | 'beat-role' | 'dynamic-layer';
+
+export interface DynamicsStats {
+  readonly count: number;
+  readonly hiResCount: number;
+  readonly min: number;
+  readonly max: number;
+  readonly mean: number;
+  readonly stdDev: number;
+  readonly median: number;
+  readonly q1: number;
+  readonly q3: number;
+  readonly iqr: number;
+  readonly cvPct: number;
+  readonly pctWithin10Vel: number;
+}
+
+export interface DynamicLayerSplit {
+  readonly isBimodal: boolean;
+  readonly splitVelocity: number | null;
+  readonly separation: number;
+  readonly varianceExplained: number;
+  readonly ghostStats: DynamicsStats | null;
+  readonly accentStats: DynamicsStats | null;
+}
+
+export interface BeatPositionDynamics {
+  readonly onBeatStats: DynamicsStats;
+  readonly offBeatStats: DynamicsStats;
+  readonly medianDelta: number | null;
+}
+
+export interface VelocityHistogramBin {
+  readonly min: number;
+  readonly max: number;
+  readonly center: number;
+  readonly count: number;
+  readonly fraction: number;
+  readonly onBeatCount: number;
+  readonly offBeatCount: number;
+  readonly layer: VelocityDynamicLayer;
+}
+
+export interface VelocityHistogramData {
+  readonly binWidth: number;
+  readonly bins: readonly VelocityHistogramBin[];
+  readonly maxBinCount: number;
+  readonly totalCount: number;
+  readonly mean: number;
+  readonly stdDev: number;
+  readonly median: number;
+  readonly q1: number;
+  readonly q3: number;
+  readonly layerSplit: DynamicLayerSplit;
+}
+
+export interface PadDynamicsBreakdown {
+  readonly articulationId: string;
+  readonly padLabel: string;
+  readonly midiNotes: readonly number[];
+  readonly groupId: InstrumentGroupId;
+  readonly stats: DynamicsStats;
+  readonly beatPosition: BeatPositionDynamics;
+  readonly histogram: VelocityHistogramData;
+}
+
+export interface GroupDynamicsBreakdown {
+  readonly groupId: InstrumentGroupId;
+  readonly stats: DynamicsStats;
+  readonly beatPosition: BeatPositionDynamics;
+  readonly histogram: VelocityHistogramData;
+  readonly pads: readonly PadDynamicsBreakdown[];
+}
+
+export interface DynamicsAnalysis {
+  readonly stats: DynamicsStats;
+  readonly beatPosition: BeatPositionDynamics;
+  readonly histogram: VelocityHistogramData;
+  readonly groups: readonly GroupDynamicsBreakdown[];
+  readonly insights: readonly string[];
+}
