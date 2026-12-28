@@ -102,6 +102,7 @@ export interface StoredPracticePreferences {
   readonly subdivisionMode: SubdivisionMode;
   readonly countInEnabled: boolean;
   readonly showHitStrip: boolean;
+  readonly showLiveNotation: boolean;
   readonly terminology: NoteTerminology;
   readonly rollingWindowSec: RollingWindowSec;
 }

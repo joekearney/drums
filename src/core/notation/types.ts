@@ -133,3 +133,30 @@ export interface TranscribeOptions {
   readonly wrapReport?: WrapAroundReport;
   readonly maxBarOutlierRatio?: number;
 }
+
+export interface RollingNotationOptions {
+  readonly timeSignature: TimeSignature;
+  readonly subdivision: SubdivisionGrid;
+  readonly windowBars: number;
+  readonly currentTakeBeat: number;
+  readonly beatDurationMs: number;
+  readonly isRunning: boolean;
+  readonly settleGraceMs?: number;
+  readonly maxBarOutlierRatio?: number;
+}
+
+export interface RollingNotationBarSlot {
+  readonly barIndex: number;
+  readonly isFrozen: boolean;
+  readonly isActive: boolean;
+  readonly bar: DrumBar;
+}
+
+export interface RollingNotationWindow {
+  readonly isCountingIn: boolean;
+  readonly activeBarIndex: number;
+  readonly startBarIndex: number;
+  readonly windowBars: number;
+  readonly frozenBeforeBarIndex: number;
+  readonly slots: readonly RollingNotationBarSlot[];
+}

@@ -277,6 +277,25 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
 
           <div className={styles.row}>
             <div className={styles.labelGroup}>
+              <span className={styles.label}>Live sheet music</span>
+              <span className={styles.hint}>
+                Rolling 2–4 bar played notation with beat playhead
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-pressed={practice.showLiveNotation}
+              onClick={() => practice.setShowLiveNotation(!practice.showLiveNotation)}
+              className={`${styles.toggleBtn} ${
+                practice.showLiveNotation ? styles.toggleBtnOn : ''
+              }`}
+            >
+              {practice.showLiveNotation ? 'On' : 'Off'}
+            </button>
+          </div>
+
+          <div className={styles.row}>
+            <div className={styles.labelGroup}>
               <span className={styles.label}>Terminology</span>
               <span className={styles.hint}>Quaver / Semiquaver vs 8th / 16th</span>
             </div>

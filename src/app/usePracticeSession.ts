@@ -71,6 +71,8 @@ export interface PracticeSessionState {
   readonly setCountInEnabled: (enabled: boolean) => void;
   readonly showHitStrip: boolean;
   readonly setShowHitStrip: (show: boolean) => void;
+  readonly showLiveNotation: boolean;
+  readonly setShowLiveNotation: (show: boolean) => void;
   readonly terminology: NoteTerminology;
   readonly setTerminology: (terminology: NoteTerminology) => void;
   readonly rollingWindowSec: RollingWindowSec;
@@ -87,6 +89,12 @@ export interface PracticeSessionState {
   readonly stopTimeMs: number | null;
   readonly wakeLock: WakeLockState;
   readonly currentTakeId: string;
+  readonly getTakeBeatAtTimeMs: (perfMs: number) => {
+    readonly takeBeatPosition: number;
+    readonly beatDurationMs: number;
+    readonly beatsPerBar: number;
+    readonly isRunning: boolean;
+  };
   readonly buildStoredTakeSnapshot: () => StoredTake | null;
   readonly clearTake: () => void;
   readonly buildDebugReport: () => string;
@@ -136,6 +144,7 @@ export function usePracticeSession(
   );
   const [countInEnabled, setCountInEnabled] = useState<boolean>(initialPrefs.countInEnabled);
   const [showHitStrip, setShowHitStrip] = useState<boolean>(initialPrefs.showHitStrip);
+  const [showLiveNotation, setShowLiveNotation] = useState<boolean>(initialPrefs.showLiveNotation);
   const [terminology, setTerminology] = useState<NoteTerminology>(initialPrefs.terminology);
   const [rollingWindowSec, setRollingWindowSec] = useState<RollingWindowSec>(
     initialPrefs.rollingWindowSec,
@@ -219,10 +228,18 @@ export function usePracticeSession(
       subdivisionMode,
       countInEnabled,
       showHitStrip,
+      showLiveNotation,
       terminology,
       rollingWindowSec,
     });
-  }, [subdivisionMode, countInEnabled, showHitStrip, terminology, rollingWindowSec]);
+  }, [
+    subdivisionMode,
+    countInEnabled,
+    showHitStrip,
+    showLiveNotation,
+    terminology,
+    rollingWindowSec,
+  ]);
 
   useEffect(() => {
     const wasRunning = prevRunningRef.current;
@@ -398,6 +415,16 @@ export function usePracticeSession(
     clock.timeSignature.numerator,
   ]);
 
+  const getTakeBeatAtTimeMs = useCallback((perfMs: number) => {
+    const snap = getBeatAtTimestampRef.current(perfMs);
+    return {
+      takeBeatPosition: snap.beatPosition - activeCountInBeatsRef.current,
+      beatDurationMs: snap.beatDurationMs,
+      beatsPerBar: snap.timeSignature.numerator,
+      isRunning: snap.isRunning,
+    };
+  }, []);
+
   const clearTake = useCallback(() => {
     const nextId = createTakeId();
     activeTakeIdRef.current = nextId;
@@ -449,6 +476,7 @@ export function usePracticeSession(
       practice: {
         subdivisionMode,
         countInEnabled,
+        showLiveNotation,
         totalRecordedHits: recordedHits.length,
         excludedHitCount,
         detection: {
@@ -518,6 +546,7 @@ export function usePracticeSession(
     midi.inputs,
     midi.selectedInputId,
     recordedHits,
+    showLiveNotation,
     subdivisionMode,
   ]);
 
@@ -528,6 +557,8 @@ export function usePracticeSession(
     setCountInEnabled,
     showHitStrip,
     setShowHitStrip,
+    showLiveNotation,
+    setShowLiveNotation,
     terminology,
     setTerminology,
     rollingWindowSec,
@@ -544,6 +575,7 @@ export function usePracticeSession(
     stopTimeMs,
     wakeLock,
     currentTakeId,
+    getTakeBeatAtTimeMs,
     buildStoredTakeSnapshot,
     clearTake,
     buildDebugReport,

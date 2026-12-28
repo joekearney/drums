@@ -1,6 +1,6 @@
 # Played-Rhythm Drum Notation
 
-> **Status:** M10a (Post-Take Bar Transcription) **implemented**; M10b (Live-ish Rolling Bars) and M10c (MusicXML 4.0 export) remain planned.
+> **Status:** M10a (Post-Take Bar Transcription) and M10b (Live-ish Rolling Bars) **implemented**; M10c (MusicXML 4.0 export) remains planned.
 
 ## Scope & Non-Goals
 
@@ -111,7 +111,7 @@ Because drum hits are impulses (zero sustain) and `src/core/timing` already snap
 
 ## Styling & Interaction
 
-- **Timing-zone coloring enabled by default:** Noteheads render using semantic CSS tokens (`--color-notation-early`, `--color-notation-on-time`, `--color-notation-late`, plus outlier ring/badge indicator), with a toggle to switch to **Monochrome** sheet music.
+- **Timing-zone coloring enabled by default:** Early notes render blue (`--color-notation-early`), **on-time notes render black ink (`--color-notation-on-time: #0f172a`)** so color only flags timing deviations, and late notes render orange (`--color-notation-late`), plus dashed outlier rings and a toggle to switch to **Monochrome** sheet music.
 - **Paper surface default (M10a):** Sheet music renders on a white paper surface (`--color-notation-paper: #ffffff`) with dark ink and high-contrast timing-zone notehead colors by default; dark-mode sheet music styling is deferred for a follow-up pass. Note that VexFlow v5 renders Leland SMuFL glyphs as SVG `<text>` elements, so CSS rules apply `fill` to both `text` and `path` (keeping `stroke: none` on `<text>`).
 - **Tooltips / inspection:** Hovering or tapping a notehead displays exact `±ms`, `% of subdivision`, `velocity7`, pad label, and `hiHatCc4` (matching `HitStripCanvas` inspection behavior).
 - **Theme safety:** Zero hardcoded palette hex values in `src/ui/notation/*.module.css` or SVG attributes; adapts automatically via semantic `--color-notation-*` tokens in [src/styles/tokens.css](../src/styles/tokens.css).

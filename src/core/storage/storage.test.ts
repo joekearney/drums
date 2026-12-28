@@ -476,10 +476,26 @@ describe('LocalStorageSettingsStore', () => {
       terminology: 'us',
       rollingWindowSec: 60,
       subdivisionMode: 3,
+      showLiveNotation: true,
     });
     expect(store.loadPracticePreferences().terminology).toBe('us');
     expect(store.loadPracticePreferences().rollingWindowSec).toBe(60);
     expect(store.loadPracticePreferences().subdivisionMode).toBe(3);
+    expect(store.loadPracticePreferences().showLiveNotation).toBe(true);
+
+    // Legacy drums.practicePrefs.v1 without showLiveNotation defaults safely to false.
+    kv.setItem(
+      PRACTICE_PREFS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: 1,
+        subdivisionMode: 'auto',
+        countInEnabled: false,
+        showHitStrip: true,
+        terminology: 'uk',
+        rollingWindowSec: 30,
+      }),
+    );
+    expect(store.loadPracticePreferences().showLiveNotation).toBe(false);
 
     // Corrupt entries should fall back cleanly to defaults.
     kv.setItem(CLOCK_PREFS_STORAGE_KEY, '{bad json');

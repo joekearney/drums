@@ -46,6 +46,7 @@ export const DEFAULT_PRACTICE_PREFERENCES: StoredPracticePreferences = {
   subdivisionMode: 'auto',
   countInEnabled: false,
   showHitStrip: true,
+  showLiveNotation: false,
   terminology: 'uk',
   rollingWindowSec: 30,
 };
@@ -221,6 +222,10 @@ export class LocalStorageSettingsStore {
         typeof obj.showHitStrip === 'boolean'
           ? obj.showHitStrip
           : DEFAULT_PRACTICE_PREFERENCES.showHitStrip,
+      showLiveNotation:
+        typeof obj.showLiveNotation === 'boolean'
+          ? obj.showLiveNotation
+          : DEFAULT_PRACTICE_PREFERENCES.showLiveNotation,
       terminology: isValidTerminology(obj.terminology)
         ? obj.terminology
         : DEFAULT_PRACTICE_PREFERENCES.terminology,

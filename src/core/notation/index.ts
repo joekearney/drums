@@ -28,8 +28,17 @@ export {
   DEFAULT_MAX_BAR_OUTLIER_RATIO,
   FLAM_MAX_GAP_MS,
   FLAM_MIN_GAP_MS,
+  createEmptyTranscribedBar,
+  transcribeSingleBar,
   transcribeTakeToBars,
 } from './transcriber';
+export {
+  DEFAULT_SETTLE_GRACE_MS,
+  buildRollingNotationWindow,
+  computeRollingWindowBounds,
+  type RollingWindowBounds,
+  type RollingWindowBoundsInput,
+} from './rollingWindow';
 export type {
   DrumBar,
   DrumBeatSlot,
@@ -42,6 +51,9 @@ export type {
   DrumVoiceId,
   DrumVoiceSpec,
   NoteDurationCode,
+  RollingNotationBarSlot,
+  RollingNotationOptions,
+  RollingNotationWindow,
   TranscribeOptions,
   TranscribedDrumBar,
   TupletSpec,

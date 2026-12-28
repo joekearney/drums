@@ -4,6 +4,7 @@ import type { ClockControllerState } from '../app/useClock';
 import type { RollingWindowSec } from '../core/storage';
 import type { PracticeSessionState } from '../app/usePracticeSession';
 import { HitStripCanvas, TimingHistogramSvg, type HitStripBeatSnapshot } from './charts';
+import { LiveNotationStrip } from './notation';
 import styles from './LivePracticePanel.module.css';
 
 export interface LivePracticePanelProps {
@@ -58,6 +59,19 @@ export function LivePracticePanel({
                 }
               : null
           }
+        />
+      )}
+
+      {practice.showLiveNotation && (
+        <LiveNotationStrip
+          hits={analysis.hits}
+          takeId={practice.currentTakeId}
+          timeSignature={clock.timeSignature}
+          subdivision={detection.subdivision}
+          isRunning={clock.isRunning}
+          isCountingIn={practice.isCountingIn}
+          getTakeBeatAtTimeMs={practice.getTakeBeatAtTimeMs}
+          fallbackBpm={clock.bpm}
         />
       )}
 

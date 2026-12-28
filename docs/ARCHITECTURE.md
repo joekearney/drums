@@ -147,16 +147,18 @@ flowchart TD
 - `DriftTimelineSvg` (M5): React SVG bar-by-bar drift timeline (median polyline + `[Q1, Q3]` whiskers, `±10` pocket band, likely-fill highlights, wrap-around warning halos/triangles, click-to-zoom bar columns) accepting pure `DriftPoint[]` props.
 - `VelocityHistogramSvg` (M7): React SVG `0–127` velocity distribution histogram with `pp..ff` markings supporting `'dynamic-layer'` (bimodal ghost vs. accent colouring, dashed split line, dual IQR whiskers), `'beat-role'` (stacked main-beat vs. off-beat bars), and `'default'` modes accepting pure `VelocityHistogramData` props.
 
-### `src/core/notation` & `src/ui/notation` (M10a Implemented)
+### `src/core/notation` & `src/ui/notation` (M10a & M10b Implemented)
 
 - `src/core/notation/` (100% pure TS, zero browser globals, type-only `TimeSignature` from `core/clock`):
   - `voiceMap.ts`: `DrumVoiceId` PAS 5-line mapping covering `roland-v51-td516` and `general-midi-drums`, ghost (`velocity7 < 35`), accent (`velocity7 > 105`), and hi-hat open/closed (`hiHatCc4`) inference.
   - `speller.ts`: integer 12-tick/beat exhaustive bitmask tables (`STRAIGHT_4_SLOT_TABLE`, `TRIPLET_3_SLOT_TABLE`, `HALF_BEAT_TRIPLET_3_SLOT_TABLE`, `SIX_EIGHT_3_SLOT_TABLE`, `EIGHTH_2_SLOT_TABLE`, `EIGHTH_4_SLOT_TABLE`), `spellQuarterBeat`, `spellSixEightGroup`, and mid-bar-safe `mergeEmptyBeatRests`.
-  - `transcriber.ts`: `transcribeTakeToBars()` handling `3/4, 4/4, 5/4, 6/8`, two-voice (`hands`/`feet`) chord merging, tight same-pad flam collapse (`10–35 ms`), beat-level `[?]` fallbacks (`3+` collisions / beat scatter), and bar-level `unknown-bar` fallbacks (heavy wrap-around / `> 40%` outliers).
+  - `transcriber.ts`: `transcribeSingleBar()`, `createEmptyTranscribedBar()`, and `transcribeTakeToBars()` handling `3/4, 4/4, 5/4, 6/8`, two-voice (`hands`/`feet`) chord merging, tight same-pad flam collapse (`10–35 ms`), beat-level `[?]` fallbacks (`3+` collisions / beat scatter), and bar-level `unknown-bar` fallbacks (heavy wrap-around / `> 40%` outliers).
+  - `rollingWindow.ts` (M10b): `computeRollingWindowBounds()` & `buildRollingNotationWindow()` partitioning live `QuantizedHit[]` into a 2–4 bar rolling window with a `150 ms` settling grace window past each barline, caching frozen completed `DrumBar` instances and supporting count-in negative beats.
 - `src/ui/notation/`:
   - `vexflowLoader.ts`: cached dynamic `import('vexflow/core')` + bundled `@vexflow-fonts/leland/leland.woff2?url` loader.
-  - `DrumBarSvg`: memoized per-bar SVG renderer styled exclusively via semantic CSS tokens (`data-color-mode="timing" | "monochrome"`), with per-head hover/tap tooltips, ghost parentheses, accent/open-hat/flam marks, outlier rings, and `[?]` / `[untranscribed]` placeholders.
+  - `DrumBarSvg`: memoized per-bar SVG renderer on a white paper surface (`--color-notation-*` tokens; on-time notes rendered in black ink so color flags only early/late notes), exposing `BarMeasureGeometry` (note start/end X + per-beat anchors) and optional GPU-composited playhead slot.
   - `NotationStrip`: expandable responsive 2–4 bars/row multi-bar view inside `PostTakeAnalysisPanel`, synced with `OutlierInspector` bar zoom.
+  - `LiveNotationStrip` (M10b): optional toggleable (default off via `showLiveNotation` in `drums.practicePrefs.v1`) rolling 2–4 bar strip in `LivePracticePanel` with memoized frozen bars, ~50 ms throttled active-bar updates, count-in Beat 1 parking, and 60 fps `requestAnimationFrame` `translate3d` beat playhead.
 
 ### Planned Notation Modules (M10 — see [docs/NOTATION.md](NOTATION.md))
 

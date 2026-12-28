@@ -11,13 +11,29 @@ import styles from './DrumBarSvg.module.css';
 
 export type NotationColorMode = 'timing' | 'monochrome';
 
+export interface BarMeasureGeometry {
+  readonly barIndex: number;
+  readonly viewBoxWidth: number;
+  readonly viewBoxHeight: number;
+  readonly noteStartX: number;
+  readonly noteEndX: number;
+  readonly beatAnchorsX: readonly number[];
+  readonly staffTopY: number;
+  readonly staffBottomY: number;
+}
+
 export interface DrumBarSvgProps {
   readonly bar: DrumBar;
   readonly colorMode?: NotationColorMode;
   readonly showClef?: boolean;
   readonly showTimeSignature?: boolean;
   readonly isSelected?: boolean;
+  readonly isActiveBar?: boolean;
+  readonly isCountingIn?: boolean;
   readonly compact?: boolean;
+  readonly showPlayheadLayer?: boolean;
+  readonly playheadRef?: (barIndex: number, el: HTMLDivElement | null) => void;
+  readonly onGeometry?: (geometry: BarMeasureGeometry) => void;
   readonly onSelectBar?: (barIndex: number) => void;
 }
 
@@ -281,19 +297,103 @@ function tagRenderedNotes(data: BuiltVoiceData, headLookup: Map<string, DrumNote
   }
 }
 
+function computeBeatAnchorsX(
+  bar: Extract<DrumBar, { kind: 'transcribed' }>,
+  handsData: BuiltVoiceData,
+  feetData: BuiltVoiceData,
+  noteStartX: number,
+  noteEndX: number,
+): number[] {
+  const beatsPerBar = bar.timeSignature.numerator;
+  const ticksPerBeat = bar.timeSignature.denominator === 8 ? 6 : 12;
+  const known = new Array<number | null>(beatsPerBar + 1).fill(null);
+  known[0] = noteStartX;
+  known[beatsPerBar] = noteEndX;
+
+  const collectFromVoice = (slots: readonly DrumBeatSlot[], data: BuiltVoiceData) => {
+    let tickCursor = 0;
+    let tickableIdx = 0;
+    for (const slot of slots) {
+      if (slot.kind === 'unknown-beat') {
+        const beat = Math.round(tickCursor / ticksPerBeat);
+        const note = data.tickables[tickableIdx];
+        if (note && tickCursor % ticksPerBeat === 0 && beat >= 0 && beat < beatsPerBar) {
+          const x = note.getAbsoluteX();
+          if (Number.isFinite(x) && known[beat] === null) known[beat] = x;
+        }
+        tickCursor += slot.ticks;
+        tickableIdx += 1;
+        continue;
+      }
+
+      for (const ev of slot.events) {
+        const beat = Math.round(tickCursor / ticksPerBeat);
+        const note = data.tickables[tickableIdx];
+        if (note && tickCursor % ticksPerBeat === 0 && beat >= 0 && beat < beatsPerBar) {
+          const x = note.getAbsoluteX();
+          if (Number.isFinite(x) && known[beat] === null) known[beat] = x;
+        }
+        tickCursor += ev.ticks;
+        tickableIdx += 1;
+      }
+    }
+  };
+
+  collectFromVoice(bar.hands, handsData);
+  collectFromVoice(bar.feet, feetData);
+
+  // Linearly interpolate any missing interior beat anchors between nearest known neighbors.
+  const result = new Array<number>(beatsPerBar + 1).fill(noteStartX);
+  for (let b = 0; b <= beatsPerBar; b += 1) {
+    const val = known[b];
+    if (val !== null && val !== undefined) {
+      result[b] = val;
+      continue;
+    }
+    let left = b - 1;
+    while (left >= 0 && known[left] === null) left -= 1;
+    let right = b + 1;
+    while (right <= beatsPerBar && known[right] === null) right += 1;
+    const leftX = left >= 0 ? (known[left] ?? noteStartX) : noteStartX;
+    const rightX = right <= beatsPerBar ? (known[right] ?? noteEndX) : noteEndX;
+    const span = Math.max(1, right - left);
+    const frac = (b - left) / span;
+    result[b] = leftX + (rightX - leftX) * frac;
+  }
+
+  // Guarantee non-decreasing order.
+  for (let b = 1; b <= beatsPerBar; b += 1) {
+    const prev = result[b - 1] ?? noteStartX;
+    const curr = result[b] ?? prev;
+    if (curr < prev) result[b] = prev;
+  }
+  return result;
+}
+
 export const DrumBarSvg = memo(function DrumBarSvg({
   bar,
   colorMode = 'timing',
   showClef = true,
   showTimeSignature = false,
   isSelected = false,
+  isActiveBar = false,
+  isCountingIn = false,
   compact = false,
+  showPlayheadLayer = false,
+  playheadRef,
+  onGeometry,
   onSelectBar,
 }: DrumBarSvgProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const headLookupRef = useRef<Map<string, DrumNoteHead>>(new Map());
+  const onGeometryRef = useRef(onGeometry);
+  onGeometryRef.current = onGeometry;
   const [hoveredHead, setHoveredHead] = useState<DrumNoteHead | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [playheadBounds, setPlayheadBounds] = useState<{ topPct: number; heightPct: number }>({
+    topPct: 14,
+    heightPct: 72,
+  });
 
   useEffect(() => {
     if (bar.kind !== 'transcribed') return;
@@ -394,6 +494,27 @@ export const DrumBarSvg = memo(function DrumBarSvg({
           headLookupRef.current = nextLookup;
         }
 
+        const noteStartX = stave.getNoteStartX();
+        const noteEndX = Math.max(noteStartX + 10, stave.getNoteEndX());
+        const staffTopY = Math.max(4, stave.getYForLine(0) - 8);
+        const staffBottomY = Math.min(BAR_SVG_H - 4, stave.getYForLine(4) + 8);
+        setPlayheadBounds({
+          topPct: (staffTopY / BAR_SVG_H) * 100,
+          heightPct: ((staffBottomY - staffTopY) / BAR_SVG_H) * 100,
+        });
+        if (onGeometryRef.current) {
+          onGeometryRef.current({
+            barIndex: bar.barIndex,
+            viewBoxWidth: width,
+            viewBoxHeight: BAR_SVG_H,
+            noteStartX,
+            noteEndX,
+            beatAnchorsX: computeBeatAnchorsX(bar, handsData, feetData, noteStartX, noteEndX),
+            staffTopY,
+            staffBottomY,
+          });
+        }
+
         setLoadState('ready');
       })
       .catch(() => {
@@ -456,11 +577,14 @@ export const DrumBarSvg = memo(function DrumBarSvg({
       onMouseLeave={() => setHoveredHead(null)}
       data-color-mode={colorMode}
       className={`${styles.card} ${isSelected ? styles.cardSelected : ''} ${
-        onSelectBar ? styles.cardClickable : ''
-      }`}
+        isActiveBar ? styles.cardActive : ''
+      } ${onSelectBar ? styles.cardClickable : ''}`}
     >
       <div className={styles.cardHeader}>
-        <span className={styles.barNumber}>Bar {bar.barIndex + 1}</span>
+        <span className={styles.barNumber}>
+          Bar {bar.barIndex + 1}
+          {isCountingIn && bar.barIndex === 0 ? ' · count-in' : ''}
+        </span>
         <span className={styles.headerMeta}>
           {bar.isWrapFlagged && <span className={styles.wrapBadge}>Wrap</span>}
           <span className={styles.hitCount}>{bar.hitCount} hits</span>
@@ -472,10 +596,20 @@ export const DrumBarSvg = memo(function DrumBarSvg({
         {loadState === 'error' && (
           <div className={styles.skeleton}>Could not load notation renderer.</div>
         )}
-        <div
-          ref={hostRef}
-          className={`${styles.vexHost} ${loadState !== 'ready' ? styles.vexHostHidden : ''}`}
-        />
+        <div className={`${styles.vexFrame} ${loadState !== 'ready' ? styles.vexHostHidden : ''}`}>
+          <div ref={hostRef} className={styles.vexHost} />
+          {showPlayheadLayer && (
+            <div
+              ref={(el) => playheadRef?.(bar.barIndex, el)}
+              className={styles.playhead}
+              style={{
+                top: `${playheadBounds.topPct.toFixed(2)}%`,
+                height: `${playheadBounds.heightPct.toFixed(2)}%`,
+              }}
+              aria-hidden="true"
+            />
+          )}
+        </div>
       </div>
 
       {hoveredHead && (
