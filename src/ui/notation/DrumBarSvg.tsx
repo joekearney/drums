@@ -123,9 +123,13 @@ function buildVoiceEvents(
 
   const pushEvent = (event: DrumRhythmEvent) => {
     const durationStr = event.kind === 'rest' ? `${event.duration}r` : event.duration;
+    // SMuFL whole rests hang below their anchor line (standard 4th line = D5);
+    // half/quarter/dotted rests sit on the middle line (B4).
+    const eventRestKey =
+      singleLineRest && event.kind === 'rest' && event.duration === 'w' ? 'd/5' : restKey;
     const keys =
       event.kind === 'rest' || event.heads.length === 0
-        ? [restKey]
+        ? [eventRestKey]
         : event.heads.map(vexKeyForHead);
 
     const note = new vf.StaveNote({
