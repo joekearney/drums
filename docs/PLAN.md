@@ -22,6 +22,10 @@ This document is the living source of truth for milestones, progress, and design
 - [ ] **M4 — Timing Quantizer & Live Practice View**
   - `src/core/timing/` (pure TS beat-grid quantizer, bar/take-level auto-subdivision `4` vs `3/6` + manual override `1/2/3/4/6`, robust stats & symmetric histograms).
   - Kit-side dark **Live Practice View**: large beat pulse, Spacebar start/stop, optional 1-bar count-in, 60 fps `<canvas>` scrolling early/late hit strip, and **one single aggregated live histogram + summary stats**.
+  - **Tablet & kit-side polish (Android Chrome + desktop):**
+    - Request `Screen Wake Lock` (`navigator.wakeLock.request('screen')`, re-acquiring on `visibilitychange`) while a practice session/clock is active so tablet screens do not dim mid-take.
+    - Touch-friendly controls (`≥44px` tap targets) for Start/Stop, BPM, and subdivision override, plus responsive portrait/landscape tablet layout.
+    - Keep `AudioContext.setSinkId()` cleanly feature-detected (desktop Chrome only; Android routes default USB audio straight to the V51 in `GENERIC` mode).
 - [ ] **M5 — Post-Take Analysis, Session History & Local Storage**
   - `src/core/storage/` (`StorageRepository`, IndexedDB columnar raw takes `t[]/b[]/bpm[]/n[]/v7[]/v14[]/hh[]`, `localStorage` settings/profiles/calibration, JSON export/import).
   - **Post-Take Analysis View**: per-group histograms with **expandable per-pad/articulation drill-down**, `ms` vs `% of subdivision` toggle, manual subdivision override re-quantizing saved takes, Mean / Std Dev / Median / IQR / `% ±10ms / ±20ms`, bar-by-bar drift timeline, and session history list.

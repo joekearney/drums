@@ -5,6 +5,9 @@ Empirical findings verified directly against the connected Roland V51 over USB-C
 ## Connection & Required Settings (`[SETUP] → SYSTEM MIDI → [F1] BASIC`)
 
 - **USB-C Web MIDI Port Name:** `V51` | Manufacturer: `Roland` (appears as both input and output).
+- **`[SETUP] → USB AUDIO → Driver Mode`:** *(requires power cycle after changing)*
+  - **`GENERIC`** — class-compliant USB MIDI + 2-ch stereo USB Audio. Works plug-and-play on **both macOS and Android** with zero downsides for this webapp.
+  - **`VENDOR`** — enables 32-ch multitrack USB Audio + Roland's desktop V51 Editor, requires Roland's macOS/Windows driver, and **does not enumerate on Android**.
 - **`MIDI Tx/Rx Sw`:** **`ON`** _(required for pad notes, CCs, clock, and SysEx; if `OFF`, the port still enumerates as `connected` in Web MIDI but emits/receives nothing)._
 - **`Device ID`:** **`17`** (`10H`, default; range `17–32` / `10H–1FH`, broadcast `7FH`).
 - **`Receive Exclusive`:** **`ON`** _(Roland's SysEx Rx switch — required for Universal Identity Inquiry and read-only `RQ1` kit queries)._
