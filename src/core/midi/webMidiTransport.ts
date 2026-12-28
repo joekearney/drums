@@ -1,5 +1,6 @@
 import { MidiMessageParser } from './parser';
 import type {
+  MidiConnectOptions,
   MidiConnectionState,
   MidiEvent,
   MidiEventListener,
@@ -22,6 +23,7 @@ export class WebMidiTransport implements MidiTransport {
   private access: MIDIAccess | null = null;
   private state: MidiConnectionState = 'idle';
   private error: string | null = null;
+  private sysexEnabled = false;
   private inputs: MidiPortInfo[] = [];
   private outputs: MidiPortInfo[] = [];
   private enabledInputIds: ReadonlySet<string> | null = null;
@@ -29,9 +31,10 @@ export class WebMidiTransport implements MidiTransport {
   private readonly eventListeners = new Set<MidiEventListener>();
   private readonly stateListeners = new Set<MidiStateListener>();
 
-  async connect(): Promise<void> {
+  async connect(options?: MidiConnectOptions): Promise<void> {
     if (typeof navigator === 'undefined' || typeof navigator.requestMIDIAccess !== 'function') {
       this.state = 'unsupported';
+      this.sysexEnabled = false;
       this.error =
         'Web MIDI API is not available in this browser. Open in Chrome, Edge, or Brave on localhost/HTTPS.';
       this.notifyState();
@@ -44,8 +47,9 @@ export class WebMidiTransport implements MidiTransport {
     this.notifyState();
 
     try {
-      const access = await navigator.requestMIDIAccess({ sysex: false });
+      const access = await navigator.requestMIDIAccess({ sysex: Boolean(options?.sysex) });
       this.access = access;
+      this.sysexEnabled = Boolean(access.sysexEnabled);
       this.state = 'connected';
       this.error = null;
       this.parser.reset();
@@ -56,6 +60,7 @@ export class WebMidiTransport implements MidiTransport {
       this.syncPorts();
     } catch (err) {
       this.access = null;
+      this.sysexEnabled = false;
       this.state = 'error';
       this.error = err instanceof Error ? err.message : String(err);
       this.inputs = [];
@@ -67,12 +72,17 @@ export class WebMidiTransport implements MidiTransport {
   disconnect(): void {
     this.detachListeners();
     this.access = null;
+    this.sysexEnabled = false;
     this.inputs = [];
     this.outputs = [];
     this.parser.reset();
     this.state = 'idle';
     this.error = null;
     this.notifyState();
+  }
+
+  isSysexEnabled(): boolean {
+    return this.sysexEnabled;
   }
 
   getState(): MidiConnectionState {

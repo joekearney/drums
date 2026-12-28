@@ -40,7 +40,13 @@ describe('midi helpers', () => {
 
   it('selects connected Roland / V51 / TD ports as preferred', () => {
     const ports: MidiPortInfo[] = [
-      { id: '1', name: 'Scarlett 16i16', manufacturer: 'Focusrite', state: 'connected', type: 'input' },
+      {
+        id: '1',
+        name: 'Scarlett 16i16',
+        manufacturer: 'Focusrite',
+        state: 'connected',
+        type: 'input',
+      },
       { id: '2', name: 'V51', manufacturer: 'Roland', state: 'disconnected', type: 'input' },
       { id: '3', name: 'V51', manufacturer: 'Roland', state: 'connected', type: 'input' },
     ];
@@ -137,6 +143,46 @@ describe('MidiMessageParser (recorded Roland V51 sequences)', () => {
       note: 38,
       velocity7: 0,
     });
+  });
+
+  it('resets pending CC#88 when followed by Note-Off (0x8n or 0x9n vel=0)', () => {
+    const parser = new MidiMessageParser();
+    parser.parse(frame([0xb9, 88, 77], 1000));
+    const off1 = parser.parse(frame([0x89, 38, 64], 1001));
+    expect(off1?.type).toBe('note-off');
+    const hit1 = parser.parse(frame([0x99, 38, 95], 1002));
+    expect(hit1).toMatchObject({
+      type: 'note-hit',
+      velocity7: 95,
+      velocity14: 95 << 7,
+      hasHiResVelocity: false,
+    });
+
+    parser.parse(frame([0xb9, 88, 88], 1010));
+    const off2 = parser.parse(frame([0x99, 38, 0], 1011));
+    expect(off2?.type).toBe('note-off');
+    const hit2 = parser.parse(frame([0x99, 38, 96], 1012));
+    expect(hit2).toMatchObject({
+      type: 'note-hit',
+      velocity7: 96,
+      velocity14: 96 << 7,
+      hasHiResVelocity: false,
+    });
+  });
+
+  it('decodes SysEx frames (0xF0 ... 0xF7) as sysex events', () => {
+    const parser = new MidiMessageParser();
+    const bytes = [0xf0, 0x7e, 0x10, 0x06, 0x02, 0x41, 0xf7];
+    const ev = parser.parse(frame(bytes, 420));
+    expect(ev).toMatchObject({
+      type: 'sysex',
+      portId: 'v51-in',
+      portName: 'V51',
+      timestampMs: 420,
+    });
+    if (ev?.type === 'sysex') {
+      expect(Array.from(ev.raw)).toEqual(bytes);
+    }
   });
 
   it('decodes clock/transport messages and drops Active Sensing (0xFE)', () => {

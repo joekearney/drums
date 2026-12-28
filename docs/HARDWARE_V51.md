@@ -5,34 +5,34 @@ Empirical findings verified directly against the connected Roland V51 over USB-C
 ## Connection & Required Settings (`[SETUP] → SYSTEM MIDI → [F1] BASIC`)
 
 - **USB-C Web MIDI Port Name:** `V51` | Manufacturer: `Roland` (appears as both input and output).
-- **`MIDI Tx/Rx Sw`:** **`ON`** *(required for pad notes, CCs, clock, and SysEx; if `OFF`, the port still enumerates as `connected` in Web MIDI but emits/receives nothing).*
+- **`MIDI Tx/Rx Sw`:** **`ON`** _(required for pad notes, CCs, clock, and SysEx; if `OFF`, the port still enumerates as `connected` in Web MIDI but emits/receives nothing)._
 - **`Device ID`:** **`17`** (`10H`, default; range `17–32` / `10H–1FH`, broadcast `7FH`).
-- **`Receive Exclusive`:** **`ON`** *(Roland's SysEx Rx switch — required for Universal Identity Inquiry and read-only `RQ1` kit queries).*
+- **`Receive Exclusive`:** **`ON`** _(Roland's SysEx Rx switch — required for Universal Identity Inquiry and read-only `RQ1` kit queries)._
 - **`Tx Edit Data`:** Optional (`OFF` is fine for `RQ1` queries, which still return `DT1` replies; set `ON` if you want the V51 to broadcast `DT1` live whenever parameters are edited on the module).
 - **Global MIDI Channel:** Channel **10** (zero-indexed status nibble `0x9` / `0xB` / `0xA`).
-- **Active Sensing (`0xFE`):** Transmitted by V51 roughly every **250 ms**. If received *by* the V51, arms a ~500 ms watchdog triggering All Sounds Off / Reset All Controllers. Our parser silently drops incoming `0xFE`.
+- **Active Sensing (`0xFE`):** Transmitted by V51 roughly every **250 ms**. If received _by_ the V51, arms a ~500 ms watchdog triggering All Sounds Off / Reset All Controllers. Our parser silently drops incoming `0xFE`.
 
 ## Observed Channel 10 Note Map (Probe Capture)
 
 Note naming follows Roland convention where Middle C = `C4` (note `60`), so Kick `36` = `C2`.
 
-| MIDI Note | Note Name | Observed Pad / Articulation | Default Group | Observed Vel Range | Default Included |
-| :---: | :---: | :--- | :--- | :---: | :---: |
-| `26` | D1 | Hi-Hat Edge (VH-14D stick) | `hihat-stick` | 36–93 | Yes |
-| `28` | E1 | Cymbal / Aux Edge | `cymbals` | 115 | Yes |
-| `36` | C2 | Kick | `kick` | 36–67 | Yes |
-| `38` | D2 | Snare Head | `snare` | 4–118 | Yes |
-| `40` | E2 | Snare Rim | `snare` | 78–117 | Yes |
-| `43` | G2 | Tom 3 (Floor) | `toms` | 58–109 | Yes |
-| `44` | G#2 | Hi-Hat Pedal (Foot Chick) | `hihat-foot` | 43–79 | **No** (toggleable) |
-| `45` | A2 | Tom 2 | `toms` | 84–103 | Yes |
-| `46` | A#2 | Hi-Hat Bow (VH-14D stick) | `hihat-stick` | 59–61 | Yes |
-| `47` | B2 | Tom Mid / Rim | `toms` | 92 | Yes |
-| `48` | C3 | Tom 1 | `toms` | 98–126 | Yes |
-| `51` | D#3 | Ride Bow | `cymbals` | 70–77 | Yes |
-| `52` | E3 | Crash 2 / China Edge | `cymbals` | 66 | Yes |
-| `53` | F3 | Ride Bell | `cymbals` | 62–87 | Yes |
-| `55` | G3 | Crash 1 / Splash Edge | `cymbals` | 102–127 | Yes |
+| MIDI Note | Note Name | Observed Pad / Articulation | Default Group | Observed Vel Range |  Default Included   |
+| :-------: | :-------: | :-------------------------- | :------------ | :----------------: | :-----------------: |
+|   `26`    |    D1     | Hi-Hat Edge (VH-14D stick)  | `hihat-stick` |       36–93        |         Yes         |
+|   `28`    |    E1     | Cymbal / Aux Edge           | `cymbals`     |        115         |         Yes         |
+|   `36`    |    C2     | Kick                        | `kick`        |       36–67        |         Yes         |
+|   `38`    |    D2     | Snare Head                  | `snare`       |       4–118        |         Yes         |
+|   `40`    |    E2     | Snare Rim                   | `snare`       |       78–117       |         Yes         |
+|   `43`    |    G2     | Tom 3 (Floor)               | `toms`        |       58–109       |         Yes         |
+|   `44`    |    G#2    | Hi-Hat Pedal (Foot Chick)   | `hihat-foot`  |       43–79        | **No** (toggleable) |
+|   `45`    |    A2     | Tom 2                       | `toms`        |       84–103       |         Yes         |
+|   `46`    |    A#2    | Hi-Hat Bow (VH-14D stick)   | `hihat-stick` |       59–61        |         Yes         |
+|   `47`    |    B2     | Tom Mid / Rim               | `toms`        |         92         |         Yes         |
+|   `48`    |    C3     | Tom 1                       | `toms`        |       98–126       |         Yes         |
+|   `51`    |    D#3    | Ride Bow                    | `cymbals`     |       70–77        |         Yes         |
+|   `52`    |    E3     | Crash 2 / China Edge        | `cymbals`     |         66         |         Yes         |
+|   `53`    |    F3     | Ride Bell                   | `cymbals`     |       62–87        |         Yes         |
+|   `55`    |    G3     | Crash 1 / Splash Edge       | `cymbals`     |      102–127       |         Yes         |
 
 ### Additional Standard Roland V-Drums Notes (M2 Preset Fallback)
 
@@ -50,17 +50,17 @@ Note naming follows Roland convention where Middle C = `C4` (note `60`), so Kick
 - **Control Changes (transmitted immediately before Note-On):**
   - `CC#4` (`0–109` observed): Hi-Hat Pedal Position (`0` = open, higher = closed). Track latest value and attach to `NoteHitEvent.hiHatCc4`.
   - `CC#1, 2, 11, 16–19, 80–83`: Configurable pedal, snare strainer, and digital pad positional sensing (strike position center→edge / left→right). Logged in raw monitor.
-  - `CC#88` (`00H–7FH`): **High Resolution Velocity Prefix (LSB)** sent before Note-On (vel `1–126`) on digital pads. Combine into `velocity14 = (vel7 << 7) | lsb7` for future dynamics analysis (M7). **Parser quirk (p. 3):** Any pending `CC#88` is reset if a **`Note Off`** arrives immediately after on the same channel *(to add to `parser.ts` in M2)*.
+  - `CC#88` (`00H–7FH`): **High Resolution Velocity Prefix (LSB)** sent before Note-On (vel `1–126`) on digital pads. Combine into `velocity14 = (vel7 << 7) | lsb7` for future dynamics analysis (M7). **Parser quirk (p. 3):** Any pending `CC#88` is reset if a **`Note Off`** arrives immediately after on the same channel _(implemented in `src/core/midi/parser.ts` in M2)_.
 
 ## Bidirectional MIDI Clock & Sync Behavior
 
 Accessed via **`[SETUP]` → `SYSTEM MIDI` → `[F3] SYNC`**. Official MIDI Implementation Chart (v2.00, pp. 4, 7, 52–53):
 
-| Message | Transmitted | Recognized | Notes |
-| :--- | :---: | :---: | :--- |
-| **`0xF8` Timing Clock** | Yes (`Sync Out = ON`) | Yes (`Sync Mode = EXTERNAL`) | Applies to tempo while song is stopped |
-| **`0xFA` Start** | **No** (never) | Yes (`Sync Mode = EXTERNAL`) | Resets click playback while song is stopped; does **not** start song playback |
-| **`0xFC` Stop** | **No** | **No** | Neither transmitted nor recognized |
+| Message                 |      Transmitted      |          Recognized          | Notes                                                                         |
+| :---------------------- | :-------------------: | :--------------------------: | :---------------------------------------------------------------------------- |
+| **`0xF8` Timing Clock** | Yes (`Sync Out = ON`) | Yes (`Sync Mode = EXTERNAL`) | Applies to tempo while song is stopped                                        |
+| **`0xFA` Start**        |    **No** (never)     | Yes (`Sync Mode = EXTERNAL`) | Resets click playback while song is stopped; does **not** start song playback |
+| **`0xFC` Stop**         |        **No**         |            **No**            | Neither transmitted nor recognized                                            |
 
 ### 1. V51 as Clock Master (`Sync Mode = INTERNAL`, `Sync Out = ON`)
 
@@ -93,11 +93,11 @@ Requires `requestMIDIAccess({ sysex: true })`, **standalone Chrome/Edge/Brave** 
 - **Universal Identity Request:** `F0 7E 7F 06 01 F7` (or `dev = 10H`)
 - **Verified Live Identity Reply (2026-12-28):**
   `F0 7E 10 06 02 41 01 06 02 00 00 02 01 00 F7`
-  *(Family `01 06`, Member `02 00`, Firmware `00 02 01 00` = v2.01 — vs PDF v2.00 example `00 02 00 00`.)*
+  _(Family `01 06`, Member `02 00`, Firmware `00 02 01 00` = v2.01 — vs PDF v2.00 example `00 02 00 00`.)_
 - **Verified Live `RQ1` Round-Trip (11 ms):**
   - TX: `F0 41 10 01 06 01 11 00 00 00 00 00 00 00 04 7C F7` (`[Current]` Kit #)
   - RX: `F0 41 10 01 06 01 12 00 00 00 00 00 00 07 01 78 F7` (`0x0071` = `113` → Kit `#114`)
-  - **Quirk observed:** Two identical `DT1` RX frames arrived at the same timestamp (`+02:13.910`). `RolandV51KitReader` must deduplicate identical RX frames per request/address.
+  - **Quirk observed:** Two identical `DT1` RX frames arrived at the same timestamp (`+02:13.910`). `V51KitReader` deduplicates incoming `DT1` frames by writing payloads into the target buffer by `(dt1AddrLinear - baseAddrLinear)`.
 
 ### Key Read-Only Addresses (Kit & Pad Note Discovery)
 
@@ -106,8 +106,8 @@ Requires `requestMIDIAccess({ sysex: true })`, **standalone Chrome/Edge/Brave** 
 - **`[KitCommon]`** (`KitBase + 00 00 00`):
   - `00 00..00 0F`: Kit Name (16 ASCII bytes)
   - `00 6C..00 6F`: Kit Tempo (`200..2600` = `20.0..260.0` BPM, 4 nibbles)
-- **`[KitMidi]`** (`KitBase + 00 02 00`, total size `00 00 01 54`):
-  - **Pad MIDI Note Numbers (`00 00..01 1B`, 4 nibbles each, `0–127` or `128 = OFF`):**
+- **`[KitMidi]`** (`KitBase + 00 02 00`, total size `00 00 01 54` = **212 bytes** in 7-bit address math: 156 note bytes + 28 gate time bytes + 28 channel bytes):
+  - **Pad MIDI Note Numbers (`00 00..01 1B`, 39 slots × 4 nibbles = 156 bytes, `0–127` or `128 = OFF`):**
     - `00 00` Kick | `00 04` Snare Head | `00 08` Snare Rim | `00 0C` Snare Brush | `00 10` Snare XStick
     - `00 14` Snare Throw On | `00 18` Snare Throw Off | `00 1C` Throw Off Head | `00 20` Throw Off Rim | `00 24` Throw Off XStick | `00 28` Throw Off Brush
     - `00 2C..00 48` Tom 1–4 Head/Rim

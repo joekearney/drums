@@ -1,7 +1,7 @@
-import { useMidiMonitor } from './app/useMidiMonitor';
-import { MidiMonitorView } from './ui/MidiMonitorView';
+import { useMidiSession } from './app/useMidiSession';
+import { KitPracticeShell } from './ui/KitPracticeShell';
 
 export function App() {
-  const midiMonitor = useMidiMonitor();
-  return <MidiMonitorView state={midiMonitor} />;
+  const midi = useMidiSession();
+  return <KitPracticeShell midi={midi} />;
 }

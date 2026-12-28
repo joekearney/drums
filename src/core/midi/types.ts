@@ -1,9 +1,4 @@
-export type MidiConnectionState =
-  | 'idle'
-  | 'connecting'
-  | 'connected'
-  | 'unsupported'
-  | 'error';
+export type MidiConnectionState = 'idle' | 'connecting' | 'connected' | 'unsupported' | 'error';
 
 export interface MidiPortInfo {
   readonly id: string;
@@ -92,6 +87,19 @@ export interface MidiTransportEvent {
   readonly raw: Uint8Array;
 }
 
+export interface MidiConnectOptions {
+  /** Request SysEx access (`navigator.requestMIDIAccess({ sysex: true })`). Defaults to `false`. */
+  readonly sysex?: boolean;
+}
+
+export interface SysexEvent {
+  readonly type: 'sysex';
+  readonly portId: string;
+  readonly portName: string;
+  readonly timestampMs: number;
+  readonly raw: Uint8Array;
+}
+
 export interface UnknownMidiEvent {
   readonly type: 'other';
   readonly portId: string;
@@ -108,14 +116,16 @@ export type MidiEvent =
   | PolyAftertouchEvent
   | MidiClockTickEvent
   | MidiTransportEvent
+  | SysexEvent
   | UnknownMidiEvent;
 
 export type MidiEventListener = (event: MidiEvent) => void;
 export type MidiStateListener = () => void;
 
 export interface MidiTransport {
-  connect(): Promise<void>;
+  connect(options?: MidiConnectOptions): Promise<void>;
   disconnect(): void;
+  isSysexEnabled(): boolean;
   getState(): MidiConnectionState;
   getError(): string | null;
   getInputs(): readonly MidiPortInfo[];

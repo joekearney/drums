@@ -1,5 +1,6 @@
 import { MidiMessageParser } from './parser';
 import type {
+  MidiConnectOptions,
   MidiConnectionState,
   MidiEvent,
   MidiEventListener,
@@ -17,6 +18,7 @@ export interface SentMidiMessage {
 export class MockMidiTransport implements MidiTransport {
   private state: MidiConnectionState = 'idle';
   private error: string | null = null;
+  private sysexEnabled = false;
   private inputs: MidiPortInfo[] = [];
   private outputs: MidiPortInfo[] = [];
   private enabledInputIds: ReadonlySet<string> | null = null;
@@ -25,13 +27,17 @@ export class MockMidiTransport implements MidiTransport {
   private readonly stateListeners = new Set<MidiStateListener>();
   private readonly sentMessages: SentMidiMessage[] = [];
 
-  constructor(initialInputs: readonly MidiPortInfo[] = [], initialOutputs: readonly MidiPortInfo[] = []) {
+  constructor(
+    initialInputs: readonly MidiPortInfo[] = [],
+    initialOutputs: readonly MidiPortInfo[] = [],
+  ) {
     this.inputs = [...initialInputs];
     this.outputs = [...initialOutputs];
   }
 
-  async connect(): Promise<void> {
+  async connect(options?: MidiConnectOptions): Promise<void> {
     this.state = 'connected';
+    this.sysexEnabled = Boolean(options?.sysex);
     this.error = null;
     this.parser.reset();
     this.notifyState();
@@ -39,9 +45,14 @@ export class MockMidiTransport implements MidiTransport {
 
   disconnect(): void {
     this.state = 'idle';
+    this.sysexEnabled = false;
     this.error = null;
     this.parser.reset();
     this.notifyState();
+  }
+
+  isSysexEnabled(): boolean {
+    return this.sysexEnabled;
   }
 
   getState(): MidiConnectionState {
@@ -93,7 +104,11 @@ export class MockMidiTransport implements MidiTransport {
     this.notifyState();
   }
 
-  emitRaw(portId: string, bytes: readonly number[] | Uint8Array, timestampMs: number): MidiEvent | null {
+  emitRaw(
+    portId: string,
+    bytes: readonly number[] | Uint8Array,
+    timestampMs: number,
+  ): MidiEvent | null {
     if (this.enabledInputIds !== null && !this.enabledInputIds.has(portId)) {
       return null;
     }

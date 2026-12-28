@@ -33,17 +33,24 @@ describe('MockMidiTransport', () => {
     const unsub = transport.subscribeState(onState);
 
     expect(transport.getState()).toBe('idle');
+    expect(transport.isSysexEnabled()).toBe(false);
     await transport.connect();
     expect(transport.getState()).toBe('connected');
+    expect(transport.isSysexEnabled()).toBe(false);
     expect(onState).toHaveBeenCalledTimes(1);
 
     transport.disconnect();
     expect(transport.getState()).toBe('idle');
     expect(onState).toHaveBeenCalledTimes(2);
 
+    await transport.connect({ sysex: true });
+    expect(transport.isSysexEnabled()).toBe(true);
+    transport.disconnect();
+    expect(transport.isSysexEnabled()).toBe(false);
+
     unsub();
     await transport.connect();
-    expect(onState).toHaveBeenCalledTimes(2);
+    expect(onState).toHaveBeenCalledTimes(4);
   });
 
   it('filters incoming events by enabled input port IDs', async () => {
@@ -57,7 +64,13 @@ describe('MockMidiTransport', () => {
     transport.emitRaw('other-in', [0x99, 36, 100], 100);
     expect(received).toHaveLength(0);
 
-    transport.simulateNoteHit({ portId: 'v51-in', note: 38, velocity7: 110, velocityLsb: 52, timestampMs: 200 });
+    transport.simulateNoteHit({
+      portId: 'v51-in',
+      note: 38,
+      velocity7: 110,
+      velocityLsb: 52,
+      timestampMs: 200,
+    });
     expect(received).toHaveLength(2); // CC#88 + NoteOn
     expect(received[1]).toMatchObject({
       type: 'note-hit',

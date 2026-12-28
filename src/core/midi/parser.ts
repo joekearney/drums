@@ -73,6 +73,9 @@ export class MidiMessageParser {
     if (status === 0xfc) {
       return { type: 'transport', portId, portName, timestampMs, action: 'stop', raw };
     }
+    if (status === 0xf0) {
+      return { type: 'sysex', portId, portName, timestampMs, raw };
+    }
     if (status === 0xfe) {
       // Active Sensing — silently drop.
       return null;
@@ -88,6 +91,8 @@ export class MidiMessageParser {
 
       if (msgType === 0x90) {
         if (d2 === 0) {
+          // V51 MIDI Implementation v2.00 p. 3: Note-Off resets any pending CC#88 prefix.
+          this.pendingLsb.delete(stateKey);
           return {
             type: 'note-off',
             portId,
@@ -123,6 +128,8 @@ export class MidiMessageParser {
       }
 
       if (msgType === 0x80) {
+        // V51 MIDI Implementation v2.00 p. 3: Note-Off resets any pending CC#88 prefix.
+        this.pendingLsb.delete(stateKey);
         return {
           type: 'note-off',
           portId,

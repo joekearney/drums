@@ -11,6 +11,7 @@ export { WebMidiTransport } from './webMidiTransport';
 export type {
   ControlChangeEvent,
   MidiClockTickEvent,
+  MidiConnectOptions,
   MidiConnectionState,
   MidiEvent,
   MidiEventListener,
@@ -23,5 +24,6 @@ export type {
   NoteOffEvent,
   PolyAftertouchEvent,
   RawMidiFrame,
+  SysexEvent,
   UnknownMidiEvent,
 } from './types';

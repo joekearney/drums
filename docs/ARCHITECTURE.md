@@ -27,22 +27,23 @@ flowchart TD
 
 ## Enforced ESLint Boundaries
 
-| Layer | May Import | Forbidden |
-| :--- | :--- | :--- |
-| `src/core/timing/**` | Pure TS utilities, `src/core/kit` types | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/midi/**`, `core/clock/**`, `core/storage/**`, browser globals (`window`, `document`, `navigator`, `AudioContext`, `indexedDB`, `localStorage`) |
-| `src/core/kit/**` | Pure TS utilities, `src/core/midi` types | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/clock/**`, `core/timing/**`, `core/storage/**` |
-| `src/core/midi/**` | Browser Web MIDI types (isolated in `webMidiTransport.ts`) | `react`, `react-dom`, `src/ui/**`, `src/app/**` |
-| `src/core/clock/**` | `core/midi` interfaces, Web Audio API (isolated in `webAudioClock.ts`) | `react`, `react-dom`, `src/ui/**`, `src/app/**` |
-| `src/core/storage/**` | Pure schemas, IndexedDB/`localStorage` (isolated in adapter files) | `react`, `react-dom`, `src/ui/**`, `src/app/**` |
-| `src/app/**` | All `src/core/*` modules, React hooks | Direct DOM rendering |
-| `src/ui/**` | `src/app/` hooks, public types/constants from `src/core/*/index.ts` | Concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`) |
+| Layer                 | May Import                                                             | Forbidden                                                                                                                                                                                             |
+| :-------------------- | :--------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/core/timing/**`  | Pure TS utilities, `src/core/kit` types                                | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/midi/**`, `core/clock/**`, `core/storage/**`, browser globals (`window`, `document`, `navigator`, `AudioContext`, `indexedDB`, `localStorage`) |
+| `src/core/kit/**`     | Pure TS utilities, `src/core/midi` types                               | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/clock/**`, `core/timing/**`, `core/storage/**`                                                                                                 |
+| `src/core/midi/**`    | Browser Web MIDI types (isolated in `webMidiTransport.ts`)             | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                       |
+| `src/core/clock/**`   | `core/midi` interfaces, Web Audio API (isolated in `webAudioClock.ts`) | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                       |
+| `src/core/storage/**` | Pure schemas, IndexedDB/`localStorage` (isolated in adapter files)     | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                       |
+| `src/app/**`          | All `src/core/*` modules, React hooks                                  | Direct DOM rendering                                                                                                                                                                                  |
+| `src/ui/**`           | `src/app/` hooks, public types/constants from `src/core/*/index.ts`    | Concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`)                                                                                                                             |
 
 ## Module Contracts
 
-### `src/core/midi` (Implemented in M1)
+### `src/core/midi` (Implemented in M1, extended in M2)
 
 - `MidiTransport`: hardware-agnostic transport interface implemented by `WebMidiTransport` and `MockMidiTransport`.
-  - `connect(options?: { sysex?: boolean }) / disconnect()` *(opt-in `sysex`, default `false`)*
+  - `connect(options?: { sysex?: boolean }) / disconnect()` _(opt-in `sysex`, default `false`)_
+  - `isSysexEnabled(): boolean`
   - `getState() / getError()`
   - `getInputs() / getOutputs()`
   - `setEnabledInputIds(ids: ReadonlySet<string> | null)` (`null` = all inputs)
@@ -50,19 +51,19 @@ flowchart TD
   - `subscribeEvents(cb) / subscribeState(cb)`
 - `MidiMessageParser`: stateful per-`(portId, channel)` parser that converts `RawMidiFrame` into normalized `MidiEvent`:
   - `note-hit`: includes `velocity7`, `velocity14` (pairing preceding `CC#88` LSB if within 15 ms), and latest `hiHatCc4`.
-  - `note-off`, `cc`, `poly-aftertouch`, `clock-tick` (`0xF8`), `transport` (`0xFA`/`0xFB`/`0xFC`), `other`.
+  - `note-off` (resets any pending `CC#88` prefix on that `(portId, channel)`), `cc`, `poly-aftertouch`, `clock-tick` (`0xF8`), `transport` (`0xFA`/`0xFB`/`0xFC`), `sysex` (`0xF0..0xF7`), `other`.
   - Silently drops Active Sensing (`0xFE`) and never emits `poly-aftertouch` or `vel === 0` Note-On as `note-hit`.
 
-### `src/core/kit` (Planned — M2)
+### `src/core/kit` (Implemented in M2)
 
-- Hierarchical resolution: `MidiNote → PadArticulation { id, label, groupId, defaultIncluded } → InstrumentGroup`.
-- Groups: `snare | kick | hihat-stick | hihat-foot | toms | cymbals | other`.
+- Hierarchical resolution: `MidiNote → PadArticulation { id, label, groupId, defaultIncluded, channel? } → InstrumentGroup`.
+- Groups: `kick | snare | hihat-stick | hihat-foot | toms | cymbals | other`.
 - Built-in presets: `roland-v51-td516` and `general-midi-drums`; `hihat-foot` defaults to `defaultIncluded: false`.
-- `MidiLearnController`: captures next pad hit to bind/remap a MIDI note to an articulation (persisted in `localStorage` for custom pads/kits).
-- Optional 3-tier hardware kit reader (M2):
+- `MidiLearnController`: captures next `note-hit` (ignoring `poly-aftertouch`, `cc`, `note-off`, `clock-tick`, `sysex`) to bind/remap a MIDI note to an articulation (persisted in `localStorage` via `src/app/kitPreferencesStorage.ts`).
+- 3-tier hardware kit reader:
   - `HardwareKitReader`: vendor-neutral interface for deriving pad/group assignments from a connected module.
-  - `rolandSysex`: shared Roland `RQ1`/`DT1` framing, checksum, 7-bit address math, and 4-nibble codec (reusable across V51, V71, TD-50X, TD-27).
-  - `V51KitReader`: V51-specific implementation (`Model ID 01 06 01`) reading `[Current]` Kit #, `[KitCommon]` name, and `[KitMidi]` 34 pad notes + 28 per-pad channels (falling back to presets + MIDI Learn when SysEx is unavailable or on non-Roland kits; requires `Receive Exclusive = ON`, standalone Chromium, and `connect({ sysex: true })`).
+  - `rolandSysex`: shared Roland `RQ1`/`DT1` framing, checksum, 7-bit address math, ASCII decoder, and 2/4-nibble codec (reusable across V51, V71, TD-50X, TD-27).
+  - `V51KitReader`: V51-specific implementation (`Model ID 01 06 01`) reading `[Current]` Kit #, `[KitCommon]` name & tempo, and `[KitMidi]` **39** pad note slots (`00 00..01 1B`) + 28 per-pad channels (`01 38..01 53`, total 212 bytes = `00 00 01 54`). Writes incoming `DT1` payloads into the target buffer by address offset to automatically deduplicate duplicate RX frames and reassemble split multi-packet responses. Falls back cleanly to presets + MIDI Learn when SysEx is unavailable or on non-Roland kits.
 
 ### `src/core/clock` (Planned — M3 & M6)
 
