@@ -13,9 +13,11 @@ flowchart TD
     Kit["src/core/kit (Profiles, V51 Preset, MIDI Learn)"]
     Clock["src/core/clock (ClockSource: WebAudio / MidiOut / MidiIn)"]
     Timing["src/core/timing (Pure Quantizer, Auto-Subdiv, Histograms & Stats)"]
+    Notation["src/core/notation (Pure PAS Mapper, Bitmask Speller, Fallbacks)"]
     Storage["src/core/storage (StorageRepository: IndexedDB + LocalStorage + JSON)"]
 
     UI --> App
+    UI --> Notation
     App --> MIDI
     App --> Kit
     App --> Clock
@@ -24,19 +26,21 @@ flowchart TD
     Kit -.->|types only| MIDI
     Clock -.->|MIDI I/O| MIDI
     Timing -.->|pure TS, zero browser APIs| Kit
+    Notation -.->|pure TS, types only from clock| Timing
 ```
 
 ## Enforced ESLint Boundaries
 
-| Layer                 | May Import                                                             | Forbidden                                                                                                                                                                                             |
-| :-------------------- | :--------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/core/timing/**`  | Pure TS utilities, `src/core/kit` types                                | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/midi/**`, `core/clock/**`, `core/storage/**`, browser globals (`window`, `document`, `navigator`, `AudioContext`, `indexedDB`, `localStorage`) |
-| `src/core/kit/**`     | Pure TS utilities, `src/core/midi` types                               | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/clock/**`, `core/timing/**`, `core/storage/**`                                                                                                 |
-| `src/core/midi/**`    | Browser Web MIDI types (isolated in `webMidiTransport.ts`)             | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                       |
-| `src/core/clock/**`   | `core/midi` interfaces, Web Audio API (isolated in `webAudioClock.ts`) | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                       |
-| `src/core/storage/**` | Pure schemas, IndexedDB/`localStorage` (isolated in adapter files)     | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                       |
-| `src/app/**`          | All `src/core/*` modules, React hooks                                  | Direct DOM rendering                                                                                                                                                                                  |
-| `src/ui/**`           | `src/app/` hooks, public types/constants from `src/core/*/index.ts`    | Concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`, `midiClock*`)                                                                                                               |
+| Layer                  | May Import                                                                                       | Forbidden                                                                                                                                                                                                     |
+| :--------------------- | :----------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/core/timing/**`   | Pure TS utilities, `src/core/kit` types                                                          | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/midi/**`, `core/clock/**`, `core/storage/**`, browser globals (`window`, `document`, `navigator`, `AudioContext`, `indexedDB`, `localStorage`)         |
+| `src/core/notation/**` | Pure TS utilities, `src/core/kit`, `src/core/timing`, `TimeSignature` type from `src/core/clock` | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/midi/**`, `core/storage/**`, runtime `core/clock/**`, browser globals (`window`, `document`, `navigator`, `AudioContext`, `indexedDB`, `localStorage`) |
+| `src/core/kit/**`      | Pure TS utilities, `src/core/midi` types                                                         | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/clock/**`, `core/timing/**`, `core/storage/**`                                                                                                         |
+| `src/core/midi/**`     | Browser Web MIDI types (isolated in `webMidiTransport.ts`)                                       | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                               |
+| `src/core/clock/**`    | `core/midi` interfaces, Web Audio API (isolated in `webAudioClock.ts`)                           | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                               |
+| `src/core/storage/**`  | Pure schemas, IndexedDB/`localStorage` (isolated in adapter files)                               | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                               |
+| `src/app/**`           | All `src/core/*` modules, React hooks                                                            | Direct DOM rendering                                                                                                                                                                                          |
+| `src/ui/**`            | `src/app/` hooks, public types/constants from `src/core/*/index.ts`                              | Concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`, `midiClock*`)                                                                                                                       |
 
 ## Module Contracts
 
@@ -142,6 +146,17 @@ flowchart TD
 - `TimingHistogramSvg` (M4, extended M5): purpose-built React SVG symmetric histogram (`0` center, green `±10` good band in both `ms` and `%` modes, `[Q1, Q3]` IQR horizontal interval bar + Median tick, round axis ticks via `computeNiceAxisTicks`, early/late color-matched dashed musical boundaries, underflow/overflow edge pills, plus `compact`/`hideHeader`/`title` options for nested drill-down cards) accepting pure `HistogramData` props.
 - `DriftTimelineSvg` (M5): React SVG bar-by-bar drift timeline (median polyline + `[Q1, Q3]` whiskers, `±10` pocket band, likely-fill highlights, wrap-around warning halos/triangles, click-to-zoom bar columns) accepting pure `DriftPoint[]` props.
 - `VelocityHistogramSvg` (M7): React SVG `0–127` velocity distribution histogram with `pp..ff` markings supporting `'dynamic-layer'` (bimodal ghost vs. accent colouring, dashed split line, dual IQR whiskers), `'beat-role'` (stacked main-beat vs. off-beat bars), and `'default'` modes accepting pure `VelocityHistogramData` props.
+
+### `src/core/notation` & `src/ui/notation` (M10a Implemented)
+
+- `src/core/notation/` (100% pure TS, zero browser globals, type-only `TimeSignature` from `core/clock`):
+  - `voiceMap.ts`: `DrumVoiceId` PAS 5-line mapping covering `roland-v51-td516` and `general-midi-drums`, ghost (`velocity7 < 35`), accent (`velocity7 > 105`), and hi-hat open/closed (`hiHatCc4`) inference.
+  - `speller.ts`: integer 12-tick/beat exhaustive bitmask tables (`STRAIGHT_4_SLOT_TABLE`, `TRIPLET_3_SLOT_TABLE`, `HALF_BEAT_TRIPLET_3_SLOT_TABLE`, `SIX_EIGHT_3_SLOT_TABLE`, `EIGHTH_2_SLOT_TABLE`, `EIGHTH_4_SLOT_TABLE`), `spellQuarterBeat`, `spellSixEightGroup`, and mid-bar-safe `mergeEmptyBeatRests`.
+  - `transcriber.ts`: `transcribeTakeToBars()` handling `3/4, 4/4, 5/4, 6/8`, two-voice (`hands`/`feet`) chord merging, tight same-pad flam collapse (`10–35 ms`), beat-level `[?]` fallbacks (`3+` collisions / beat scatter), and bar-level `unknown-bar` fallbacks (heavy wrap-around / `> 40%` outliers).
+- `src/ui/notation/`:
+  - `vexflowLoader.ts`: cached dynamic `import('vexflow/core')` + bundled `@vexflow-fonts/leland/leland.woff2?url` loader.
+  - `DrumBarSvg`: memoized per-bar SVG renderer styled exclusively via semantic CSS tokens (`data-color-mode="timing" | "monochrome"`), with per-head hover/tap tooltips, ghost parentheses, accent/open-hat/flam marks, outlier rings, and `[?]` / `[untranscribed]` placeholders.
+  - `NotationStrip`: expandable responsive 2–4 bars/row multi-bar view inside `PostTakeAnalysisPanel`, synced with `OutlierInspector` bar zoom.
 
 ### Planned Notation Modules (M10 — see [docs/NOTATION.md](NOTATION.md))
 

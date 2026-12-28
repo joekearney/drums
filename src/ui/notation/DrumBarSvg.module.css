@@ -1,0 +1,234 @@
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-inset);
+  color: var(--color-text-primary);
+  text-align: left;
+  transition:
+    border-color var(--transition-fast),
+    background-color var(--transition-fast);
+}
+
+.cardClickable {
+  cursor: pointer;
+}
+
+.cardClickable:hover {
+  border-color: var(--color-border-strong);
+}
+
+.cardSelected {
+  border-color: var(--color-accent-border);
+  background-color: var(--color-bg-surface-elevated);
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.barNumber {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.headerMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.hitCount {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--color-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.wrapBadge {
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-warning-border);
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  font-size: 0.625rem;
+  font-weight: 600;
+}
+
+.svgStage {
+  position: relative;
+  min-height: 112px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.skeleton {
+  padding: 1.5rem 0.5rem;
+  font-size: 0.75rem;
+  color: var(--color-text-faint);
+  text-align: center;
+}
+
+.vexHost {
+  width: 100%;
+}
+
+.vexHostHidden {
+  display: none;
+}
+
+/* Base VexFlow SVG theming using semantic tokens */
+.vexHost :global(svg) {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  color: var(--color-text-primary);
+}
+
+.vexHost :global(.vf-stave path),
+.vexHost :global(.vf-stave line),
+.vexHost :global(.vf-stave rect),
+.vexHost :global(.vf-stavebarline path),
+.vexHost :global(.vf-stavebarline rect) {
+  stroke: var(--color-border-strong);
+  fill: var(--color-border-strong);
+}
+
+.vexHost :global(.vf-clef path),
+.vexHost :global(.vf-timesig path),
+.vexHost :global(.vf-stem path),
+.vexHost :global(.vf-beam path),
+.vexHost :global(.vf-flag path),
+.vexHost :global(.vf-tuplet path),
+.vexHost :global(.vf-tuplet text),
+.vexHost :global(.vf-rest path),
+.vexHost :global(.vf-modifiers path),
+.vexHost :global(.vf-modifiers text),
+.vexHost :global(.vf-annotation text) {
+  stroke: var(--color-text-secondary);
+  fill: var(--color-text-secondary);
+}
+
+.vexHost :global(.vf-notehead path) {
+  fill: var(--color-text-primary);
+  stroke: var(--color-text-primary);
+}
+
+.vexHost :global([data-hit-target='true']) {
+  cursor: pointer;
+}
+
+.vexHost :global([data-ghost-paren='true']) {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  fill: var(--color-text-muted);
+  stroke: none;
+}
+
+.vexHost :global([data-outlier-ring='true']) {
+  fill: none;
+  stroke: var(--color-danger);
+  stroke-width: 1.5;
+  stroke-dasharray: 2.5 2;
+  opacity: 0.9;
+}
+
+.vexHost :global([data-unknown-beat='true'] .vf-rest path) {
+  opacity: 0.35;
+}
+
+.vexHost :global([data-unknown-beat='true'] text) {
+  fill: var(--color-warning-text);
+  stroke: none;
+}
+
+/* Timing-zone notehead coloring (enabled when data-color-mode='timing') */
+.card[data-color-mode='timing'] .vexHost :global([data-zone='early'] path) {
+  fill: var(--color-timing-early);
+  stroke: var(--color-timing-early);
+}
+
+.card[data-color-mode='timing'] .vexHost :global([data-zone='on-time'] path) {
+  fill: var(--color-timing-on-time);
+  stroke: var(--color-timing-on-time);
+}
+
+.card[data-color-mode='timing'] .vexHost :global([data-zone='late'] path) {
+  fill: var(--color-timing-late);
+  stroke: var(--color-timing-late);
+}
+
+/* Unknown bar placeholder */
+.unknownCard {
+  border-style: dashed;
+  border-color: var(--color-warning-border);
+  background-color: var(--color-warning-bg);
+  cursor: pointer;
+}
+
+.unknownCard:hover {
+  background-color: var(--color-warning-bg-hover);
+}
+
+.unknownBadge {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--color-warning-text);
+}
+
+.unknownBody {
+  min-height: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.75rem 0.5rem;
+  text-align: center;
+}
+
+.unknownReason {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.unknownHint {
+  font-size: 0.6875rem;
+  color: var(--color-text-muted);
+}
+
+/* Pointer/tap note tooltip */
+.tooltip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.55rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-default);
+  background-color: var(--color-bg-surface);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tooltipOutlier {
+  color: var(--color-danger-text);
+  font-weight: 600;
+}

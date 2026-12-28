@@ -99,6 +99,64 @@ export default tseslint.config(
       ],
     },
   },
+  // Notation core is 100% pure TypeScript matching src/core/timing purity rules
+  // (types only from src/core/clock, zero midi/storage/browser globals).
+  {
+    files: ['src/core/notation/**/*.ts'],
+    rules: {
+      'no-restricted-imports': 'off',
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['react', 'react-dom', 'react/*', 'react-dom/*'],
+              message: 'src/core/notation must not import React.',
+            },
+            {
+              group: [
+                '**/ui/**',
+                '**/app/**',
+                '../ui/**',
+                '../app/**',
+                '../../ui/**',
+                '../../app/**',
+              ],
+              message: 'src/core/notation must not import from src/ui or src/app.',
+            },
+            {
+              group: [
+                '**/core/midi',
+                '**/core/midi/**',
+                '../midi',
+                '../midi/**',
+                '**/core/storage',
+                '**/core/storage/**',
+                '../storage',
+                '../storage/**',
+              ],
+              message: 'src/core/notation must not depend on midi or storage I/O modules.',
+            },
+            {
+              group: ['**/core/clock', '**/core/clock/**', '../clock', '../clock/**'],
+              allowTypeImports: true,
+              message:
+                'src/core/notation may only import types (e.g., TimeSignature) from src/core/clock.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        'window',
+        'document',
+        'navigator',
+        'AudioContext',
+        'indexedDB',
+        'localStorage',
+      ],
+    },
+  },
   // Kit profile layer must stay decoupled from clock, timing, and storage.
   {
     files: ['src/core/kit/**/*.ts'],

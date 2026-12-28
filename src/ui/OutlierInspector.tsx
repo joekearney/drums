@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { InstrumentGroupId } from '../core/kit';
+import type { DrumBar } from '../core/notation';
 import {
   classifyTimingZone,
   computeNiceAxisTicks,
@@ -7,6 +8,7 @@ import {
   type SubdivisionGrid,
   type WrapAroundReport,
 } from '../core/timing';
+import { DrumBarSvg, type NotationColorMode } from './notation';
 import styles from './OutlierInspector.module.css';
 
 export interface OutlierInspectorProps {
@@ -18,6 +20,9 @@ export interface OutlierInspectorProps {
   readonly wrapReport: WrapAroundReport;
   readonly selectedBarIndex: number | null;
   readonly onSelectBar: (barIndex: number | null) => void;
+  readonly transcribedBars?: readonly DrumBar[];
+  readonly notationColorMode?: NotationColorMode;
+  readonly onChangeNotationColorMode?: (mode: NotationColorMode) => void;
 }
 
 type InspectorMode = 'outliers' | 'bar-zoom' | 'all';
@@ -88,6 +93,9 @@ export function OutlierInspector({
   wrapReport,
   selectedBarIndex,
   onSelectBar,
+  transcribedBars,
+  notationColorMode = 'timing',
+  onChangeNotationColorMode,
 }: OutlierInspectorProps) {
   const [mode, setMode] = useState<InspectorMode>(() => {
     if (selectedBarIndex !== null) return 'bar-zoom';
@@ -172,6 +180,13 @@ export function OutlierInspector({
       (item) => item.qHit.barIndex >= zoomStartBar && item.qHit.barIndex < zoomEndBarExclusive,
     );
   }, [indexedHits, mode, zoomEndBarExclusive, zoomStartBar]);
+
+  const zoomedNotationBars = useMemo(() => {
+    if (mode !== 'bar-zoom' || !transcribedBars) return [];
+    return transcribedBars.filter(
+      (b) => b.barIndex >= zoomStartBar && b.barIndex < zoomEndBarExclusive,
+    );
+  }, [mode, transcribedBars, zoomEndBarExclusive, zoomStartBar]);
 
   const tableRows = useMemo(() => {
     if (mode === 'bar-zoom') {
@@ -420,7 +435,51 @@ export function OutlierInspector({
                 </button>
               ))}
             </div>
+
+            {onChangeNotationColorMode && zoomedNotationBars.length > 0 && (
+              <div className={styles.segmented} role="group" aria-label="Zoom notation colours">
+                <button
+                  type="button"
+                  aria-pressed={notationColorMode === 'timing'}
+                  onClick={() => onChangeNotationColorMode('timing')}
+                  className={`${styles.segBtn} ${
+                    notationColorMode === 'timing' ? styles.segBtnActive : ''
+                  }`}
+                >
+                  Timing
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={notationColorMode === 'monochrome'}
+                  onClick={() => onChangeNotationColorMode('monochrome')}
+                  className={`${styles.segBtn} ${
+                    notationColorMode === 'monochrome' ? styles.segBtnActive : ''
+                  }`}
+                >
+                  Mono
+                </button>
+              </div>
+            )}
           </div>
+
+          {zoomedNotationBars.length > 0 && (
+            <div
+              className={`${styles.notationGrid} ${
+                zoomedNotationBars.length === 1 ? styles.notationGridSingle : ''
+              }`}
+            >
+              {zoomedNotationBars.map((nBar, idx) => (
+                <DrumBarSvg
+                  key={nBar.barIndex}
+                  bar={nBar}
+                  colorMode={notationColorMode}
+                  showClef={idx === 0}
+                  showTimeSignature={idx === 0}
+                  compact={zoomedNotationBars.length > 1}
+                />
+              ))}
+            </div>
+          )}
 
           <div className={styles.scatterFrame}>
             <svg

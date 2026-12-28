@@ -7,6 +7,7 @@ import {
   type InstrumentGroupId,
 } from '../core/kit';
 import { midiNoteName } from '../core/midi';
+import { transcribeTakeToBars } from '../core/notation';
 import {
   decodeColumnsToRawHits,
   summarizeTake,
@@ -33,6 +34,7 @@ import {
 } from '../core/timing';
 import type { MidiSessionState } from '../app/useMidiSession';
 import { DriftTimelineSvg, TimingHistogramSvg, VelocityHistogramSvg } from './charts';
+import { NotationStrip, type NotationColorMode } from './notation';
 import { OutlierInspector } from './OutlierInspector';
 import styles from './PostTakeAnalysisPanel.module.css';
 
@@ -99,6 +101,7 @@ export function PostTakeAnalysisPanel({
   onDeleteTake,
 }: PostTakeAnalysisPanelProps) {
   const [analysisTab, setAnalysisTab] = useState<'timing' | 'dynamics'>('timing');
+  const [notationColorMode, setNotationColorMode] = useState<NotationColorMode>('timing');
   const [velocityColorMode, setVelocityColorMode] =
     useState<VelocityHistogramColorMode>('dynamic-layer');
   const [unit, setUnit] = useState<'ms' | 'pct'>('ms');
@@ -245,6 +248,16 @@ export function PostTakeAnalysisPanel({
   const dynamics = useMemo(() => analyzeDynamicsHits(analysis.hits), [analysis.hits]);
 
   const { stats, detection } = analysis;
+
+  const transcribedBars = useMemo(
+    () =>
+      transcribeTakeToBars(analysis.hits, {
+        timeSignature: { numerator: take.timeSignature[0], denominator: take.timeSignature[1] },
+        subdivision: detection.subdivision,
+        wrapReport,
+      }),
+    [analysis.hits, detection.subdivision, take.timeSignature, wrapReport],
+  );
   const detectedLabel = getSubdivisionLabel(detection.subdivision, terminology);
   const unitSuffix = unit === 'pct' ? '%' : ' ms';
   const medianVal = unit === 'pct' ? stats.medianPctOfSubdivision : stats.medianMs;
@@ -651,8 +664,20 @@ export function PostTakeAnalysisPanel({
               wrapReport={wrapReport}
               selectedBarIndex={selectedBarIndex}
               onSelectBar={setSelectedBarIndex}
+              transcribedBars={transcribedBars}
+              notationColorMode={notationColorMode}
+              onChangeNotationColorMode={setNotationColorMode}
             />
           </div>
+
+          {/* Expandable Played-Rhythm Notation Strip */}
+          <NotationStrip
+            bars={transcribedBars}
+            colorMode={notationColorMode}
+            onChangeColorMode={setNotationColorMode}
+            selectedBarIndex={selectedBarIndex}
+            onSelectBar={jumpToInspectorBar}
+          />
 
           {/* Per-Group Histograms with Expandable Per-Pad Drill-Down */}
           {groupBreakdowns.length > 0 && (
