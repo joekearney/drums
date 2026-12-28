@@ -1,0 +1,76 @@
+# Project Plan & Architecture Decision Records
+
+This document is the living source of truth for milestones, progress, and design decisions. Update it at the end of every milestone or whenever a decision changes.
+
+## Milestones (v1: M0–M6)
+
+- [x] **M0 — Repo Foundation, Project-Local Toolchain & Living Docs**
+  - Project-local Node.js `v22.14.0` (`scripts/setup-node.sh`, `scripts/dev`).
+  - Vite + React 19 + TypeScript (strict) + Tailwind CSS v4 + Vitest + ESLint 9 boundary rules + Prettier.
+  - Living repo docs: `AGENTS.md`, `docs/PLAN.md`, `docs/ARCHITECTURE.md`, `docs/STYLE_GUIDE.md`, `docs/HARDWARE_V51.md`.
+- [ ] **M1 — Minimal MIDI Connection & Live Raw Monitor**
+  - `src/core/midi/` (`MidiTransport`, `WebMidiTransport`, `MockMidiTransport`, `MidiMessageParser` with `CC#88` 14-bit velocity pairing, `CC#4` hi-hat tracking, `Poly Aftertouch` filtering, `0xFE` drop).
+  - Minimal React live MIDI monitor UI + Vitest tests on recorded V51 byte sequences.
+- [ ] **M2 — Kit Profiles, V51 Preset & MIDI Learn**
+  - `src/core/kit/` (`Note → PadArticulation → InstrumentGroup`, built-in `roland-v51-td516` preset, `Hi-Hat Foot` excluded by default, interactive `MidiLearnController`).
+  - Collapsible MIDI Inspector & Learn drawer with persisted custom remaps (`localStorage`).
+- [ ] **M3 — Pluggable Clock Engine & Web Audio Metronome**
+  - `src/core/clock/` (`ClockSource` interface + `WebAudioClock` lookahead scheduler, accented beat 1, configurable time signatures `3/4, 4/4, 5/4, 6/8`, optional subdivision audio click, `AudioContext.setSinkId()` routing).
+  - Latency calibration flow (`outputLatency` baseline + 8-hit quarter-note wizard + manual ms slider, persisted per audio device).
+- [ ] **M4 — Timing Quantizer & Live Practice View**
+  - `src/core/timing/` (pure TS beat-grid quantizer, bar/take-level auto-subdivision `4` vs `3/6` + manual override `1/2/3/4/6`, robust stats & symmetric histograms).
+  - Kit-side dark **Live Practice View**: large beat pulse, Spacebar start/stop, optional 1-bar count-in, 60 fps `<canvas>` scrolling early/late hit strip, and **one single aggregated live histogram + summary stats**.
+- [ ] **M5 — Post-Take Analysis, Session History & Local Storage**
+  - `src/core/storage/` (`StorageRepository`, IndexedDB columnar raw takes `t[]/b[]/bpm[]/n[]/v7[]/v14[]/hh[]`, `localStorage` settings/profiles/calibration, JSON export/import).
+  - **Post-Take Analysis View**: per-group histograms with **expandable per-pad/articulation drill-down**, `ms` vs `% of subdivision` toggle, manual subdivision override re-quantizing saved takes, Mean / Std Dev / Median / IQR / `% ±10ms / ±20ms`, bar-by-bar drift timeline, and session history list.
+- [ ] **M6 — Hardware MIDI Clock Sync Modes (`MidiClockOut` & `MidiClockIn`)**
+  - `MidiClockOut`: browser → V51 `EXTERNAL` sync via lookahead `0xFA`/`0xF8`/`0xFC`.
+  - `MidiClockIn`: V51 `INTERNAL` + `Sync Out = ON` → browser with 24 PPQN sub-tick interpolation, live BPM tracking, BPM-change detection, and **4-hit integer-tick Beat-Lock** (`φ ∈ {0..23}`).
+  - Clock mode switcher (`Web Audio Click` | `V51 External Sync` | `V51 Master Clock`).
+
+## Long-Term Roadmap (Deferred Past v1)
+
+- [ ] **M7 — Dynamics / Velocity Histogram**
+  - Use the 14-bit velocities (`CC#88` + Note-On) captured since M1 to assess hit-to-hit volume evenness, with pattern-aware grouping (e.g., accented downbeats vs. quieter off-beats / ghost notes).
+- [ ] **M8 — Google Drive Sync**
+  - Add `GoogleDriveStorageRepository` (client-side OAuth2 PKCE + Drive AppData/folder JSON sync) reusing the exact take/profile JSON schema from M5 — cross-machine sync with zero stateful backend.
+- [ ] **M9 — Backing Tracks, Plex Integration & Drumless Stem Extraction**
+  - Stream backing tracks (local files or Plex), align a tempo/beat map to the `AudioContext` clock so timing analysis works against real songs, and explore drumless stem separation (e.g., Demucs via local helper or pre-processed stems).
+
+---
+
+## Architecture Decision Records (ADRs)
+
+### ADR-001: Browser SPA (TypeScript + React + Vite + Vitest) targeting Chromium
+- **Decision:** Build a static SPA targeting Chromium browsers (Chrome, Edge, Brave) using Web MIDI and Web Audio.
+- **Rationale:** Web MIDI timestamps come directly from CoreMIDI on macOS (sub-ms precision), Web Audio schedules clicks sample-accurately, and `setSinkId()` allows audio routing to V51 USB audio. Zero backend and instant local/web access. Thin I/O adapters mean wrapping in Tauri/Electron later (only if local GPU stem extraction or CORS-free Plex requires it) won't affect core logic or UI.
+
+### ADR-002: Project-Local Node.js Toolchain (`.tools/node/`)
+- **Decision:** Install pinned Node.js LTS (`v22.14.0`) inside `.tools/node/` via `scripts/setup-node.sh` and run commands through `./scripts/dev`.
+- **Rationale:** Keeps the developer machine clean with zero global Node/npm installs and guarantees reproducible builds across sessions.
+
+### ADR-003: Pluggable `ClockSource` Supporting All Three Sync Modes (Web Audio First)
+- **Decision:** Define a single `ClockSource` contract supporting:
+  1. `WebAudioClock` (implemented first, M3) — zero V51 menu toggling, sample-accurate subdivision accents, aligns with future backing tracks.
+  2. `MidiClockOut` (M6) — browser drives V51 in `EXTERNAL` sync mode via `0xFA`/`0xF8`/`0xFC`.
+  3. `MidiClockIn` (M6) — V51 `INTERNAL` + `Sync Out = ON` drives tempo; **4-hit integer-tick Beat-Lock** (`φ = round(circularMean(hitTick mod 24)) mod 24`) solves the V51's missing `Start (0xFA)`/`Stop (0xFC)` messages without zeroing out true sub-tick early/late bias.
+- **Rationale:** Verified empirically on the V51 hardware probe (see `docs/HARDWARE_V51.md`).
+
+### ADR-004: Auto-Subdivision Detection (`4` vs `3/6`) with Manual Override
+- **Decision:** Store raw continuous beat positions per hit. Default to bar/take-level auto-detection comparing **Straight (`4`/beat, covering quarters/8ths/16ths)** vs **Triplet (`3` or `6`/beat)** via RMS quantization error with a mild Straight prior (avoiding overfitting from merging 16th and triplet grids). Allow manual override (`1 / 2 / 3 / 4 / 6`) that re-quantizes instantaneously.
+- **Rationale:** Playing fills requires finer grids than 8ths (`2`), and keeping raw timestamps allows lossless re-analysis.
+
+### ADR-005: Hierarchical Kit Mapping (`Note → PadArticulation → InstrumentGroup`) + MIDI Learn
+- **Decision:** Support both group-level aggregation (`snare`, `kick`, `hihat-stick`, `hihat-foot`, `toms`, `cymbals`, `other`) and per-pad/articulation drill-down (e.g., Snare Head vs. Snare Rim). Exclude `hihat-foot` by default (toggleable). Ship built-in `roland-v51-td516` preset plus collapsible MIDI Inspector and interactive hit-to-remap MIDI Learn.
+
+### ADR-006: Focused Live View vs. Deep Post-Take Analysis
+- **Decision:** During live play, show **one aggregated histogram/stats readout** plus a large beat pulse and 60 fps scrolling hit strip. Defer per-group histograms, per-pad drill-down, `ms`/`%` unit toggle, and bar-by-bar drift timeline to the Post-Take Analysis view.
+- **Rationale:** Keeps the UI legible from several feet behind the drum kit.
+
+### ADR-007: IndexedDB Columnar Takes + `localStorage` Settings + JSON Export/Import
+- **Decision:** Store raw takes in IndexedDB using compact versioned columnar JSON arrays (`schemaVersion`, `t[]`, `b[]`, `bpm[]`, `n[]`, `v7[]`, `v14[]`, `hh[]` — ~35 KB per 5-minute take), store preferences/profiles/calibration in `localStorage`, and support JSON export/import in the same format that future Google Drive sync (M8) will use.
+- **Rationale:** Avoids `localStorage`'s ~5 MB cap while preserving full raw hit data for re-quantization and future dynamics analysis (M7).
+
+### ADR-008: Isolated Lightweight Canvas/SVG Charts (`src/ui/charts/`)
+- **Decision:** Use a dedicated HTML5 `<canvas>` (`requestAnimationFrame`) for the 60 fps live scrolling hit strip and purpose-built React SVG components for timing histograms and bar-by-bar drift timelines, isolated behind pure data props (`HistogramData`, `DriftPoint[]`).
+- **Rationale:** General-purpose charting libraries struggle with 60 fps scrolling lanes and drum-specific overlays (`0 ms` center, mean marker, `±1σ` band). Keeping chart interfaces pure allows swapping in Recharts/uPlot later if needed for multi-session zoom views.

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+NODE_BIN="${REPO_ROOT}/.tools/node/bin"
+
+if [[ ! -x "${NODE_BIN}/node" ]]; then
+  echo "Project-local Node.js not found at ${NODE_BIN}/node." >&2
+  echo "Run ./scripts/setup-node.sh first." >&2
+  exit 1
+fi
+
+export PATH="${NODE_BIN}:${PATH}"
+exec "$@"

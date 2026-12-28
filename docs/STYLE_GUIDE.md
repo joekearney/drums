@@ -1,0 +1,46 @@
+# Code Style Guide
+
+Consistent conventions across all sessions and milestones.
+
+## TypeScript
+
+- Strict mode is mandatory (`strict`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`).
+- Prefer explicit union types and discriminated unions (e.g., `MidiEvent` keyed on `type`) over loose records or `any`.
+- Never use `any`; prefer `unknown` with narrowing guards.
+- Because `noUncheckedIndexedAccess` is enabled, always guard array/index lookups rather than assuming non-undefined.
+- Use `import type` for type-only imports (keeps pure layers clean and tree-shakeable).
+- Export public module APIs through each module's `index.ts` barrel file.
+
+## Architecture & Module Purity
+
+- Keep `src/core/timing/**` 100% pure: deterministic functions over plain data, zero browser globals, zero I/O, zero clocks (`Date.now()` / `performance.now()`). Pass timestamps explicitly as arguments.
+- Keep all hardware/browser APIs inside thin adapter files (`webMidiTransport.ts`, `webAudioClock.ts`, `indexedDbSessionStore.ts`, `localStorageSettingsStore.ts`).
+- UI components in `src/ui/**` receive typed view-models and callbacks from `src/app/` hooks; they never talk to Web MIDI, Web Audio, or IndexedDB directly.
+- Chart components in `src/ui/charts/` accept pure pre-computed data (`HistogramData`, `DriftPoint[]`) so visual libraries remain swappable.
+
+## Naming & Formatting
+
+- Files: `camelCase.ts` for modules/hooks/utilities, `PascalCase.tsx` for React components, `*.test.ts` co-located beside the source file under test.
+- Prettier rules: `semi: true`, `singleQuote: true`, `trailingComma: 'all'`, `printWidth: 100`.
+- ESLint flat config (`eslint.config.js`) enforces both code quality and module import boundaries. Do not disable `no-restricted-imports` or `no-restricted-globals` without updating `docs/ARCHITECTURE.md` and `docs/PLAN.md`.
+
+## Testing (Vitest)
+
+- Run tests in Node (`environment: 'node'`) with zero hardware requirements.
+- Test `src/core/midi` against real recorded byte sequences from `docs/HARDWARE_V51.md` (including `CC#88` pairing, `CC#4` hi-hat state, `Poly Aftertouch` filtering, and `0xF8`/`0xFA`/`0xFC`/`0xFE`).
+- Test `src/core/timing` with synthetic hit streams covering exact hits, uniform early/late bias, high-jitter fills, straight vs. triplet auto-detection, wrap-around/outlier boundaries, and empty inputs.
+- Use `MockMidiTransport` (and fake IndexedDB in M5) rather than mocking internal implementation details.
+
+## UI & Kit-Side Ergonomics (Tailwind CSS)
+
+- Default to high-contrast dark mode (`#0b0e14` background, crisp slate surfaces, high-legibility tabular numerals `tabular-nums` for BPM, ms, velocities, and note numbers).
+- Keep the **Live Practice View** uncluttered and readable from several feet behind the kit: large beat indicator, clear early/late color coding, and a single aggregated live histogram.
+- Keep debug tooling (MIDI Inspector, Learn drawer) collapsible so it stays out of the way during normal practice.
+
+## Git Commits
+
+- Commit after each completed milestone (or cohesive verified slice).
+- Use conventional commits scoped to the milestone or module:
+  - `chore(m0): scaffold project-local toolchain, lint boundaries, and living docs`
+  - `feat(m1): add core MIDI module and live raw MIDI monitor UI`
+- Never commit `.tools/`, `node_modules/`, or `dist/`.

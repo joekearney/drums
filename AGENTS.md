@@ -1,0 +1,57 @@
+# AGENTS.md — Repository Guide for Coding Sessions
+
+Welcome to **Drums — Timing Coach**, a local-first, zero-backend browser webapp (TypeScript + React + Vite + Tailwind CSS + Vitest) for practicing drumming timing accuracy with a **Roland TD516 (V51 module)** over USB-C Web MIDI.
+
+## Required Reading (Start of Every Session)
+
+Before planning or editing code, read these living documents:
+
+1. [docs/PLAN.md](docs/PLAN.md) — Iterative milestone roadmap (M0–M6 + long-term M7–M9), status checklist, and Architecture Decision Records (ADRs).
+2. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Module dependency graph, ESLint-enforced boundaries, TypeScript interface contracts, and storage schemas.
+3. [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md) — TypeScript strictness, pure-core testing rules, Tailwind kit-side UI ergonomics, chart isolation, and git commit conventions.
+4. [docs/HARDWARE_V51.md](docs/HARDWARE_V51.md) — Empirical Roland TD516 / V51 MIDI note map, CC table, `Poly Aftertouch` behavior, and verified Clock Sync findings.
+
+## Mandatory Documentation Maintenance
+
+Every session that finishes a milestone, changes a module contract, makes a new design decision, or learns something new about the V51 hardware **must update the corresponding docs** before committing:
+
+- Update milestone checkboxes and add/amend ADRs in `docs/PLAN.md`.
+- Update interfaces, diagrams, or schemas in `docs/ARCHITECTURE.md`.
+- Record newly observed MIDI notes, CCs, or firmware quirks in `docs/HARDWARE_V51.md`.
+- Update conventions in `docs/STYLE_GUIDE.md` if new repo-wide patterns are introduced.
+
+## Project-Local Toolchain (Zero Global Installs)
+
+Node.js LTS (`v22.14.0`) lives locally inside `.tools/node/` (gitignored). Always invoke node/npm/npx through `./scripts/dev`:
+
+```bash
+# One-time setup (downloads pinned Node.js LTS + verifies SHA-256)
+./scripts/setup-node.sh
+./scripts/dev npm install
+
+# Daily workflow
+./scripts/dev npm run dev          # Vite dev server at http://127.0.0.1:5173
+./scripts/dev npm run lint         # ESLint + strict module-boundary checks
+./scripts/dev npm run typecheck    # tsc --noEmit (strict mode)
+./scripts/dev npm test             # Vitest unit tests (node environment)
+./scripts/dev npm run build        # Typecheck + production Vite bundle
+./scripts/dev npm run format       # Prettier write
+./scripts/dev npm run format:check # Prettier check
+```
+
+## Module Boundary Summary (Enforced by ESLint)
+
+- `src/core/**` must never import `react`, `react-dom`, `src/ui/**`, or `src/app/**`.
+- `src/core/timing/**` is 100% pure TypeScript (no DOM/Web API globals, no `midi`/`clock`/`storage` imports).
+- `src/core/kit/**` must not import `clock`, `timing`, or `storage`.
+- `src/ui/**` must consume `src/app/` hooks/controllers and public types — never concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`).
+
+## Verification Gate
+
+Before committing any milestone:
+
+```bash
+./scripts/dev npm run lint && ./scripts/dev npm run typecheck && ./scripts/dev npm test && ./scripts/dev npm run build
+```
+
+All four commands must pass cleanly. Commit after each completed milestone using conventional commits (`chore(m0): ...`, `feat(m1): ...`).

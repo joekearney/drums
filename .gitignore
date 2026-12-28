@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+
+# Project-local toolchain
+.tools/
+
+# Caches & coverage
+.vite/
+coverage/
+
+# OS & editor
+.DS_Store
+*.local
