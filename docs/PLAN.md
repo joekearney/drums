@@ -6,7 +6,7 @@ This document is the living source of truth for milestones, progress, and design
 
 - [x] **M0 — Repo Foundation, Project-Local Toolchain & Living Docs**
   - Project-local Node.js `v22.14.0` (`scripts/setup-node.sh`, `scripts/dev`).
-  - Vite + React 19 + TypeScript (strict) + Tailwind CSS v4 + Vitest + ESLint 9 boundary rules + Prettier.
+  - Vite + React 19 + TypeScript (strict) + Vitest + ESLint 9 boundary rules + Prettier _(initially scaffolded with Tailwind CSS v4, migrated to Vite CSS Modules + semantic theme tokens under ADR-009)_.
   - Living repo docs: `AGENTS.md`, `docs/PLAN.md`, `docs/ARCHITECTURE.md`, `docs/STYLE_GUIDE.md`, `docs/HARDWARE_V51.md`.
 - [x] **M1 — Minimal MIDI Connection & Live Raw Monitor**
   - `src/core/midi/` (`MidiTransport`, `WebMidiTransport`, `MockMidiTransport`, `MidiMessageParser` with `CC#88` 14-bit velocity pairing, `CC#4` hi-hat tracking, `Poly Aftertouch` filtering, `0xFE` drop).
@@ -81,3 +81,8 @@ This document is the living source of truth for milestones, progress, and design
 
 - **Decision:** Use a dedicated HTML5 `<canvas>` (`requestAnimationFrame`) for the 60 fps live scrolling hit strip and purpose-built React SVG components for timing histograms and bar-by-bar drift timelines, isolated behind pure data props (`HistogramData`, `DriftPoint[]`).
 - **Rationale:** General-purpose charting libraries struggle with 60 fps scrolling lanes and drum-specific overlays (`0 ms` center, mean marker, `±1σ` band). Keeping chart interfaces pure allows swapping in Recharts/uPlot later if needed for multi-session zoom views.
+
+### ADR-009: Vite CSS Modules & Semantic Theme Tokens (`data-theme`)
+
+- **Decision:** Use Vite's built-in CSS Modules (`*.module.css` co-located beside each component in `src/ui/`) backed by semantic CSS custom properties in `src/styles/tokens.css` under `:root, [data-theme='dark']`. Remove `tailwindcss` and `@tailwindcss/vite` so there is a single styling system.
+- **Rationale:** Clean separation of layout/presentation from TSX, semantic class names instead of long utility strings, zero extra styling build plugin, and straightforward theme switching (`dark`, `light`, `high-contrast`) via a `data-theme` attribute on `<html>` without rewriting component markup.

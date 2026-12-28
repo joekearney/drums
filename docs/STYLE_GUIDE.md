@@ -31,11 +31,15 @@ Consistent conventions across all sessions and milestones.
 - Test `src/core/timing` with synthetic hit streams covering exact hits, uniform early/late bias, high-jitter fills, straight vs. triplet auto-detection, wrap-around/outlier boundaries, and empty inputs.
 - Use `MockMidiTransport` (and fake IndexedDB in M5) rather than mocking internal implementation details.
 
-## UI & Kit-Side Ergonomics (Tailwind CSS)
+## UI, CSS Modules & Semantic Theme Tokens
 
-- Default to high-contrast dark mode (`#0b0e14` background, crisp slate surfaces, high-legibility tabular numerals `tabular-nums` for BPM, ms, velocities, and note numbers).
+- Style components using Vite's built-in **CSS Modules** (`ComponentName.module.css` co-located beside `ComponentName.tsx`) with semantic class names.
+- Define all colors, surfaces, borders, text hierarchy, accents, statuses, timing feedback, instrument group colors, typography, radii, shadows, and transitions as semantic CSS custom properties in [src/styles/tokens.css](../src/styles/tokens.css) under `:root, [data-theme='dark']`.
+- Never hardcode hex/rgb/hsl palette values inside component `*.module.css` files or JSX; reference `var(--color-...)` tokens so switching themes (`dark`, `light`, `high-contrast`) only requires changing `data-theme` on `<html>`.
+- Reserve inline `style={{ ... }}` strictly for dynamic runtime values (e.g., meter bar widths or computed positions).
+- Default to high-contrast dark mode (`#0b0e14` canvas) with crisp tabular numerals (`font-variant-numeric: tabular-nums`) for BPM, ms, velocities, and note numbers.
 - Keep the **Live Practice View** uncluttered and readable from several feet behind the kit: large beat indicator, clear early/late color coding, and a single aggregated live histogram.
-- Keep debug tooling (MIDI Inspector, Learn drawer) collapsible so it stays out of the way during normal practice.
+- Keep debug tooling (MIDI Inspector, Learn drawer, Audio & Latency settings) collapsible so it stays out of the way during normal practice.
 
 ## Git Commits
 

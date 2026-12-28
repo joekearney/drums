@@ -1,6 +1,6 @@
 # AGENTS.md — Repository Guide for Coding Sessions
 
-Welcome to **Drums — Timing Coach**, a local-first, zero-backend browser webapp (TypeScript + React + Vite + Tailwind CSS + Vitest) for practicing drumming timing accuracy with a **Roland TD516 (V51 module)** over USB-C Web MIDI.
+Welcome to **Drums — Timing Coach**, a local-first, zero-backend browser webapp (TypeScript + React + Vite + CSS Modules + Vitest) for practicing drumming timing accuracy with a **Roland TD516 (V51 module)** over USB-C Web MIDI.
 
 ## Required Reading (Start of Every Session)
 
@@ -8,7 +8,7 @@ Before planning or editing code, read these living documents:
 
 1. [docs/PLAN.md](docs/PLAN.md) — Iterative milestone roadmap (M0–M6 + long-term M7–M9), status checklist, and Architecture Decision Records (ADRs).
 2. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Module dependency graph, ESLint-enforced boundaries, TypeScript interface contracts, and storage schemas.
-3. [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md) — TypeScript strictness, pure-core testing rules, Tailwind kit-side UI ergonomics, chart isolation, and git commit conventions.
+3. [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md) — TypeScript strictness, pure-core testing rules, CSS Modules + semantic theme token conventions, chart isolation, and git commit conventions.
 4. [docs/HARDWARE_V51.md](docs/HARDWARE_V51.md) — Empirical Roland TD516 / V51 MIDI note map, CC table, `Poly Aftertouch` behavior, and verified Clock Sync findings.
 5. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Deferred GitHub Pages deployment plan (`drums.joekearney.co.uk` canonical + `.ch` redirect).
 

@@ -6,7 +6,8 @@ The codebase is organized into strictly layered, independently testable modules.
 
 ```mermaid
 flowchart TD
-    UI["src/ui (React + Tailwind + Canvas/SVG Charts)"]
+    UI["src/ui (React + CSS Modules + Canvas/SVG Charts)"]
+    Tokens["src/styles/tokens.css (Semantic data-theme CSS Tokens)"]
     App["src/app (Session Controller & State Hooks)"]
     MIDI["src/core/midi (Web MIDI Adapter & Parser)"]
     Kit["src/core/kit (Profiles, V51 Preset, MIDI Learn)"]
