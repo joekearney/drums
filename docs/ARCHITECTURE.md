@@ -59,7 +59,7 @@ flowchart TD
 - Groups: `snare | kick | hihat-stick | hihat-foot | toms | cymbals | other`.
 - Built-in presets: `roland-v51-td516` and `general-midi-drums`; `hihat-foot` defaults to `defaultIncluded: false`.
 - `MidiLearnController`: captures next pad hit to bind/remap a MIDI note to an articulation (persisted in `localStorage` for custom pads/kits).
-- Optional pluggable `HardwareKitReader` interface: clean hook point for querying a module's active kit pad-to-note map over SysEx `RQ1` without coupling kit resolution to any vendor.
+- Optional pluggable `HardwareKitReader` interface + `RolandV51KitReader` (read-only SysEx `RQ1` on Model ID `01 06 01` reading `[Current]` Kit #, `[KitCommon]` name, and `[KitMidi]` 34 pad note numbers & 28 per-pad channels; requires `Receive Exclusive = ON` and Web MIDI `sysex: true`).
 
 ### `src/core/clock` (Planned — M3 & M6)
 
@@ -67,10 +67,7 @@ flowchart TD
   - `start() / stop() / setBpm(bpm)`
   - `getBeatAtTimestamp(tsMs: number): BeatSnapshot`
   - `onBeat(cb) / onBpmChange(cb)`
-- `HardwareSyncAdapter` (M3 — pluggable, vendor-neutral):
-  - `id`, `matchesDevice(portInfo, identityReply?)`, `prepareExternalSync(transport, outputId)`, `restoreInternalSync(transport, outputId)`
-  - `NoopHardwareSyncAdapter` (default for generic kits).
-  - `RolandV51SyncAdapter` (opt-in, requires Web MIDI `sysex: true`): identifies V51 via port match / Universal MIDI Identity Inquiry (`F0 7E 7F 06 01 F7`), sends Roland `DT1` to switch to `EXTERNAL` when the click starts, and restores `INTERNAL` on click stop, `pagehide`, and `beforeunload`.
+- `HardwareSyncAdapter` (optional vendor-neutral hook; `NoopHardwareSyncAdapter` default — V51 MIDI Implementation v2.00 confirms `Sync Mode` is **not** exposed via SysEx, so V51 `EXTERNAL` mode is toggled on the module when using `MidiClockOut`).
 - Clock implementations:
   - `MidiClockOut` (M3 — primary): lookahead `0xFA`/`0xF8`/`0xFC` for `EXTERNAL` sync — pure MIDI, exact Beat-1 phase, zero audio latency, zero calibration phase.
   - `WebAudioClock` (M6): lookahead Web Audio click scheduler for kits without MIDI Clock In and future M9 backing tracks; uses Chrome's built-in `AudioContext.baseLatency + outputLatency` automatically (no calibration wizard; optional manual `ms` tweak in Settings only).

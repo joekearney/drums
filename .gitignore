@@ -15,3 +15,6 @@ coverage/
 # OS & editor
 .DS_Store
 *.local
+
+# Vendor manuals (keep local; do not redistribute)
+docs/*.pdf
