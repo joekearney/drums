@@ -388,7 +388,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
     >
       <div className={styles.header}>
         <div className={styles.titleRow}>
-          <span className={styles.title}>Live sheet music</span>
+          <span className={styles.title}>Transcription</span>
           {isCountingIn && <span className={styles.countInBadge}>Count-in…</span>}
           {!isCountingIn && !rollingWindow.isFollowingLive && (
             <span className={styles.historyBadge}>History</span>

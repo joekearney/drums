@@ -405,7 +405,7 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
 
           <div className={styles.row}>
             <div className={styles.labelGroup}>
-              <span className={styles.label}>Live sheet music</span>
+              <span className={styles.label}>Transcription</span>
               <span className={styles.hint}>
                 Rolling 2–4 bar played notation with beat playhead
               </span>

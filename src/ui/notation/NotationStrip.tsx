@@ -70,7 +70,7 @@ export const NotationStrip = memo(function NotationStrip({
     <section className={styles.panel} aria-label="Played-rhythm drum notation">
       <div className={styles.header}>
         <div className={styles.titleRow}>
-          <h3 className={styles.heading}>Sheet music (played rhythm)</h3>
+          <h3 className={styles.heading}>Transcription</h3>
           <span className={styles.meta}>
             {bars.length} {bars.length === 1 ? 'bar' : 'bars'}
             {unknownCount > 0 ? ` · ${unknownCount} untranscribed` : ''}
@@ -107,7 +107,7 @@ export const NotationStrip = memo(function NotationStrip({
             onClick={() => setExpanded((prev) => !prev)}
             className={styles.toggleBtn}
           >
-            {expanded ? 'Hide notation' : `Show notation (${bars.length})`}
+            {expanded ? 'Hide transcription' : `Show transcription (${bars.length})`}
           </button>
         </div>
       </div>

@@ -452,10 +452,22 @@
   background-color: var(--color-success-bg);
 }
 
-.compensatedChartWrap {
-  margin-top: 0.75rem;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--color-border-subtle);
+.diagTileButton {
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color var(--transition-fast),
+    background-color var(--transition-fast);
+}
+
+.diagTileButton:hover {
+  border-color: var(--color-border-strong);
+}
+
+.diagTileActive {
+  border-color: var(--color-accent-border);
+  box-shadow: 0 0 0 1px var(--color-accent-border);
 }
 
 .groupGrid {

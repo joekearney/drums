@@ -140,7 +140,7 @@ export function PostTakeAnalysisPanel({
   const [velocityColorMode, setVelocityColorMode] =
     useState<VelocityHistogramColorMode>('dynamic-layer');
   const [unit, setUnit] = useState<'ms' | 'pct'>('ms');
-  const [compChartToggle, setCompChartToggle] = useState<boolean | null>(null);
+  const [histogramMode, setHistogramMode] = useState<'click' | 'compensated'>('click');
   const [titleDraft, setTitleDraft] = useState(take.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [internalSelectedBarIndex, setInternalSelectedBarIndex] = useState<number | null>(null);
@@ -176,7 +176,7 @@ export function PostTakeAnalysisPanel({
   useEffect(() => {
     setTitleDraft(take.title);
     setConfirmDelete(false);
-    setCompChartToggle(null);
+    setHistogramMode('click');
     if (!isBarControlled) {
       setInternalSelectedBarIndex(null);
     }
@@ -417,7 +417,8 @@ export function PostTakeAnalysisPanel({
     () => grooveFill.highDriftBars.filter((b) => b.isLikelyFill).map((b) => b.barIndex),
     [grooveFill.highDriftBars],
   );
-  const showCompensatedChart = compChartToggle ?? driftCompensation.hasSignificantDrift;
+  const canShowCompensated = driftCompensation.anchors.length >= 2;
+  const activeHistogramMode = canShowCompensated ? histogramMode : 'click';
 
   const commitTitle = () => {
     const trimmed = titleDraft.trim();
@@ -798,6 +799,16 @@ export function PostTakeAnalysisPanel({
             </button>
           </section>
 
+          {/* Expandable Played-Rhythm Transcription */}
+          <NotationStrip
+            bars={transcribedBars}
+            colorMode={notationColorMode}
+            onChangeColorMode={setNotationColorMode}
+            selectedBarIndex={selectedBarIndex}
+            onSelectBar={jumpToInspectorBar}
+            onTimeHalfWidthMs={preset.onTimeHalfWidthMs}
+          />
+
           {/* Wrap-around flag banner */}
           {wrapReport.hasWrapAround && (
             <section className={styles.wrapBanner} role="status" aria-label="Wrap-around warning">
@@ -825,13 +836,62 @@ export function PostTakeAnalysisPanel({
             </section>
           )}
 
-          {/* Overall Distribution */}
+          {/* Overall Distribution (Click vs. Drift-compensated) */}
           <section className={styles.sectionCard}>
+            {canShowCompensated && (
+              <div className={styles.diagHeader}>
+                <span className={styles.controlLabel}>Reference</span>
+                <div
+                  className={styles.segmented}
+                  role="group"
+                  aria-label="Histogram reference mode"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={activeHistogramMode === 'click'}
+                    onClick={() => setHistogramMode('click')}
+                    className={`${styles.segBtn} ${
+                      activeHistogramMode === 'click' ? styles.segBtnActive : ''
+                    }`}
+                  >
+                    Vs. click
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={activeHistogramMode === 'compensated'}
+                    onClick={() => setHistogramMode('compensated')}
+                    className={`${styles.segBtn} ${
+                      activeHistogramMode === 'compensated' ? styles.segBtnActive : ''
+                    }`}
+                  >
+                    Drift-compensated
+                  </button>
+                </div>
+              </div>
+            )}
             <TimingHistogramSvg
-              data={unit === 'pct' ? analysis.histogramPct : analysis.histogramMs}
+              data={
+                activeHistogramMode === 'compensated'
+                  ? unit === 'pct'
+                    ? driftCompensation.compensatedHistogramPct
+                    : driftCompensation.compensatedHistogramMs
+                  : unit === 'pct'
+                    ? analysis.histogramPct
+                    : analysis.histogramMs
+              }
               boundaries={unit === 'ms' ? boundaries : []}
               onTimeHalfWidth={
                 unit === 'pct' ? preset.onTimeHalfWidthPct : preset.onTimeHalfWidthMs
+              }
+              title={
+                activeHistogramMode === 'compensated'
+                  ? `Drift-compensated distribution (${unit === 'pct' ? '% of subdivision' : 'ms'})`
+                  : undefined
+              }
+              ariaLabel={
+                activeHistogramMode === 'compensated'
+                  ? 'Drift-compensated internal pocket timing histogram'
+                  : undefined
               }
             />
           </section>
@@ -864,18 +924,6 @@ export function PostTakeAnalysisPanel({
                     </span>
                   )}
                 </div>
-                {driftCompensation.anchors.length >= 2 && (
-                  <button
-                    type="button"
-                    aria-expanded={showCompensatedChart}
-                    onClick={() => setCompChartToggle(!showCompensatedChart)}
-                    className={styles.expandBtn}
-                  >
-                    {showCompensatedChart
-                      ? 'Hide drift-compensated chart'
-                      : 'Show drift-compensated chart'}
-                  </button>
-                )}
               </div>
 
               {driftCompensation.segments.length > 0 && (
@@ -903,7 +951,14 @@ export function PostTakeAnalysisPanel({
 
               {driftCompensation.anchors.length >= 2 && (
                 <div className={styles.diagCompareGrid}>
-                  <div className={styles.diagTile}>
+                  <button
+                    type="button"
+                    aria-pressed={activeHistogramMode === 'click'}
+                    onClick={() => setHistogramMode('click')}
+                    className={`${styles.diagTile} ${styles.diagTileButton} ${
+                      activeHistogramMode === 'click' ? styles.diagTileActive : ''
+                    }`}
+                  >
                     <span className={styles.diagTileTitle}>Vs. metronome click</span>
                     <span className={styles.diagTileStats}>
                       Std {driftCompensation.rawStats.stdDevMs.toFixed(1)} ms · IQR{' '}
@@ -917,11 +972,14 @@ export function PostTakeAnalysisPanel({
                       % · ±20ms {Math.round(driftCompensation.rawStats.pctWithin20ms)}% ·{' '}
                       {driftCompensation.rawStats.outlierCount} outliers
                     </span>
-                  </div>
-                  <div
-                    className={`${styles.diagTile} ${
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={activeHistogramMode === 'compensated'}
+                    onClick={() => setHistogramMode('compensated')}
+                    className={`${styles.diagTile} ${styles.diagTileButton} ${
                       driftCompensation.hasSignificantDrift ? styles.diagTileHighlight : ''
-                    }`}
+                    } ${activeHistogramMode === 'compensated' ? styles.diagTileActive : ''}`}
                   >
                     <span className={styles.diagTileTitle}>
                       Drift-compensated (internal pocket)
@@ -939,7 +997,7 @@ export function PostTakeAnalysisPanel({
                       % · ±20ms {Math.round(driftCompensation.compensatedStats.pctWithin20ms)}% ·{' '}
                       {driftCompensation.compensatedStats.outlierCount} outliers
                     </span>
-                  </div>
+                  </button>
                 </div>
               )}
 
@@ -949,27 +1007,6 @@ export function PostTakeAnalysisPanel({
                     <li key={i}>{line}</li>
                   ))}
                 </ul>
-              )}
-
-              {showCompensatedChart && driftCompensation.anchors.length >= 2 && (
-                <div className={styles.compensatedChartWrap}>
-                  <TimingHistogramSvg
-                    data={
-                      unit === 'pct'
-                        ? driftCompensation.compensatedHistogramPct
-                        : driftCompensation.compensatedHistogramMs
-                    }
-                    boundaries={unit === 'ms' ? boundaries : []}
-                    onTimeHalfWidth={
-                      unit === 'pct' ? preset.onTimeHalfWidthPct : preset.onTimeHalfWidthMs
-                    }
-                    compact
-                    title={`Drift-compensated distribution (${
-                      unit === 'pct' ? '% of subdivision' : 'ms'
-                    })`}
-                    ariaLabel="Drift-compensated internal pocket timing histogram"
-                  />
-                </div>
               )}
             </section>
           )}
@@ -1056,16 +1093,6 @@ export function PostTakeAnalysisPanel({
               onChangeNotationColorMode={setNotationColorMode}
             />
           </div>
-
-          {/* Expandable Played-Rhythm Notation Strip */}
-          <NotationStrip
-            bars={transcribedBars}
-            colorMode={notationColorMode}
-            onChangeColorMode={setNotationColorMode}
-            selectedBarIndex={selectedBarIndex}
-            onSelectBar={jumpToInspectorBar}
-            onTimeHalfWidthMs={preset.onTimeHalfWidthMs}
-          />
 
           {/* Per-Group Histograms with Expandable Per-Pad Drill-Down */}
           {groupBreakdowns.length > 0 && (
