@@ -838,35 +838,45 @@ export function PostTakeAnalysisPanel({
 
           {/* Overall Distribution (Click vs. Drift-compensated) */}
           <section className={styles.sectionCard}>
-            {canShowCompensated && (
+            {(canShowCompensated || driftCompensation.unwrappedHitCount > 0) && (
               <div className={styles.diagHeader}>
-                <span className={styles.controlLabel}>Reference</span>
-                <div
-                  className={styles.segmented}
-                  role="group"
-                  aria-label="Histogram reference mode"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={activeHistogramMode === 'click'}
-                    onClick={() => setHistogramMode('click')}
-                    className={`${styles.segBtn} ${
-                      activeHistogramMode === 'click' ? styles.segBtnActive : ''
-                    }`}
-                  >
-                    Vs. click
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={activeHistogramMode === 'compensated'}
-                    onClick={() => setHistogramMode('compensated')}
-                    className={`${styles.segBtn} ${
-                      activeHistogramMode === 'compensated' ? styles.segBtnActive : ''
-                    }`}
-                  >
-                    Drift-compensated
-                  </button>
+                <div className={styles.driftTitleRow}>
+                  <span className={styles.controlLabel}>Reference</span>
+                  {driftCompensation.unwrappedHitCount > 0 && (
+                    <span className={styles.unwrappedBadge}>
+                      {driftCompensation.unwrappedHitCount}{' '}
+                      {driftCompensation.unwrappedHitCount === 1 ? 'hit' : 'hits'} unwrapped
+                    </span>
+                  )}
                 </div>
+                {canShowCompensated && (
+                  <div
+                    className={styles.segmented}
+                    role="group"
+                    aria-label="Histogram reference mode"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={activeHistogramMode === 'click'}
+                      onClick={() => setHistogramMode('click')}
+                      className={`${styles.segBtn} ${
+                        activeHistogramMode === 'click' ? styles.segBtnActive : ''
+                      }`}
+                    >
+                      Vs. click
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeHistogramMode === 'compensated'}
+                      onClick={() => setHistogramMode('compensated')}
+                      className={`${styles.segBtn} ${
+                        activeHistogramMode === 'compensated' ? styles.segBtnActive : ''
+                      }`}
+                    >
+                      Drift-compensated
+                    </button>
+                  </div>
+                )}
               </div>
             )}
             <TimingHistogramSvg
@@ -894,6 +904,94 @@ export function PostTakeAnalysisPanel({
                   : undefined
               }
             />
+
+            {(driftCompensation.anchors.length >= 2 || driftCompensation.unwrappedHitCount > 0) && (
+              <div className={styles.driftDetailsWrap}>
+                {driftCompensation.segments.length > 0 && (
+                  <div className={styles.driftSegmentRow}>
+                    <span className={styles.controlLabel}>Drift runs:</span>
+                    {driftCompensation.segments.map((seg) => (
+                      <button
+                        key={`${seg.startBarIndex}-${seg.endBarIndex}`}
+                        type="button"
+                        onClick={() => jumpToInspectorBar(seg.startBarIndex)}
+                        className={`${styles.driftSegmentChip} ${
+                          seg.direction === 'rushing'
+                            ? styles.driftSegmentEarly
+                            : styles.driftSegmentLate
+                        }`}
+                      >
+                        Bars {seg.startBarIndex + 1}–{seg.endBarIndex + 1} ·{' '}
+                        {seg.direction === 'rushing' ? 'rushed' : 'dragged'}{' '}
+                        {formatSigned(seg.deltaMs, ' ms')} ({formatSigned(seg.rateMsPerBar, ' ms')}
+                        /bar · ~{seg.effectiveBpm.toFixed(1)} bpm)
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {driftCompensation.anchors.length >= 2 && (
+                  <div className={styles.diagCompareGrid}>
+                    <button
+                      type="button"
+                      aria-pressed={activeHistogramMode === 'click'}
+                      onClick={() => setHistogramMode('click')}
+                      className={`${styles.diagTile} ${styles.diagTileButton} ${
+                        activeHistogramMode === 'click' ? styles.diagTileActive : ''
+                      }`}
+                    >
+                      <span className={styles.diagTileTitle}>Vs. metronome click</span>
+                      <span className={styles.diagTileStats}>
+                        Std {driftCompensation.rawStats.stdDevMs.toFixed(1)} ms · IQR{' '}
+                        {driftCompensation.rawStats.iqrMs.toFixed(1)} ms · ±{preset.pocketTargetMs}
+                        ms{' '}
+                        {Math.round(
+                          computePctWithinMs(
+                            analysis.hits.filter((h) => h.barIndex >= 0),
+                            preset.pocketTargetMs,
+                          ),
+                        )}
+                        % · ±20ms {Math.round(driftCompensation.rawStats.pctWithin20ms)}% ·{' '}
+                        {driftCompensation.rawStats.outlierCount} outliers
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeHistogramMode === 'compensated'}
+                      onClick={() => setHistogramMode('compensated')}
+                      className={`${styles.diagTile} ${styles.diagTileButton} ${
+                        driftCompensation.hasSignificantDrift ? styles.diagTileHighlight : ''
+                      } ${activeHistogramMode === 'compensated' ? styles.diagTileActive : ''}`}
+                    >
+                      <span className={styles.diagTileTitle}>
+                        Drift-compensated (internal pocket)
+                      </span>
+                      <span className={styles.diagTileStats}>
+                        Std {driftCompensation.compensatedStats.stdDevMs.toFixed(1)} ms · IQR{' '}
+                        {driftCompensation.compensatedStats.iqrMs.toFixed(1)} ms · ±
+                        {preset.pocketTargetMs}ms{' '}
+                        {Math.round(
+                          computePctWithinMs(
+                            driftCompensation.compensatedHits,
+                            preset.pocketTargetMs,
+                          ),
+                        )}
+                        % · ±20ms {Math.round(driftCompensation.compensatedStats.pctWithin20ms)}% ·{' '}
+                        {driftCompensation.compensatedStats.outlierCount} outliers
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {driftCompensation.insights.length > 0 && (
+                  <ul className={styles.insightList}>
+                    {driftCompensation.insights.map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </section>
 
           {/* Bar-by-Bar Drift Timeline */}
@@ -910,106 +1008,6 @@ export function PostTakeAnalysisPanel({
               onSelectBar={(barIndex) => jumpToInspectorBar(barIndex)}
             />
           </section>
-
-          {/* Tempo Drift & Internal Pocket Teaching Aid */}
-          {(driftCompensation.anchors.length >= 2 || driftCompensation.unwrappedHitCount > 0) && (
-            <section className={styles.sectionCard} aria-label="Tempo drift and internal pocket">
-              <div className={styles.diagHeader}>
-                <div className={styles.driftTitleRow}>
-                  <h3 className={styles.sectionHeading}>Tempo drift &amp; internal pocket</h3>
-                  {driftCompensation.unwrappedHitCount > 0 && (
-                    <span className={styles.unwrappedBadge}>
-                      {driftCompensation.unwrappedHitCount}{' '}
-                      {driftCompensation.unwrappedHitCount === 1 ? 'hit' : 'hits'} unwrapped
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {driftCompensation.segments.length > 0 && (
-                <div className={styles.driftSegmentRow}>
-                  <span className={styles.controlLabel}>Drift runs:</span>
-                  {driftCompensation.segments.map((seg) => (
-                    <button
-                      key={`${seg.startBarIndex}-${seg.endBarIndex}`}
-                      type="button"
-                      onClick={() => jumpToInspectorBar(seg.startBarIndex)}
-                      className={`${styles.driftSegmentChip} ${
-                        seg.direction === 'rushing'
-                          ? styles.driftSegmentEarly
-                          : styles.driftSegmentLate
-                      }`}
-                    >
-                      Bars {seg.startBarIndex + 1}–{seg.endBarIndex + 1} ·{' '}
-                      {seg.direction === 'rushing' ? 'rushed' : 'dragged'}{' '}
-                      {formatSigned(seg.deltaMs, ' ms')} ({formatSigned(seg.rateMsPerBar, ' ms')}
-                      /bar · ~{seg.effectiveBpm.toFixed(1)} bpm)
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {driftCompensation.anchors.length >= 2 && (
-                <div className={styles.diagCompareGrid}>
-                  <button
-                    type="button"
-                    aria-pressed={activeHistogramMode === 'click'}
-                    onClick={() => setHistogramMode('click')}
-                    className={`${styles.diagTile} ${styles.diagTileButton} ${
-                      activeHistogramMode === 'click' ? styles.diagTileActive : ''
-                    }`}
-                  >
-                    <span className={styles.diagTileTitle}>Vs. metronome click</span>
-                    <span className={styles.diagTileStats}>
-                      Std {driftCompensation.rawStats.stdDevMs.toFixed(1)} ms · IQR{' '}
-                      {driftCompensation.rawStats.iqrMs.toFixed(1)} ms · ±{preset.pocketTargetMs}ms{' '}
-                      {Math.round(
-                        computePctWithinMs(
-                          analysis.hits.filter((h) => h.barIndex >= 0),
-                          preset.pocketTargetMs,
-                        ),
-                      )}
-                      % · ±20ms {Math.round(driftCompensation.rawStats.pctWithin20ms)}% ·{' '}
-                      {driftCompensation.rawStats.outlierCount} outliers
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={activeHistogramMode === 'compensated'}
-                    onClick={() => setHistogramMode('compensated')}
-                    className={`${styles.diagTile} ${styles.diagTileButton} ${
-                      driftCompensation.hasSignificantDrift ? styles.diagTileHighlight : ''
-                    } ${activeHistogramMode === 'compensated' ? styles.diagTileActive : ''}`}
-                  >
-                    <span className={styles.diagTileTitle}>
-                      Drift-compensated (internal pocket)
-                    </span>
-                    <span className={styles.diagTileStats}>
-                      Std {driftCompensation.compensatedStats.stdDevMs.toFixed(1)} ms · IQR{' '}
-                      {driftCompensation.compensatedStats.iqrMs.toFixed(1)} ms · ±
-                      {preset.pocketTargetMs}ms{' '}
-                      {Math.round(
-                        computePctWithinMs(
-                          driftCompensation.compensatedHits,
-                          preset.pocketTargetMs,
-                        ),
-                      )}
-                      % · ±20ms {Math.round(driftCompensation.compensatedStats.pctWithin20ms)}% ·{' '}
-                      {driftCompensation.compensatedStats.outlierCount} outliers
-                    </span>
-                  </button>
-                </div>
-              )}
-
-              {driftCompensation.insights.length > 0 && (
-                <ul className={styles.insightList}>
-                  {driftCompensation.insights.map((line, i) => (
-                    <li key={i}>{line}</li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )}
 
           {/* Groove vs. Fill Diagnostics */}
           {(grooveFill.grooveStats.count > 0 || grooveFill.fillStats.count > 0) && (

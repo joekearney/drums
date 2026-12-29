@@ -32,7 +32,7 @@ export const NotationStrip = memo(function NotationStrip({
   onSelectBar,
   onTimeHalfWidthMs = 10,
 }: NotationStripProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const [barsPerRow, setBarsPerRow] = useState<1 | 2 | 3 | 4>(3);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const hasDenseBars = useMemo(() => bars.some(isDenseNotationBar), [bars]);

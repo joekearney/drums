@@ -470,6 +470,12 @@
   box-shadow: 0 0 0 1px var(--color-accent-border);
 }
 
+.driftDetailsWrap {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
 .groupGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
