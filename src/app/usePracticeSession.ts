@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getInstrumentGroup, resolveKitNote, type InstrumentGroupId } from '../core/kit';
 import {
+  ADAPTIVE_REF_MIN_HITS,
   IncrementalPhaseUnwrapper,
+  buildDriftPhaseAnchors,
   buildTimingAnalysisFromQuantized,
   classifyTimingZone,
+  computeAdaptivePctWithinMs,
   computeChartRangeMs,
   computeLiveDrift,
   computeMusicalBoundaries,
+  computePctWithinMs,
   detectBarAlignment,
   detectSubdivision,
+  evaluatePhaseOffsetMs,
   getTimingTargetPreset,
   quantizeHit,
   trimHitsToRecentWindow,
@@ -20,6 +25,7 @@ import {
   type SubdivisionGrid,
   type SubdivisionMode,
   type TimingAnalysis,
+  type TimingReferenceMode,
   type TimingTargetPreset,
   type TimingTargetPresetId,
   type TimingZone,
@@ -80,6 +86,8 @@ export interface PracticeSessionState {
   readonly setSubdivisionMode: (mode: SubdivisionMode) => void;
   readonly adaptivePlacement: boolean;
   readonly setAdaptivePlacement: (enabled: boolean) => void;
+  readonly timingReference: TimingReferenceMode;
+  readonly setTimingReference: (mode: TimingReferenceMode) => void;
   readonly minVelocity: number;
   readonly setMinVelocity: (velocity: number) => void;
   readonly flamMaxGapMs: number;
@@ -98,6 +106,8 @@ export interface PracticeSessionState {
   readonly displayBar: number | null;
   readonly analysis: TimingAnalysis;
   readonly liveDrift: LiveDriftMetrics;
+  readonly pocketWithinPct: number;
+  readonly pocketCenterMs: number;
   readonly liveNotationHits: readonly QuantizedHit[];
   readonly chartRangeMs: number;
   readonly musicalBoundaries: readonly MusicalBoundary[];
@@ -165,6 +175,9 @@ export function usePracticeSession(
   );
   const [adaptivePlacement, setAdaptivePlacement] = useState<boolean>(
     initialPrefs.adaptivePlacement,
+  );
+  const [timingReference, setTimingReference] = useState<TimingReferenceMode>(
+    initialPrefs.timingReference,
   );
   const [minVelocity, setMinVelocity] = useState<number>(initialPrefs.minVelocity);
   const [flamMaxGapMs, setFlamMaxGapMs] = useState<number>(initialPrefs.flamMaxGapMs);
@@ -306,6 +319,7 @@ export function usePracticeSession(
       targetPreset,
       subdivisionMode,
       adaptivePlacement,
+      timingReference,
       minVelocity,
       flamMaxGapMs,
       countInEnabled,
@@ -318,6 +332,7 @@ export function usePracticeSession(
     targetPreset,
     subdivisionMode,
     adaptivePlacement,
+    timingReference,
     minVelocity,
     flamMaxGapMs,
     countInEnabled,
@@ -395,6 +410,8 @@ export function usePracticeSession(
   const {
     analysis,
     liveDrift,
+    pocketWithinPct,
+    pocketCenterMs,
     liveNotationHits,
     chartRangeMs,
     musicalBoundaries,
@@ -537,11 +554,28 @@ export function usePracticeSession(
       histogramBinWidthMs: binWidthMs,
       onTimeHalfWidthMs: targetPresetConfig.onTimeHalfWidthMs,
       onTimeHalfWidthPct: targetPresetConfig.onTimeHalfWidthPct,
+      centerOnTimeBandOnMedian: timingReference === 'adaptive',
     });
     const nextLiveDrift = computeLiveDrift(nextAnalysis.hits, beatsPerBar, {
       steadyMsPerBar: targetPresetConfig.driftSteadyMsPerBar,
       steadyBpm: targetPresetConfig.driftSteadyBpm,
     });
+
+    const phaseAnchors = buildDriftPhaseAnchors(nextAnalysis.driftByBar, beatsPerBar);
+    const useAdaptiveRef =
+      timingReference === 'adaptive' &&
+      nextAnalysis.hits.length >= ADAPTIVE_REF_MIN_HITS &&
+      phaseAnchors.length > 0;
+    const nextPocketCenterMs = useAdaptiveRef ? nextAnalysis.stats.medianMs : 0;
+    const nextPocketWithinPct =
+      timingReference === 'adaptive'
+        ? computeAdaptivePctWithinMs(
+            nextAnalysis.hits,
+            nextAnalysis.driftByBar,
+            beatsPerBar,
+            targetPresetConfig.pocketTargetMs,
+          )
+        : computePctWithinMs(nextAnalysis.hits, targetPresetConfig.pocketTargetMs);
 
     const nextBoundaries = computeMusicalBoundaries(
       clock.bpm,
@@ -552,6 +586,7 @@ export function usePracticeSession(
 
     const points: PracticeStripPoint[] = nextAnalysis.hits.map((q, index) => {
       const gid = q.hit.groupId ?? 'other';
+      const phaseMs = useAdaptiveRef ? evaluatePhaseOffsetMs(phaseAnchors, q.gridBeatPosition) : 0;
       return {
         id: activeIds[index] ?? index,
         timestampMs: q.hit.timestampMs,
@@ -563,7 +598,7 @@ export function usePracticeSession(
         groupId: gid,
         groupLabel: getInstrumentGroup(gid).label,
         padLabel: q.hit.padLabel ?? `Note ${q.hit.midiNote}`,
-        zone: classifyTimingZone(q.errorMs, targetPresetConfig.onTimeHalfWidthMs),
+        zone: classifyTimingZone(q.errorMs - phaseMs, targetPresetConfig.onTimeHalfWidthMs),
         isOutlier: q.isOutlier,
       };
     });
@@ -578,6 +613,8 @@ export function usePracticeSession(
     return {
       analysis: nextAnalysis,
       liveDrift: nextLiveDrift,
+      pocketWithinPct: nextPocketWithinPct,
+      pocketCenterMs: nextPocketCenterMs,
       liveNotationHits: nextLiveNotationHits,
       chartRangeMs: nextAnalysis.histogramMs.range,
       musicalBoundaries: nextBoundaries,
@@ -595,6 +632,7 @@ export function usePracticeSession(
     targetPreset,
     targetPresetConfig,
     adaptivePlacement,
+    timingReference,
     minVelocity,
     flamMaxGapMs,
     terminology,
@@ -666,6 +704,7 @@ export function usePracticeSession(
         targetPreset,
         subdivisionMode,
         adaptivePlacement,
+        timingReference,
         minVelocity,
         flamMaxGapMs,
         countInEnabled,
@@ -752,6 +791,7 @@ export function usePracticeSession(
     subdivisionMode,
     targetPreset,
     adaptivePlacement,
+    timingReference,
     minVelocity,
     flamMaxGapMs,
   ]);
@@ -764,6 +804,8 @@ export function usePracticeSession(
     setSubdivisionMode,
     adaptivePlacement,
     setAdaptivePlacement,
+    timingReference,
+    setTimingReference,
     minVelocity,
     setMinVelocity,
     flamMaxGapMs,
@@ -782,6 +824,8 @@ export function usePracticeSession(
     displayBar,
     analysis,
     liveDrift,
+    pocketWithinPct,
+    pocketCenterMs,
     liveNotationHits,
     chartRangeMs,
     musicalBoundaries,

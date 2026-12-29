@@ -6,7 +6,12 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from 'react';
-import { classifyTimingZone, computeNiceAxisTicks, type MusicalBoundary } from '../../core/timing';
+import {
+  classifyTimingZone,
+  computeNiceAxisTicks,
+  type MusicalBoundary,
+  type TimingZone,
+} from '../../core/timing';
 import {
   getTimingZoneColor,
   readChartPalette,
@@ -19,6 +24,7 @@ export interface HitStripLastReadout {
   readonly errorMs: number;
   readonly padLabel: string;
   readonly groupId: HitStripPoint['groupId'];
+  readonly zone?: TimingZone;
 }
 
 export interface HitStripBeatSnapshot {
@@ -34,6 +40,8 @@ export interface HitStripCanvasProps {
   readonly windowMs?: number;
   readonly rangeMs?: number;
   readonly onTimeHalfWidthMs?: number;
+  readonly adaptiveReference?: boolean;
+  readonly pocketCenterMs?: number;
   readonly driftSteadyMsPerBar?: number;
   readonly boundaries?: readonly MusicalBoundary[];
   readonly getBeatAtTimeMs?: (perfMs: number) => HitStripBeatSnapshot | null;
@@ -83,6 +91,8 @@ function drawFrame(
   windowMs: number,
   rangeMs: number,
   onTimeHalfWidthMs: number,
+  adaptiveReference: boolean,
+  pocketCenterMs: number,
   driftSteadyMsPerBar: number,
   boundaries: readonly MusicalBoundary[],
   beatSnapshot: HitStripBeatSnapshot | null,
@@ -111,11 +121,129 @@ function drawFrame(
     return centerY - (clamped / rangeMs) * (plotHeight / 2);
   };
 
-  // Sweet-spot pocket band.
-  const bandTop = yForError(Math.min(onTimeHalfWidthMs, rangeMs));
-  const bandBottom = yForError(-Math.min(onTimeHalfWidthMs, rangeMs));
+  // Pre-compute time window, beat anchor, and smoothed local-phase trend anchors so both
+  // the adaptive pocket ribbon and the slope-colored trend curve share the exact same curve.
+  const startMs = nowMs - windowMs;
+  const hasLiveAnchor =
+    beatSnapshot !== null &&
+    Number.isFinite(beatSnapshot.beatDurationMs) &&
+    beatSnapshot.beatDurationMs > 0 &&
+    (beatSnapshot.isRunning || beatSnapshot.beatPosition !== 0);
+
+  const trendBeatMs =
+    hasLiveAnchor && beatSnapshot
+      ? beatSnapshot.beatDurationMs
+      : 60000 / (Number.isFinite(fallbackBpm) && fallbackBpm > 0 ? fallbackBpm : 120);
+  const trendBeatsPerBar =
+    hasLiveAnchor && beatSnapshot
+      ? Math.max(1, beatSnapshot.beatsPerBar)
+      : Math.max(1, fallbackBeatsPerBar);
+  const trendBarMs = trendBeatMs * trendBeatsPerBar;
+  const trendBucketMs = Math.max(350, trendBeatMs);
+  const trendCandidates = points
+    .filter((p) => p.timestampMs >= startMs - trendBucketMs && p.timestampMs <= nowMs + 100)
+    .sort((a, b) => a.timestampMs - b.timestampMs);
+
+  let smoothedTrend: Array<{ tsMs: number; errorMs: number }> = [];
+  if (trendCandidates.length >= 4) {
+    const firstTs = trendCandidates[0]!.timestampMs;
+    const lastTs = trendCandidates[trendCandidates.length - 1]!.timestampMs;
+    if (lastTs - firstTs >= Math.max(1500, trendBeatMs * 2)) {
+      const buckets = new Map<number, { ts: number[]; err: number[] }>();
+      for (const p of trendCandidates) {
+        const key = Math.floor(p.timestampMs / trendBucketMs);
+        const existing = buckets.get(key);
+        if (existing) {
+          existing.ts.push(p.timestampMs);
+          existing.err.push(p.errorMs);
+        } else {
+          buckets.set(key, { ts: [p.timestampMs], err: [p.errorMs] });
+        }
+      }
+
+      const medianVal = (vals: readonly number[]): number => {
+        const s = [...vals].sort((a, b) => a - b);
+        const mid = Math.floor(s.length / 2);
+        return s.length % 2 === 1 ? (s[mid] ?? 0) : ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2;
+      };
+
+      const rawAnchors = Array.from(buckets.entries())
+        .sort(([a], [b]) => a - b)
+        .map(([, b]) => ({
+          tsMs: medianVal(b.ts),
+          errorMs: medianVal(b.err),
+        }));
+
+      if (rawAnchors.length >= 3) {
+        smoothedTrend = rawAnchors.map((anchor, idx) => {
+          if (idx === 0 || idx === rawAnchors.length - 1) return anchor;
+          const prev = rawAnchors[idx - 1]!;
+          const next = rawAnchors[idx + 1]!;
+          return {
+            tsMs: anchor.tsMs,
+            errorMs: 0.25 * prev.errorMs + 0.5 * anchor.errorMs + 0.25 * next.errorMs,
+          };
+        });
+      }
+    }
+  }
+
+  // Sweet-spot pocket band (static around 0 ms in Click mode; follows observed phase in Adaptive mode).
   ctx.fillStyle = palette.timingBand;
-  ctx.fillRect(plotLeft, bandTop, plotWidth, bandBottom - bandTop);
+  if (!adaptiveReference) {
+    const bandTop = yForError(Math.min(onTimeHalfWidthMs, rangeMs));
+    const bandBottom = yForError(-Math.min(onTimeHalfWidthMs, rangeMs));
+    ctx.fillRect(plotLeft, bandTop, plotWidth, bandBottom - bandTop);
+  } else if (smoothedTrend.length >= 3) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(plotLeft, plotTop, plotWidth, plotHeight);
+    ctx.clip();
+
+    const runs: Array<Array<{ tsMs: number; errorMs: number }>> = [];
+    let currentRun: Array<{ tsMs: number; errorMs: number }> = [smoothedTrend[0]!];
+    for (let i = 1; i < smoothedTrend.length; i += 1) {
+      const prev = smoothedTrend[i - 1]!;
+      const cur = smoothedTrend[i]!;
+      if (cur.tsMs - prev.tsMs > trendBarMs * 1.5) {
+        if (currentRun.length >= 2) runs.push(currentRun);
+        currentRun = [cur];
+      } else {
+        currentRun.push(cur);
+      }
+    }
+    if (currentRun.length >= 2) runs.push(currentRun);
+
+    for (const run of runs) {
+      ctx.beginPath();
+      const first = run[0]!;
+      ctx.moveTo(
+        plotLeft + ((first.tsMs - startMs) / windowMs) * plotWidth,
+        yForError(first.errorMs + onTimeHalfWidthMs),
+      );
+      for (let i = 1; i < run.length; i += 1) {
+        const pt = run[i]!;
+        ctx.lineTo(
+          plotLeft + ((pt.tsMs - startMs) / windowMs) * plotWidth,
+          yForError(pt.errorMs + onTimeHalfWidthMs),
+        );
+      }
+      for (let i = run.length - 1; i >= 0; i -= 1) {
+        const pt = run[i]!;
+        ctx.lineTo(
+          plotLeft + ((pt.tsMs - startMs) / windowMs) * plotWidth,
+          yForError(pt.errorMs - onTimeHalfWidthMs),
+        );
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  } else {
+    const bandTop = yForError(pocketCenterMs + onTimeHalfWidthMs);
+    const bandBottom = yForError(pocketCenterMs - onTimeHalfWidthMs);
+    ctx.fillRect(plotLeft, bandTop, plotWidth, Math.max(0, bandBottom - bandTop));
+  }
 
   // Horizontal musical subdivision boundaries (or fallback ±20/±40 ms guides).
   if (boundaries.length > 0) {
@@ -156,13 +284,6 @@ function drawFrame(
   }
 
   // Vertical beat gridlines scrolling left with time.
-  const startMs = nowMs - windowMs;
-  const hasLiveAnchor =
-    beatSnapshot !== null &&
-    Number.isFinite(beatSnapshot.beatDurationMs) &&
-    beatSnapshot.beatDurationMs > 0 &&
-    (beatSnapshot.isRunning || beatSnapshot.beatPosition !== 0);
-
   if (hasLiveAnchor && beatSnapshot) {
     const safeBeatsPerBar = Math.max(1, beatSnapshot.beatsPerBar);
     const startBeat = Math.floor(beatSnapshot.beatPosition);
@@ -234,87 +355,32 @@ function drawFrame(
   ctx.rect(plotLeft - 6, plotTop - 8, plotWidth + 12, plotHeight + 16);
   ctx.clip();
 
-  const trendBeatMs =
-    hasLiveAnchor && beatSnapshot
-      ? beatSnapshot.beatDurationMs
-      : 60000 / (Number.isFinite(fallbackBpm) && fallbackBpm > 0 ? fallbackBpm : 120);
-  const trendBeatsPerBar =
-    hasLiveAnchor && beatSnapshot
-      ? Math.max(1, beatSnapshot.beatsPerBar)
-      : Math.max(1, fallbackBeatsPerBar);
-  const trendBarMs = trendBeatMs * trendBeatsPerBar;
-  const trendBucketMs = Math.max(350, trendBeatMs);
-  const trendCandidates = points
-    .filter((p) => p.timestampMs >= startMs - trendBucketMs && p.timestampMs <= nowMs + 100)
-    .sort((a, b) => a.timestampMs - b.timestampMs);
-
-  if (trendCandidates.length >= 4) {
-    const firstTs = trendCandidates[0]!.timestampMs;
-    const lastTs = trendCandidates[trendCandidates.length - 1]!.timestampMs;
-    if (lastTs - firstTs >= Math.max(1500, trendBeatMs * 2)) {
-      const buckets = new Map<number, { ts: number[]; err: number[] }>();
-      for (const p of trendCandidates) {
-        const key = Math.floor(p.timestampMs / trendBucketMs);
-        const existing = buckets.get(key);
-        if (existing) {
-          existing.ts.push(p.timestampMs);
-          existing.err.push(p.errorMs);
-        } else {
-          buckets.set(key, { ts: [p.timestampMs], err: [p.errorMs] });
-        }
-      }
-
-      const medianVal = (vals: readonly number[]): number => {
-        const s = [...vals].sort((a, b) => a - b);
-        const mid = Math.floor(s.length / 2);
-        return s.length % 2 === 1 ? (s[mid] ?? 0) : ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2;
-      };
-
-      const rawAnchors = Array.from(buckets.entries())
-        .sort(([a], [b]) => a - b)
-        .map(([, b]) => ({
-          tsMs: medianVal(b.ts),
-          errorMs: medianVal(b.err),
-        }));
-
-      if (rawAnchors.length >= 3) {
-        const smoothed = rawAnchors.map((anchor, idx) => {
-          if (idx === 0 || idx === rawAnchors.length - 1) return anchor;
-          const prev = rawAnchors[idx - 1]!;
-          const next = rawAnchors[idx + 1]!;
-          return {
-            tsMs: anchor.tsMs,
-            errorMs: 0.25 * prev.errorMs + 0.5 * anchor.errorMs + 0.25 * next.errorMs,
-          };
-        });
-
-        ctx.save();
-        ctx.lineWidth = 2.5;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.globalAlpha = 0.72;
-        for (let i = 1; i < smoothed.length; i += 1) {
-          const a = smoothed[i - 1]!;
-          const b = smoothed[i]!;
-          const dtMs = b.tsMs - a.tsMs;
-          if (dtMs > trendBarMs * 1.5) continue;
-          const slopeMsPerBar = ((b.errorMs - a.errorMs) / Math.max(100, dtMs)) * trendBarMs;
-          ctx.strokeStyle =
-            Math.abs(slopeMsPerBar) < driftSteadyMsPerBar
-              ? palette.timingOnTime
-              : slopeMsPerBar < 0
-                ? palette.timingEarly
-                : palette.timingLate;
-          const xA = plotLeft + ((a.tsMs - startMs) / windowMs) * plotWidth;
-          const xB = plotLeft + ((b.tsMs - startMs) / windowMs) * plotWidth;
-          ctx.beginPath();
-          ctx.moveTo(xA, yForError(a.errorMs));
-          ctx.lineTo(xB, yForError(b.errorMs));
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
+  if (smoothedTrend.length >= 3) {
+    ctx.save();
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalAlpha = 0.72;
+    for (let i = 1; i < smoothedTrend.length; i += 1) {
+      const a = smoothedTrend[i - 1]!;
+      const b = smoothedTrend[i]!;
+      const dtMs = b.tsMs - a.tsMs;
+      if (dtMs > trendBarMs * 1.5) continue;
+      const slopeMsPerBar = ((b.errorMs - a.errorMs) / Math.max(100, dtMs)) * trendBarMs;
+      ctx.strokeStyle =
+        Math.abs(slopeMsPerBar) < driftSteadyMsPerBar
+          ? palette.timingOnTime
+          : slopeMsPerBar < 0
+            ? palette.timingEarly
+            : palette.timingLate;
+      const xA = plotLeft + ((a.tsMs - startMs) / windowMs) * plotWidth;
+      const xB = plotLeft + ((b.tsMs - startMs) / windowMs) * plotWidth;
+      ctx.beginPath();
+      ctx.moveTo(xA, yForError(a.errorMs));
+      ctx.lineTo(xB, yForError(b.errorMs));
+      ctx.stroke();
     }
+    ctx.restore();
   }
 
   for (const point of points) {
@@ -413,6 +479,8 @@ export function HitStripCanvas({
   windowMs = DEFAULT_WINDOW_MS,
   rangeMs = DEFAULT_RANGE_MS,
   onTimeHalfWidthMs = 10,
+  adaptiveReference = false,
+  pocketCenterMs = 0,
   driftSteadyMsPerBar = 5,
   boundaries = [],
   getBeatAtTimeMs,
@@ -498,6 +566,8 @@ export function HitStripCanvas({
         windowMs,
         rangeMs,
         onTimeHalfWidthMs,
+        adaptiveReference,
+        pocketCenterMs,
         driftSteadyMsPerBar,
         boundariesRef.current,
         beatSnapshot,
@@ -554,6 +624,8 @@ export function HitStripCanvas({
             windowMs,
             rangeMs,
             onTimeHalfWidthMs,
+            adaptiveReference,
+            pocketCenterMs,
             driftSteadyMsPerBar,
             boundariesRef.current,
             beatSnapshot,
@@ -580,6 +652,8 @@ export function HitStripCanvas({
     windowMs,
     rangeMs,
     onTimeHalfWidthMs,
+    adaptiveReference,
+    pocketCenterMs,
     driftSteadyMsPerBar,
     boundaries,
     fallbackBpm,
@@ -616,7 +690,7 @@ export function HitStripCanvas({
   }, []);
 
   const readoutZone = lastHitReadout
-    ? classifyTimingZone(lastHitReadout.errorMs, onTimeHalfWidthMs)
+    ? (lastHitReadout.zone ?? classifyTimingZone(lastHitReadout.errorMs, onTimeHalfWidthMs))
     : null;
   const readoutToneClass =
     readoutZone === 'early'

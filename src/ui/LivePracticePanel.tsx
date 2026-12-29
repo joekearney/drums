@@ -50,6 +50,8 @@ export function LivePracticePanel({
           isRunning={clock.isRunning}
           rangeMs={practice.chartRangeMs}
           onTimeHalfWidthMs={preset.onTimeHalfWidthMs}
+          adaptiveReference={practice.timingReference === 'adaptive'}
+          pocketCenterMs={practice.pocketCenterMs}
           driftSteadyMsPerBar={preset.driftSteadyMsPerBar}
           boundaries={practice.musicalBoundaries}
           getBeatAtTimeMs={getBeatAtTimeMs}
@@ -64,6 +66,7 @@ export function LivePracticePanel({
                   padLabel:
                     lastQuantizedHit.hit.padLabel ?? `Note ${lastQuantizedHit.hit.midiNote}`,
                   groupId: lastQuantizedHit.hit.groupId ?? 'other',
+                  zone: stripPoints[stripPoints.length - 1]?.zone,
                 }
               : null
           }
@@ -94,6 +97,7 @@ export function LivePracticePanel({
           data={histogramMs}
           boundaries={practice.musicalBoundaries}
           onTimeHalfWidth={preset.onTimeHalfWidthMs}
+          onTimeCenter={practice.pocketCenterMs}
         />
         <div className={styles.footer}>
           <span>

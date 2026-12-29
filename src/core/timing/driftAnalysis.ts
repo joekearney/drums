@@ -26,6 +26,7 @@ export const DRIFT_MIN_MULTI_BAR_DELTA_MS = 20.0;
 export const DRIFT_MIN_RATE_MS_PER_BAR = 5.0;
 export const DRIFT_MIN_SINGLE_BAR_DELTA_MS = 25.0;
 export const DRIFT_MIN_BAR_HITS = 2;
+export const ADAPTIVE_REF_MIN_HITS = 4;
 export const LIVE_DRIFT_MIN_HITS = 8;
 export const LIVE_DRIFT_MIN_BARS = 2;
 export const LIVE_DRIFT_WINDOW_BARS = 4;
@@ -64,6 +65,54 @@ function formatSignedMs(value: number): string {
   const rounded = Math.round(value * 10) / 10;
   const safe = normalizeZero(rounded);
   return `${safe > 0 ? '+' : ''}${safe.toFixed(1)} ms`;
+}
+
+export function buildDriftPhaseAnchors(
+  driftByBar: readonly DriftPoint[],
+  beatsPerBar = DEFAULT_BEATS_PER_BAR,
+): DriftPhaseAnchor[] {
+  const safeBeatsPerBar =
+    Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : DEFAULT_BEATS_PER_BAR;
+  return driftByBar
+    .filter((d) => d.barIndex >= 0 && d.count >= DRIFT_MIN_BAR_HITS)
+    .sort((a, b) => a.barIndex - b.barIndex)
+    .map((d) => ({
+      barIndex: d.barIndex,
+      centerBeat: d.barIndex * safeBeatsPerBar + safeBeatsPerBar / 2,
+      medianMs: d.medianMs,
+    }));
+}
+
+export function evaluatePhaseOffsetMs(
+  anchors: readonly DriftPhaseAnchor[],
+  beatPosition: number,
+): number {
+  return interpolatePhaseMs(anchors, beatPosition);
+}
+
+/**
+ * Returns the percentage of hits within `±thresholdMs` of the player's observed local
+ * bar position (piecewise-linear interpolation through per-bar median anchors).
+ * Falls back to clock-relative `computePctWithinMs` until enough hits/anchors exist.
+ */
+export function computeAdaptivePctWithinMs(
+  hits: readonly QuantizedHit[],
+  driftByBar: readonly DriftPoint[],
+  beatsPerBar: number,
+  thresholdMs: number,
+): number {
+  if (hits.length === 0) return 0;
+  const anchors = buildDriftPhaseAnchors(driftByBar, beatsPerBar);
+  if (hits.length < ADAPTIVE_REF_MIN_HITS || anchors.length === 0) {
+    return computePctWithinMs(hits, thresholdMs);
+  }
+  let within = 0;
+  for (const h of hits) {
+    if (Math.abs(h.errorMs - evaluatePhaseOffsetMs(anchors, h.gridBeatPosition)) <= thresholdMs) {
+      within += 1;
+    }
+  }
+  return (within / hits.length) * 100;
 }
 
 function interpolatePhaseMs(anchors: readonly DriftPhaseAnchor[], beatPosition: number): number {
@@ -267,14 +316,7 @@ export function computeDriftCompensation(
   const barHits = hits.filter((h) => h.barIndex >= 0);
   const mainHits = barHits.length > 0 ? barHits : hits;
 
-  const anchors: DriftPhaseAnchor[] = driftByBar
-    .filter((d) => d.barIndex >= 0 && d.count >= DRIFT_MIN_BAR_HITS)
-    .sort((a, b) => a.barIndex - b.barIndex)
-    .map((d) => ({
-      barIndex: d.barIndex,
-      centerBeat: d.barIndex * safeBeatsPerBar + safeBeatsPerBar / 2,
-      medianMs: d.medianMs,
-    }));
+  const anchors = buildDriftPhaseAnchors(driftByBar, safeBeatsPerBar);
 
   const compensatedHits: QuantizedHit[] = mainHits.map((q) => {
     if (anchors.length === 0) {

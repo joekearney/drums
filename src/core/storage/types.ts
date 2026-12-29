@@ -4,6 +4,7 @@ import type {
   NoteTerminology,
   SubdivisionGrid,
   SubdivisionMode,
+  TimingReferenceMode,
   TimingTargetPresetId,
 } from '../timing';
 
@@ -109,6 +110,7 @@ export interface StoredPracticePreferences {
   readonly targetPreset: TimingTargetPresetId;
   readonly subdivisionMode: SubdivisionMode;
   readonly adaptivePlacement: boolean;
+  readonly timingReference: TimingReferenceMode;
   readonly minVelocity: number;
   readonly flamMaxGapMs: number;
   readonly countInEnabled: boolean;

@@ -1,4 +1,4 @@
-import { classifyTimingZone, computePctWithinMs } from '../core/timing';
+import { classifyTimingZone } from '../core/timing';
 import type { ClockControllerState } from '../app/useClock';
 import type { PracticeSessionState } from '../app/usePracticeSession';
 import type { TakeSimulationState } from '../app/useTakeSimulation';
@@ -43,8 +43,9 @@ export function ClockControlBar({
 }: ClockControlBarProps) {
   const { stats } = practice.analysis;
   const { liveDrift, targetPresetConfig: preset } = practice;
+  const isAdaptiveRef = practice.timingReference === 'adaptive';
   const hasHits = stats.count > 0;
-  const pocketPct = hasHits ? computePctWithinMs(practice.analysis.hits, preset.pocketTargetMs) : 0;
+  const pocketPct = hasHits ? practice.pocketWithinPct : 0;
   const pocketToneClass = !hasHits
     ? styles.toneIdle
     : pocketPct >= 70
@@ -53,8 +54,11 @@ export function ClockControlBar({
         ? styles.toneWarning
         : styles.toneDanger;
   const medianZone = hasHits ? classifyTimingZone(stats.medianMs, preset.onTimeHalfWidthMs) : null;
-  const medianToneClass =
-    medianZone === 'early'
+  const medianToneClass = isAdaptiveRef
+    ? hasHits
+      ? ''
+      : styles.toneIdle
+    : medianZone === 'early'
       ? styles.toneEarly
       : medianZone === 'late'
         ? styles.toneLate
@@ -324,7 +328,14 @@ export function ClockControlBar({
                   <span className={`${styles.metricValue} ${styles.toneIdle}`}>—</span>
                 )}
               </div>
-              <div className={styles.metricBlock}>
+              <div
+                className={styles.metricBlock}
+                title={
+                  isAdaptiveRef
+                    ? `Share of hits within ±${preset.pocketTargetMs} ms of your observed local bar position`
+                    : undefined
+                }
+              >
                 <span className={styles.metricLabel}>Within ±{preset.pocketTargetMs} ms</span>
                 <span className={`${styles.metricValue} ${pocketToneClass ?? ''}`}>
                   {hasHits ? (
@@ -365,8 +376,15 @@ export function ClockControlBar({
             </>
           ) : (
             <>
-              <div className={styles.metricBlock}>
-                <span className={styles.metricLabel}>Median</span>
+              <div
+                className={styles.metricBlock}
+                title={
+                  isAdaptiveRef
+                    ? `Observed pocket offset vs. click · Within ±${preset.pocketTargetMs} ms grades tightness around your observed bar position`
+                    : undefined
+                }
+              >
+                <span className={styles.metricLabel}>{isAdaptiveRef ? 'Pocket' : 'Median'}</span>
                 <span className={`${styles.metricValue} ${medianToneClass ?? ''}`}>
                   {hasHits ? (
                     <>
@@ -378,7 +396,14 @@ export function ClockControlBar({
                   )}
                 </span>
               </div>
-              <div className={styles.metricBlock}>
+              <div
+                className={styles.metricBlock}
+                title={
+                  isAdaptiveRef
+                    ? `Share of hits within ±${preset.pocketTargetMs} ms of your observed local bar position`
+                    : undefined
+                }
+              >
                 <span className={styles.metricLabel}>Within ±{preset.pocketTargetMs} ms</span>
                 <span className={`${styles.metricValue} ${pocketToneClass ?? ''}`}>
                   {hasHits ? (

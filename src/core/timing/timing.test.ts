@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   analyzeTimingHits,
+  buildTimingAnalysisFromQuantized,
   buildTimingHistogram,
   classifyTimingZone,
   computeChartRangeMs,
@@ -383,5 +384,38 @@ describe('histogram, stats, drift, and empty input handling', () => {
       16000, 31000, 35000,
     ]);
     expect(trimHitsToRecentWindow([], 15)).toEqual([]);
+  });
+
+  it('shifts histogram on-time bin zones around onTimeCenter without moving counts', () => {
+    const beatMs = 500;
+    const offsets = [-24, -22, -20, -18];
+    const raw: RawBeatHit[] = offsets.map((off, idx) =>
+      makeHit(idx + off / beatMs, 120, { timestampMs: idx * beatMs + off }),
+    );
+    const q = quantizeHits(raw, 4, 4);
+    const clockHist = buildTimingHistogram(q, { unit: 'ms', range: 50, onTimeHalfWidth: 10 });
+    const shiftedHist = buildTimingHistogram(q, {
+      unit: 'ms',
+      range: 50,
+      onTimeHalfWidth: 10,
+      onTimeCenter: -22,
+    });
+
+    // Bin counts at real clock offsets are identical.
+    expect(shiftedHist.bins.map((b) => b.count)).toEqual(clockHist.bins.map((b) => b.count));
+
+    // Bins near -22 ms flip from 'early' to 'on-time'; 0 ms flips to 'late'.
+    expect(clockHist.bins.find((b) => b.center === -24)?.zone).toBe('early');
+    expect(shiftedHist.bins.find((b) => b.center === -24)?.zone).toBe('on-time');
+    expect(shiftedHist.bins.find((b) => b.center === 0)?.zone).toBe('late');
+
+    const detection = detectSubdivision(raw, 4);
+    const adaptiveAnalysis = buildTimingAnalysisFromQuantized(q, detection, {
+      histogramRangeMs: 50,
+      onTimeHalfWidthMs: 10,
+      centerOnTimeBandOnMedian: true,
+    });
+    expect(adaptiveAnalysis.histogramMs.bins.find((b) => b.center === -20)?.zone).toBe('on-time');
+    expect(adaptiveAnalysis.histogramMs.bins.find((b) => b.center === 0)?.zone).toBe('late');
   });
 });

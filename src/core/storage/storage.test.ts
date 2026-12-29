@@ -502,6 +502,7 @@ describe('LocalStorageSettingsStore', () => {
     );
     expect(store.loadPracticePreferences().showLiveNotation).toBe(false);
     expect(store.loadPracticePreferences().adaptivePlacement).toBe(true);
+    expect(store.loadPracticePreferences().timingReference).toBe('clock');
     expect(store.loadPracticePreferences().targetPreset).toBe('standard');
     expect(store.loadPracticePreferences().minVelocity).toBe(8);
     expect(store.loadPracticePreferences().flamMaxGapMs).toBe(45);
@@ -509,11 +510,13 @@ describe('LocalStorageSettingsStore', () => {
     store.savePracticePreferences({
       ...DEFAULT_PRACTICE_PREFERENCES,
       adaptivePlacement: false,
+      timingReference: 'adaptive',
       targetPreset: 'beginner',
       minVelocity: 12,
       flamMaxGapMs: 55,
     });
     expect(store.loadPracticePreferences().adaptivePlacement).toBe(false);
+    expect(store.loadPracticePreferences().timingReference).toBe('adaptive');
     expect(store.loadPracticePreferences().targetPreset).toBe('beginner');
     expect(store.loadPracticePreferences().minVelocity).toBe(12);
     expect(store.loadPracticePreferences().flamMaxGapMs).toBe(55);
@@ -522,10 +525,12 @@ describe('LocalStorageSettingsStore', () => {
       PRACTICE_PREFS_STORAGE_KEY,
       JSON.stringify({
         schemaVersion: 1,
+        timingReference: 'invalid-ref',
         minVelocity: 99,
         flamMaxGapMs: 5,
       }),
     );
+    expect(store.loadPracticePreferences().timingReference).toBe('clock');
     expect(store.loadPracticePreferences().minVelocity).toBe(40);
     expect(store.loadPracticePreferences().flamMaxGapMs).toBe(15);
 

@@ -308,6 +308,35 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
             </button>
           </div>
 
+          <div className={styles.row}>
+            <div className={styles.labelGroup}>
+              <span className={styles.label}>Pocket reference</span>
+              <span className={styles.hint}>
+                {practice.timingReference === 'adaptive'
+                  ? 'Within ±X ms and green pocket bands follow your observed bar position; hits keep real clock positions'
+                  : 'Median and Within ±X ms measure against the 0 ms click'}
+              </span>
+            </div>
+            <div className={styles.segmented} role="group" aria-label="Pocket reference mode">
+              <button
+                type="button"
+                aria-pressed={practice.timingReference === 'clock'}
+                onClick={() => practice.setTimingReference('clock')}
+                className={`${styles.segBtn} ${practice.timingReference === 'clock' ? styles.segBtnActive : ''}`}
+              >
+                Click
+              </button>
+              <button
+                type="button"
+                aria-pressed={practice.timingReference === 'adaptive'}
+                onClick={() => practice.setTimingReference('adaptive')}
+                className={`${styles.segBtn} ${practice.timingReference === 'adaptive' ? styles.segBtnActive : ''}`}
+              >
+                Adaptive
+              </button>
+            </div>
+          </div>
+
           <div className={styles.rowStack}>
             <div className={styles.labelGroup}>
               <span className={styles.label}>Crosstalk filter</span>

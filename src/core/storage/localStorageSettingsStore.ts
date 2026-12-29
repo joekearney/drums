@@ -11,6 +11,7 @@ import {
   isTimingTargetPresetId,
   type NoteTerminology,
   type SubdivisionMode,
+  type TimingReferenceMode,
 } from '../timing';
 import type {
   KeyValueStorage,
@@ -52,6 +53,7 @@ export const DEFAULT_PRACTICE_PREFERENCES: StoredPracticePreferences = {
   targetPreset: DEFAULT_TIMING_TARGET_PRESET_ID,
   subdivisionMode: 'auto',
   adaptivePlacement: true,
+  timingReference: 'clock',
   minVelocity: 8,
   flamMaxGapMs: 45,
   countInEnabled: false,
@@ -89,6 +91,10 @@ function isValidSubdivisionMode(value: unknown): value is SubdivisionMode {
 
 function isValidTerminology(value: unknown): value is NoteTerminology {
   return value === 'uk' || value === 'us';
+}
+
+function isValidTimingReference(value: unknown): value is TimingReferenceMode {
+  return value === 'clock' || value === 'adaptive';
 }
 
 function isValidRollingWindow(value: unknown): value is RollingWindowSec {
@@ -231,6 +237,9 @@ export class LocalStorageSettingsStore {
         typeof obj.adaptivePlacement === 'boolean'
           ? obj.adaptivePlacement
           : DEFAULT_PRACTICE_PREFERENCES.adaptivePlacement,
+      timingReference: isValidTimingReference(obj.timingReference)
+        ? obj.timingReference
+        : DEFAULT_PRACTICE_PREFERENCES.timingReference,
       minVelocity:
         typeof obj.minVelocity === 'number' && Number.isFinite(obj.minVelocity)
           ? Math.max(0, Math.min(40, Math.round(obj.minVelocity)))

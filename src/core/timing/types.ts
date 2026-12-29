@@ -4,6 +4,7 @@ export type SubdivisionGrid = 1 | 2 | 3 | 4 | 6;
 export type SubdivisionMode = 'auto' | SubdivisionGrid;
 export type DetectedSubdivisionFeel = 'straight' | 'triplet';
 export type NoteTerminology = 'uk' | 'us';
+export type TimingReferenceMode = 'clock' | 'adaptive';
 
 export interface RawBeatHit {
   readonly timestampMs: number;

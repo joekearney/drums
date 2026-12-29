@@ -41,6 +41,7 @@ export {
   type TimingTargetPresetId,
 } from './targetPresets';
 export {
+  ADAPTIVE_REF_MIN_HITS,
   DRIFT_MIN_BAR_HITS,
   DRIFT_MIN_MULTI_BAR_DELTA_MS,
   DRIFT_MIN_RATE_MS_PER_BAR,
@@ -51,9 +52,12 @@ export {
   LIVE_DRIFT_STEADY_BPM,
   LIVE_DRIFT_STEADY_MS_PER_BAR,
   LIVE_DRIFT_WINDOW_BARS,
+  buildDriftPhaseAnchors,
+  computeAdaptivePctWithinMs,
   computeDriftCompensation,
   computeLiveDrift,
   detectDriftSegments,
+  evaluatePhaseOffsetMs,
   type DriftCompensationOptions,
   type LiveDriftOptions,
 } from './driftAnalysis';
@@ -146,6 +150,7 @@ export type {
   SubdivisionGrid,
   SubdivisionMode,
   TimingAnalysis,
+  TimingReferenceMode,
   TimingStats,
   TimingZone,
   VelocityDynamicLayer,

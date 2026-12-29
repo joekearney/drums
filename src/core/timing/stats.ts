@@ -166,6 +166,7 @@ export interface BuildHistogramOptions {
   readonly range?: number;
   readonly binWidth?: number;
   readonly onTimeHalfWidth?: number;
+  readonly onTimeCenter?: number;
 }
 
 export function buildTimingHistogram(
@@ -178,6 +179,10 @@ export function buildTimingHistogram(
     unit === 'pct' ? DEFAULT_HISTOGRAM_BIN_WIDTH_PCT : DEFAULT_HISTOGRAM_BIN_WIDTH_MS;
   const onTimeHalfWidth =
     options?.onTimeHalfWidth ?? (unit === 'pct' ? ON_TIME_ZONE_PCT : ON_TIME_ZONE_MS);
+  const onTimeCenter =
+    options?.onTimeCenter !== undefined && Number.isFinite(options.onTimeCenter)
+      ? options.onTimeCenter
+      : 0;
 
   const requestedRange =
     options?.range !== undefined && Number.isFinite(options.range) && options.range > 0
@@ -228,8 +233,9 @@ export function buildTimingHistogram(
     if (count > maxBinCount) {
       maxBinCount = count;
     }
+    const delta = center - onTimeCenter;
     const zone: TimingZone =
-      Math.abs(center) < onTimeHalfWidth ? 'on-time' : center < 0 ? 'early' : 'late';
+      Math.abs(delta) < onTimeHalfWidth ? 'on-time' : delta < 0 ? 'early' : 'late';
 
     bins.push({
       min,
@@ -486,14 +492,16 @@ export function buildTimingAnalysisFromQuantized(
   options?: Pick<
     QuantizeOptions,
     'histogramRangeMs' | 'histogramBinWidthMs' | 'onTimeHalfWidthMs' | 'onTimeHalfWidthPct'
-  >,
+  > & { readonly centerOnTimeBandOnMedian?: boolean },
 ): TimingAnalysis {
   const stats = computeTimingStats(quantized);
+  const centerOnMedian = Boolean(options?.centerOnTimeBandOnMedian && quantized.length >= 4);
   const histogramMs = buildTimingHistogram(quantized, {
     unit: 'ms',
     range: options?.histogramRangeMs,
     binWidth: options?.histogramBinWidthMs,
     onTimeHalfWidth: options?.onTimeHalfWidthMs,
+    onTimeCenter: centerOnMedian ? stats.medianMs : 0,
   });
 
   let maxAbsPct = 0;
@@ -508,6 +516,7 @@ export function buildTimingAnalysisFromQuantized(
     unit: 'pct',
     range: pctRange,
     onTimeHalfWidth: options?.onTimeHalfWidthPct,
+    onTimeCenter: centerOnMedian ? stats.medianPctOfSubdivision : 0,
   });
   const driftByBar = computeDriftByBar(quantized);
 

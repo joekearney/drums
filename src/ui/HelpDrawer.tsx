@@ -119,9 +119,11 @@ export function HelpDrawer({ onClose }: HelpDrawerProps) {
                 <span className={styles.itemDesc}>
                   Median (or Ahead / On / Behind feel in Beginner mode) shows whether you sit ahead
                   (−) or behind (+) the click. Within ±X ms shows the share of hits inside your
-                  target pocket (green ≥70%, amber 40–69%, coral &lt;40%). Drift tracks the last 4
-                  bars: Steady when tempo is locked, or ±bpm (fast/slow) when creeping. Std dev
-                  remains in Post-Take Analysis, and IQR is drawn above the distribution.
+                  target pocket (green ≥70%, amber 40–69%, coral &lt;40%). Switch Pocket reference
+                  in Options to Adaptive to evaluate tightness and green pocket bands around your
+                  observed bar position while keeping hits at real clock offsets. Drift tracks the
+                  last 4 bars: Steady when tempo is locked, or ±bpm (fast/slow) when creeping. Std
+                  dev remains in Post-Take Analysis, and IQR is drawn above the distribution.
                 </span>
               </span>
             </li>

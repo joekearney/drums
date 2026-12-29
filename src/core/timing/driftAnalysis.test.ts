@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeAdaptivePctWithinMs,
   computeDriftByBar,
   computeDriftCompensation,
   computeLiveDrift,
@@ -210,5 +211,44 @@ describe('computeLiveDrift', () => {
     // Explicit full-window override reproduces the old cancellation behavior.
     const fullWindow = computeLiveDrift(q, 4, { maxWindowBars: 0 });
     expect(fullWindow.status).toBe('steady');
+  });
+});
+
+describe('computeAdaptivePctWithinMs', () => {
+  it('grades tightness relative to a steady laid-back +22 ms pocket instead of 0 ms click', () => {
+    const raw: RawBeatHit[] = [];
+    for (let bar = 0; bar < 4; bar += 1) {
+      raw.push(
+        ...makeBarHits(bar, 22, 100).map((h, idx) => {
+          const jitter = idx % 2 === 0 ? -4 : 4;
+          return {
+            ...h,
+            timestampMs: h.timestampMs + jitter,
+            beatPosition: h.beatPosition + jitter / 600,
+          };
+        }),
+      );
+    }
+
+    const q = quantizeHits(raw, 4, 4);
+    const drift = computeDriftByBar(q);
+    expect(computeAdaptivePctWithinMs(q, drift, 4, 10)).toBe(100);
+  });
+
+  it('tracks a steadily drifting groove with tight internal pocket and falls back below 4 hits', () => {
+    const raw: RawBeatHit[] = [
+      ...makeBarHits(0, 15, 100),
+      ...makeBarHits(1, 0, 100),
+      ...makeBarHits(2, -15, 100),
+      ...makeBarHits(3, -30, 100),
+    ];
+    const q = quantizeHits(raw, 4, 4);
+    const drift = computeDriftByBar(q);
+    expect(computeAdaptivePctWithinMs(q, drift, 4, 10)).toBe(100);
+
+    // Below ADAPTIVE_REF_MIN_HITS (4): falls back to clock-relative ±10 ms (0% at +25 ms)
+    const tiny = quantizeHits(makeBarHits(0, 25, 100).slice(0, 3), 4, 4);
+    expect(computeAdaptivePctWithinMs(tiny, computeDriftByBar(tiny), 4, 10)).toBe(0);
+    expect(computeAdaptivePctWithinMs([], [], 4, 10)).toBe(0);
   });
 });

@@ -10,6 +10,7 @@ export interface TimingHistogramSvgProps {
   readonly data: HistogramData;
   readonly boundaries?: readonly MusicalBoundary[];
   readonly onTimeHalfWidth?: number;
+  readonly onTimeCenter?: number;
   readonly ariaLabel?: string;
   readonly compact?: boolean;
   readonly hideHeader?: boolean;
@@ -47,6 +48,7 @@ export function TimingHistogramSvg({
   data,
   boundaries = [],
   onTimeHalfWidth = 10,
+  onTimeCenter = 0,
   ariaLabel = 'Timing error distribution histogram',
   compact = false,
   hideHeader = false,
@@ -84,6 +86,9 @@ export function TimingHistogramSvg({
 
   const displayTitle =
     title ?? `Timing Distribution (${data.unit === 'pct' ? '% of subdivision' : 'ms'})`;
+
+  const bandLo = Math.max(-range, Math.min(range, onTimeCenter - onTimeHalfWidth));
+  const bandHi = Math.max(-range, Math.min(range, onTimeCenter + onTimeHalfWidth));
 
   return (
     <div className={styles.wrapper}>
@@ -134,13 +139,9 @@ export function TimingHistogramSvg({
 
           {/* Green pocket highlight band (ms or % of subdivision) */}
           <rect
-            x={xForValue(-Math.min(onTimeHalfWidth, range))}
+            x={xForValue(bandLo)}
             y={MARGIN_TOP}
-            width={Math.max(
-              0,
-              xForValue(Math.min(onTimeHalfWidth, range)) -
-                xForValue(-Math.min(onTimeHalfWidth, range)),
-            )}
+            width={Math.max(0, xForValue(bandHi) - xForValue(bandLo))}
             height={plotHeight}
             className={styles.goodBand}
           />
