@@ -15,6 +15,7 @@ import type {
   QuantizeOptions,
   QuantizedHit,
   RawBeatHit,
+  SubdivisionDetectionResult,
   SubdivisionGrid,
   TimingAnalysis,
   TimingStats,
@@ -464,20 +465,11 @@ export function computeMusicalBoundaries(
   return boundaries.sort((a, b) => a.offsetMs - b.offsetMs);
 }
 
-export function analyzeTimingHits(
-  hits: readonly RawBeatHit[],
-  options?: QuantizeOptions,
+export function buildTimingAnalysisFromQuantized(
+  quantized: readonly QuantizedHit[],
+  detection: SubdivisionDetectionResult,
+  options?: Pick<QuantizeOptions, 'histogramRangeMs' | 'histogramBinWidthMs'>,
 ): TimingAnalysis {
-  const mode = options?.subdivisionMode ?? 'auto';
-  const beatsPerBar = options?.beatsPerBar ?? DEFAULT_BEATS_PER_BAR;
-  const outlierThresholdMs = options?.outlierThresholdMs ?? DEFAULT_OUTLIER_THRESHOLD_MS;
-  const adaptivePlacement = options?.adaptivePlacement ?? true;
-
-  const detection = detectSubdivision(hits, mode);
-  const rawQuantized = quantizeHits(hits, detection.subdivision, beatsPerBar, outlierThresholdMs);
-  const quantized = adaptivePlacement
-    ? unwrapQuantizedHits(rawQuantized, { beatsPerBar, outlierThresholdMs })
-    : rawQuantized;
   const stats = computeTimingStats(quantized);
   const histogramMs = buildTimingHistogram(quantized, {
     unit: 'ms',
@@ -507,4 +499,22 @@ export function analyzeTimingHits(
     histogramPct,
     driftByBar,
   };
+}
+
+export function analyzeTimingHits(
+  hits: readonly RawBeatHit[],
+  options?: QuantizeOptions,
+): TimingAnalysis {
+  const mode = options?.subdivisionMode ?? 'auto';
+  const beatsPerBar = options?.beatsPerBar ?? DEFAULT_BEATS_PER_BAR;
+  const outlierThresholdMs = options?.outlierThresholdMs ?? DEFAULT_OUTLIER_THRESHOLD_MS;
+  const adaptivePlacement = options?.adaptivePlacement ?? true;
+
+  const detection = detectSubdivision(hits, mode);
+  const rawQuantized = quantizeHits(hits, detection.subdivision, beatsPerBar, outlierThresholdMs);
+  const quantized = adaptivePlacement
+    ? unwrapQuantizedHits(rawQuantized, { beatsPerBar, outlierThresholdMs })
+    : rawQuantized;
+
+  return buildTimingAnalysisFromQuantized(quantized, detection, options);
 }

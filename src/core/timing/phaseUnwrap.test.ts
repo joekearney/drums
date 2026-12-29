@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  IncrementalPhaseUnwrapper,
+  UNWRAP_MAX_ACTIVE_TAIL,
   analyzeTimingHits,
   applyBeatOffset,
   quantizeHits,
@@ -237,5 +239,144 @@ describe('unwrapQuantizedHits', () => {
     expect(rawOnly.hits[2]?.unwrapShift).toBeUndefined();
     expect(rawOnly.hits[2]?.errorPctOfSubdivision).toBeGreaterThan(0);
     expect(rawOnly.histogramPct.range).toBe(50);
+  });
+});
+
+describe('IncrementalPhaseUnwrapper', () => {
+  it('matches batch unwrapQuantizedHits exactly when streaming single wraps, fills, drags, syncopation, and rests', () => {
+    const bpm = 100;
+    const beatMs = 600;
+    const scenarios: RawBeatHit[][] = [
+      // Single rushing kick pickup + cross-limb chord + same-pad collision
+      [
+        makeHit(23.0 - 48 / beatMs, bpm, {
+          midiNote: 38,
+          groupId: 'snare',
+          articulationId: 'snare-head',
+        }),
+        makeHit(23.5 - 18 / beatMs, bpm, {
+          midiNote: 26,
+          groupId: 'hihat-stick',
+          articulationId: 'hihat-open-edge',
+        }),
+        makeHit(23.75 - 53 / beatMs, bpm, {
+          midiNote: 36,
+          groupId: 'kick',
+          articulationId: 'kick',
+        }),
+        makeHit(24.0 - 82 / beatMs, bpm, {
+          midiNote: 36,
+          groupId: 'kick',
+          articulationId: 'kick',
+        }),
+        makeHit(24.0 - 68 / beatMs, bpm, {
+          midiNote: 26,
+          groupId: 'hihat-stick',
+          articulationId: 'hihat-open-edge',
+        }),
+        makeHit(25.0 - 74 / beatMs, bpm, {
+          midiNote: 26,
+          groupId: 'hihat-stick',
+          articulationId: 'hihat-open-edge',
+        }),
+      ],
+      // Multi-hit rushing tom fill peaking at -105 ms
+      [
+        makeHit(0.0, bpm, { groupId: 'kick', articulationId: 'kick', midiNote: 36 }),
+        makeHit(0.5, bpm, { groupId: 'hihat-stick', articulationId: 'hh', midiNote: 26 }),
+        makeHit(1.0, bpm, { groupId: 'snare', articulationId: 'snare-head', midiNote: 38 }),
+        makeHit(1.5, bpm, { groupId: 'hihat-stick', articulationId: 'hh', midiNote: 26 }),
+        makeHit(2.0 - 45 / beatMs, bpm, { groupId: 'toms', articulationId: 'tom1', midiNote: 48 }),
+        makeHit(2.25 - 65 / beatMs, bpm, { groupId: 'toms', articulationId: 'tom1', midiNote: 48 }),
+        makeHit(2.5 - 82 / beatMs, bpm, { groupId: 'toms', articulationId: 'tom2', midiNote: 45 }),
+        makeHit(2.75 - 95 / beatMs, bpm, { groupId: 'toms', articulationId: 'tom2', midiNote: 45 }),
+        makeHit(3.0 - 105 / beatMs, bpm, { groupId: 'toms', articulationId: 'tom3', midiNote: 43 }),
+        makeHit(3.25 - 88 / beatMs, bpm, { groupId: 'toms', articulationId: 'tom3', midiNote: 43 }),
+        makeHit(3.5 - 65 / beatMs, bpm, { groupId: 'toms', articulationId: 'tom3', midiNote: 43 }),
+        makeHit(4.0 - 25 / beatMs, bpm, { groupId: 'kick', articulationId: 'kick', midiNote: 36 }),
+      ],
+      // Dragging fill peaking at +94 ms
+      [
+        makeHit(0.0 + 30 / beatMs, bpm),
+        makeHit(0.25 + 62 / beatMs, bpm),
+        makeHit(0.5 + 86 / beatMs, bpm),
+        makeHit(0.75 + 94 / beatMs, bpm),
+        makeHit(1.0 + 60 / beatMs, bpm),
+      ],
+      // Long rest reset
+      [
+        makeHit(0.0 - 70 / beatMs, bpm, { articulationId: 'snare', midiNote: 38 }),
+        makeHit(4.0 + 70 / beatMs, bpm, { articulationId: 'kick', midiNote: 36 }),
+      ],
+    ];
+
+    for (const raw of scenarios) {
+      const qHits = quantizeHits(raw, 4, 4);
+      const batch = unwrapQuantizedHits(qHits, { beatsPerBar: 4 });
+      const inc = new IncrementalPhaseUnwrapper({ beatsPerBar: 4 });
+      for (const q of qHits) {
+        inc.push(q);
+      }
+      expect(inc.getHits()).toEqual(batch);
+    }
+  });
+
+  it('freezes coalesced prefixes and bounds the active tail across 500 streamed hits', () => {
+    const bpm = 100;
+    const beatMs = 600;
+    const raw: RawBeatHit[] = [];
+    for (let i = 0; i < 500; i += 1) {
+      const beat = i * 0.25;
+      const inFill = i % 32 >= 20 && i % 32 <= 26;
+      const offsetMs = inFill ? -82 + Math.abs((i % 32) - 23) * 14 : i % 2 === 0 ? -6 : 6;
+      raw.push(
+        makeHit(beat + offsetMs / beatMs, bpm, {
+          midiNote: inFill ? 48 : 38,
+          groupId: inFill ? 'toms' : 'snare',
+          articulationId: inFill ? 'tom1' : 'snare-head',
+        }),
+      );
+    }
+
+    const qHits = quantizeHits(raw, 4, 4);
+    const batch = unwrapQuantizedHits(qHits, { beatsPerBar: 4 });
+    const inc = new IncrementalPhaseUnwrapper({ beatsPerBar: 4 });
+    let maxTail = 0;
+    for (const q of qHits) {
+      inc.push(q);
+      maxTail = Math.max(maxTail, inc.getActiveTailLength());
+    }
+
+    expect(maxTail).toBeLessThanOrEqual(UNWRAP_MAX_ACTIVE_TAIL);
+    expect(inc.getFrozenCount()).toBeGreaterThan(450);
+    expect(inc.getHits()).toEqual(batch);
+  });
+
+  it('handles out-of-order hits and reset() cleanly', () => {
+    const bpm = 100;
+    const beatMs = 600;
+    const raw: RawBeatHit[] = [
+      makeHit(0.0 - 45 / beatMs, bpm),
+      makeHit(0.25 - 65 / beatMs, bpm),
+      makeHit(0.5 - 85 / beatMs, bpm),
+      makeHit(0.75 - 65 / beatMs, bpm),
+      makeHit(1.0 - 45 / beatMs, bpm),
+    ];
+    const qHits = quantizeHits(raw, 4, 4);
+    const batch = unwrapQuantizedHits(qHits, { beatsPerBar: 4 });
+
+    const inc = new IncrementalPhaseUnwrapper({ beatsPerBar: 4 });
+    inc.push(qHits[0]!);
+    inc.push(qHits[1]!);
+    inc.push(qHits[3]!); // out of order (before qHits[2])
+    inc.push(qHits[2]!);
+    inc.push(qHits[4]!);
+
+    expect(inc.getHits()).toEqual(batch);
+
+    inc.reset();
+    expect(inc.getFrozenCount()).toBe(0);
+    expect(inc.getActiveTailLength()).toBe(0);
+    expect(inc.getHits()).toEqual([]);
   });
 });

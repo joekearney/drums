@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getInstrumentGroup, resolveKitNote, type InstrumentGroupId } from '../core/kit';
 import {
-  analyzeTimingHits,
+  IncrementalPhaseUnwrapper,
+  buildTimingAnalysisFromQuantized,
   classifyTimingZone,
   computeChartRangeMs,
   computeMusicalBoundaries,
   detectBarAlignment,
   detectSubdivision,
-  quantizeHits,
+  quantizeHit,
   trimHitsToRecentWindow,
-  unwrapQuantizedHits,
   type MusicalBoundary,
   type NoteTerminology,
   type QuantizedHit,
   type RawBeatHit,
+  type SubdivisionGrid,
   type SubdivisionMode,
   type TimingAnalysis,
   type TimingZone,
@@ -201,6 +202,18 @@ export function usePracticeSession(
   groupInclusionOverridesRef.current = midi.groupInclusionOverrides;
 
   const hitIdRef = useRef(0);
+  const unwrapCacheRef = useRef<{
+    takeId: string;
+    subdivision: SubdivisionGrid;
+    beatsPerBar: number;
+    adaptivePlacement: boolean;
+    profile: MidiSessionState['activeProfile'] | null;
+    overrides: MidiSessionState['activeOverrides'] | null;
+    groupOverrides: MidiSessionState['groupInclusionOverrides'] | null;
+    processedCount: number;
+    rawFull: QuantizedHit[];
+    unwrapper: IncrementalPhaseUnwrapper;
+  } | null>(null);
 
   const buildStoredTakeSnapshot = useCallback((): StoredTake | null => {
     const hits = recordedHitsRef.current;
@@ -393,30 +406,90 @@ export function usePracticeSession(
     }
 
     const activeRawHits = trimHitsToRecentWindow(includedRawHits, rollingWindowSec);
-    const preliminary = detectSubdivision(activeRawHits, subdivisionMode);
-    const rawPrelimQuantized = quantizeHits(
-      activeRawHits,
-      preliminary.subdivision,
-      clock.timeSignature.numerator,
-    );
-    const prelimQuantized = adaptivePlacement
-      ? unwrapQuantizedHits(rawPrelimQuantized, {
-          beatsPerBar: clock.timeSignature.numerator,
-        })
-      : rawPrelimQuantized;
-    const absErrorsMs = prelimQuantized.map((h) => Math.abs(h.errorMs));
+    const detection = detectSubdivision(activeRawHits, subdivisionMode);
+    const beatsPerBar = clock.timeSignature.numerator;
+
+    let cache = unwrapCacheRef.current;
+    const needsReset =
+      !cache ||
+      cache.takeId !== currentTakeId ||
+      cache.subdivision !== detection.subdivision ||
+      cache.beatsPerBar !== beatsPerBar ||
+      cache.adaptivePlacement !== adaptivePlacement ||
+      cache.profile !== midi.activeProfile ||
+      cache.overrides !== midi.activeOverrides ||
+      cache.groupOverrides !== midi.groupInclusionOverrides ||
+      includedRawHits.length < cache.processedCount;
+
+    if (needsReset) {
+      cache = {
+        takeId: currentTakeId,
+        subdivision: detection.subdivision,
+        beatsPerBar,
+        adaptivePlacement,
+        profile: midi.activeProfile,
+        overrides: midi.activeOverrides,
+        groupOverrides: midi.groupInclusionOverrides,
+        processedCount: 0,
+        rawFull: [],
+        unwrapper: new IncrementalPhaseUnwrapper({ beatsPerBar }),
+      };
+      unwrapCacheRef.current = cache;
+    }
+
+    if (cache) {
+      for (let i = cache.processedCount; i < includedRawHits.length; i += 1) {
+        const hit = includedRawHits[i];
+        if (!hit) continue;
+        const q = quantizeHit(hit, detection.subdivision, beatsPerBar);
+        cache.rawFull.push(q);
+        if (adaptivePlacement) {
+          cache.unwrapper.push(q);
+        }
+      }
+      cache.processedCount = includedRawHits.length;
+    }
+
+    const fullQuantized = cache
+      ? adaptivePlacement
+        ? cache.unwrapper.getHits()
+        : cache.rawFull.slice()
+      : [];
+
+    let activeQuantized: QuantizedHit[];
+    let activeIds: number[];
+    if (rollingWindowSec === 0 || fullQuantized.length === 0) {
+      activeQuantized = fullQuantized;
+      activeIds = includedIds;
+    } else {
+      let latestTs = -Infinity;
+      for (const q of fullQuantized) {
+        if (q.hit.timestampMs > latestTs) {
+          latestTs = q.hit.timestampMs;
+        }
+      }
+      const cutoffTs = latestTs - rollingWindowSec * 1000;
+      activeQuantized = [];
+      activeIds = [];
+      for (let i = 0; i < fullQuantized.length; i += 1) {
+        const q = fullQuantized[i];
+        if (q && q.hit.timestampMs >= cutoffTs) {
+          activeQuantized.push(q);
+          activeIds.push(includedIds[i] ?? i);
+        }
+      }
+    }
+
+    const absErrorsMs = activeQuantized.map((h) => Math.abs(h.errorMs));
     const { rangeMs, binWidthMs } = computeChartRangeMs(
       clock.bpm,
-      preliminary.subdivision,
+      detection.subdivision,
       absErrorsMs,
     );
 
-    const nextAnalysis = analyzeTimingHits(activeRawHits, {
-      subdivisionMode,
-      beatsPerBar: clock.timeSignature.numerator,
+    const nextAnalysis = buildTimingAnalysisFromQuantized(activeQuantized, detection, {
       histogramRangeMs: rangeMs,
       histogramBinWidthMs: binWidthMs,
-      adaptivePlacement,
     });
 
     const nextBoundaries = computeMusicalBoundaries(
@@ -429,7 +502,7 @@ export function usePracticeSession(
     const points: PracticeStripPoint[] = nextAnalysis.hits.map((q, index) => {
       const gid = q.hit.groupId ?? 'other';
       return {
-        id: includedIds[index] ?? index,
+        id: activeIds[index] ?? index,
         timestampMs: q.hit.timestampMs,
         errorMs: q.errorMs,
         errorPctOfSubdivision: q.errorPctOfSubdivision,
@@ -449,20 +522,7 @@ export function usePracticeSession(
         ? (nextAnalysis.hits[nextAnalysis.hits.length - 1] ?? null)
         : null;
 
-    const nextLiveNotationHits = showLiveNotation
-      ? rollingWindowSec === 0
-        ? nextAnalysis.hits
-        : (() => {
-            const rawFull = quantizeHits(
-              includedRawHits,
-              nextAnalysis.detection.subdivision,
-              clock.timeSignature.numerator,
-            );
-            return adaptivePlacement
-              ? unwrapQuantizedHits(rawFull, { beatsPerBar: clock.timeSignature.numerator })
-              : rawFull;
-          })()
-      : [];
+    const nextLiveNotationHits = showLiveNotation ? fullQuantized : [];
 
     return {
       analysis: nextAnalysis,
@@ -475,6 +535,7 @@ export function usePracticeSession(
     };
   }, [
     recordedHits,
+    currentTakeId,
     midi.activeProfile,
     midi.activeOverrides,
     midi.groupInclusionOverrides,

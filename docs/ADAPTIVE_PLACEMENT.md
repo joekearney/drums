@@ -53,9 +53,14 @@ For time-ordered hits $i = 0 \dots N-1$, each hit considers discrete grid shifts
 
 ### Objective Function (3-State Viterbi DP)
 
-The DP minimizes total path cost in $O(N \cdot 3^2)$ time ($< 0.5\text{ ms}$ for 1,000 hits):
+The DP minimizes total path cost across time-ordered hits:
 
 $$\text{cost}(s_{0..N-1}) = \sum_i U_i(s_i) + \sum_{i \ge 1} T_i(s_{i-1}, s_i)$$
+
+### Complexity & Live Incremental Caching
+
+- **Batch (`unwrapQuantizedHits`, post-take):** The Viterbi DP forward pass and backtrack are strictly $O(N \cdot 3^2) = O(N)$ time and $O(N)$ memory (9 constant-time transitions per hit, `< 0.5 ms` for 1,000 hits). A defensive pre-sort runs in $O(N \log N)$ worst-case on unsorted input, or $O(N)$ on already-sorted takes under V8 TimSort.
+- **Live (`IncrementalPhaseUnwrapper`, `usePracticeSession.ts`):** Re-running batch DP from scratch on every incoming hit would cost $O(N^2)$ cumulative DP work during a long live session when `rollingWindowSec = 0` or **Live sheet music** keeps untrimmed history. Instead, `IncrementalPhaseUnwrapper` performs **exact Viterbi path coalescence**: after each pushed hit, it walks the surviving finite tail states backward through backpointers; as soon as all surviving states merge to a single ancestor, that prefix is mathematically final and permanently moved into `frozen[]`. A hard `UNWRAP_MAX_ACTIVE_TAIL = 64` cap bounds worst-case tail length. This gives **$O(1)$ amortized DP work per incoming hit** ($O(N)$ cumulative across a full take), while sharing one incremental hit stream across live stats, chart range scaling, and `LiveNotationStrip` (eliminating the redundant preliminary quantization pass). `getHits()` still returns a shallow array copy of hit references for React immutability — negligible pointer copying compared with quantization/DP work.
 
 **Unary grid-anchor cost $U_i(s)$:**
 
@@ -64,7 +69,7 @@ $$U_i(s) = 1.2 \cdot \left(\frac{e_i(s)}{100}\right)^2 + \mathbb{1}[s \neq 0] \c
 - `subScale = 1.5` when `subdivisionDurationMs < 95 ms` (fast tempos / sextuplets) to stay extra conservative when adjacent slots sit close together; `1.0` otherwise.
 - Mild prior favoring $s = 0$ whenever neighboring evidence is weak.
 
-**Pairwise transition cost $T_i(s\_{i-1}, s_i)$:**
+**Pairwise transition cost** $T_i(s_{i-1}, s_i)$:
 
 1. **Proximity-weighted error smoothness:**
    - Decay weight: $w(\Delta b) = 2.6 \cdot e^{-\Delta b / 0.85}$, dropping to `0` for gaps $> 2.5$ beats so continuity resets cleanly across rests.
@@ -88,6 +93,7 @@ $$U_i(s) = 1.2 \cdot \left(\frac{e_i(s)}{100}\right)^2 + \mathbb{1}[s \neq 0] \c
 | `UNWRAP_CHORD_SPLIT_PENALTY` |  `1.6` | Cost of splitting a tight cross-limb chord         |
 | `UNWRAP_COLLISION_MIN_MS`    |   `35` | Min gap to classify same-pad hit as non-flam       |
 | `UNWRAP_COLLISION_PENALTY`   |  `1.8` | Cost of colliding two non-flam same-pad hits       |
+| `UNWRAP_MAX_ACTIVE_TAIL`     |   `64` | Hard cap on unfrozen live tail length              |
 
 ## 4. Drift-Tolerant Notation Transcription (`src/core/notation/transcriber.ts`)
 

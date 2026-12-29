@@ -17,9 +17,13 @@ export const UNWRAP_CHORD_GAP_MS = 32;
 export const UNWRAP_CHORD_SPLIT_PENALTY = 1.6;
 export const UNWRAP_COLLISION_MIN_MS = 35;
 export const UNWRAP_COLLISION_PENALTY = 1.8;
+export const UNWRAP_MAX_ACTIVE_TAIL = 64;
 
 const SHIFTS: readonly (-1 | 0 | 1)[] = [-1, 0, 1];
 const ZERO_SHIFT_INDEX = 1;
+
+type DpRow = [number, number, number];
+type BackRow = [number, number, number];
 
 export interface PhaseUnwrapOptions {
   readonly beatsPerBar?: number;
@@ -44,6 +48,124 @@ function unaryCost(qHit: QuantizedHit, shift: -1 | 0 | 1): number {
   return UNWRAP_ANCHOR_WEIGHT * frac * frac + (shift !== 0 ? UNWRAP_SHIFT_PENALTY * subScale : 0);
 }
 
+function initialDpRow(qHit: QuantizedHit): DpRow {
+  return [unaryCost(qHit, -1), unaryCost(qHit, 0), unaryCost(qHit, 1)];
+}
+
+function computeTransitionStep(
+  prev: QuantizedHit,
+  cur: QuantizedHit,
+  prevDp: readonly number[],
+): { readonly dp: DpRow; readonly back: BackRow } {
+  const dtBeats = Math.max(0, cur.hit.beatPosition - prev.hit.beatPosition);
+  const dtMs = Math.max(0, cur.hit.timestampMs - prev.hit.timestampMs);
+  const proxWeight =
+    dtBeats > UNWRAP_MAX_GAP_BEATS
+      ? 0
+      : UNWRAP_PROX_WEIGHT * Math.exp(-dtBeats / UNWRAP_PROX_DECAY_BEATS);
+  const samePad = padKey(prev) === padKey(cur);
+  const isCrossLimbChord = dtMs <= UNWRAP_CHORD_GAP_MS && !samePad;
+  const isSamePadNonFlam = dtMs > UNWRAP_COLLISION_MIN_MS && samePad;
+
+  const dp: DpRow = [Infinity, Infinity, Infinity];
+  const back: BackRow = [ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX];
+
+  for (let kc = 0; kc < SHIFTS.length; kc += 1) {
+    const sc = SHIFTS[kc] ?? 0;
+    const u = unaryCost(cur, sc);
+    if (!Number.isFinite(u)) continue;
+    const epC = candidatePct(cur, sc);
+    const gC = cur.gridIndex + sc;
+
+    let bestCost = Infinity;
+    let bestKp = ZERO_SHIFT_INDEX;
+    for (let kp = 0; kp < SHIFTS.length; kp += 1) {
+      const prevCost = prevDp[kp] ?? Infinity;
+      if (!Number.isFinite(prevCost)) continue;
+      const sp = SHIFTS[kp] ?? 0;
+      const epP = candidatePct(prev, sp);
+      const gP = prev.gridIndex + sp;
+
+      const dFrac = Math.abs(epC - epP) / 100;
+      const smoothCost = proxWeight * (dFrac <= 0.6 ? dFrac * dFrac : 0.36 + 1.2 * (dFrac - 0.6));
+      const chordCost = isCrossLimbChord && gC !== gP ? UNWRAP_CHORD_SPLIT_PENALTY : 0;
+      const collisionCost = isSamePadNonFlam && gC === gP ? UNWRAP_COLLISION_PENALTY : 0;
+
+      const total = prevCost + smoothCost + chordCost + collisionCost;
+      if (total < bestCost) {
+        bestCost = total;
+        bestKp = kp;
+      }
+    }
+    dp[kc] = bestCost + u;
+    back[kc] = bestKp;
+  }
+
+  return { dp, back };
+}
+
+function pickBestState(dpRow: readonly number[]): number {
+  let bestK = ZERO_SHIFT_INDEX;
+  let bestCost = dpRow[ZERO_SHIFT_INDEX] ?? Infinity;
+  for (let k = 0; k < SHIFTS.length; k += 1) {
+    const cost = dpRow[k] ?? Infinity;
+    if (cost < bestCost) {
+      bestCost = cost;
+      bestK = k;
+    }
+  }
+  return bestK;
+}
+
+function applyUnwrapShift(
+  q: QuantizedHit,
+  shift: -1 | 0 | 1,
+  beatsPerBar: number,
+  outlierThresholdMs: number,
+): QuantizedHit {
+  if (shift === 0) {
+    return q;
+  }
+  const beatDurationMs = q.subdivisionDurationMs * q.subdivision;
+  const gridIndex = normalizeZero(q.gridIndex + shift);
+  const gridBeatPosition = normalizeZero(gridIndex / q.subdivision);
+  const errorBeats = q.hit.beatPosition - gridBeatPosition;
+  const errorMs = normalizeZero(errorBeats * beatDurationMs);
+  const errorPctOfSubdivision = normalizeZero(errorBeats * q.subdivision * 100);
+  const barIndex = Math.floor(gridBeatPosition / beatsPerBar);
+  const isOutlier =
+    Math.abs(errorMs) > outlierThresholdMs ||
+    Math.abs(errorPctOfSubdivision) >= DEFAULT_OUTLIER_PCT_THRESHOLD;
+
+  return {
+    ...q,
+    gridIndex,
+    gridBeatPosition,
+    errorBeats,
+    errorMs,
+    errorPctOfSubdivision,
+    barIndex,
+    isOutlier,
+    unwrapShift: shift,
+    rawGridIndex: q.gridIndex,
+    rawErrorMs: q.errorMs,
+  };
+}
+
+function normalizeOptions(options?: PhaseUnwrapOptions): {
+  readonly beatsPerBar: number;
+  readonly outlierThresholdMs: number;
+} {
+  const beatsPerBar =
+    options?.beatsPerBar !== undefined &&
+    Number.isFinite(options.beatsPerBar) &&
+    options.beatsPerBar > 0
+      ? options.beatsPerBar
+      : DEFAULT_BEATS_PER_BAR;
+  const outlierThresholdMs = options?.outlierThresholdMs ?? DEFAULT_OUTLIER_THRESHOLD_MS;
+  return { beatsPerBar, outlierThresholdMs };
+}
+
 /**
  * 3-state Viterbi DP phase unwrapper over discrete grid shifts `s in {-1, 0, +1}`.
  * Combines local error smoothness, cross-limb chord cohesion, and same-pad non-flam
@@ -57,13 +179,7 @@ export function unwrapQuantizedHits(
     return hits.slice();
   }
 
-  const safeBeatsPerBar =
-    options?.beatsPerBar !== undefined &&
-    Number.isFinite(options.beatsPerBar) &&
-    options.beatsPerBar > 0
-      ? options.beatsPerBar
-      : DEFAULT_BEATS_PER_BAR;
-  const outlierThresholdMs = options?.outlierThresholdMs ?? DEFAULT_OUTLIER_THRESHOLD_MS;
+  const { beatsPerBar, outlierThresholdMs } = normalizeOptions(options);
 
   const order = hits
     .map((qHit, originalIndex) => ({ qHit, originalIndex }))
@@ -74,88 +190,30 @@ export function unwrapQuantizedHits(
     );
 
   const n = order.length;
-  const kCount = SHIFTS.length;
-  const dp: number[][] = Array.from({ length: n }, () => new Array<number>(kCount).fill(Infinity));
-  const back: number[][] = Array.from({ length: n }, () =>
-    new Array<number>(kCount).fill(ZERO_SHIFT_INDEX),
-  );
-
   const firstItem = order[0];
-  const firstDp = dp[0];
-  if (firstItem && firstDp) {
-    for (let k = 0; k < kCount; k += 1) {
-      const shift = SHIFTS[k] ?? 0;
-      firstDp[k] = unaryCost(firstItem.qHit, shift);
-    }
+  if (!firstItem) {
+    return hits.slice();
   }
+
+  const dp: DpRow[] = new Array<DpRow>(n);
+  const back: BackRow[] = new Array<BackRow>(n);
+  dp[0] = initialDpRow(firstItem.qHit);
+  back[0] = [ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX];
 
   for (let i = 1; i < n; i += 1) {
     const prevItem = order[i - 1];
     const curItem = order[i];
     const prevDp = dp[i - 1];
-    const curDp = dp[i];
-    const curBack = back[i];
-    if (!prevItem || !curItem || !prevDp || !curDp || !curBack) continue;
+    if (!prevItem || !curItem || !prevDp) continue;
 
-    const prev = prevItem.qHit;
-    const cur = curItem.qHit;
-    const dtBeats = Math.max(0, cur.hit.beatPosition - prev.hit.beatPosition);
-    const dtMs = Math.max(0, cur.hit.timestampMs - prev.hit.timestampMs);
-    const proxWeight =
-      dtBeats > UNWRAP_MAX_GAP_BEATS
-        ? 0
-        : UNWRAP_PROX_WEIGHT * Math.exp(-dtBeats / UNWRAP_PROX_DECAY_BEATS);
-    const samePad = padKey(prev) === padKey(cur);
-    const isCrossLimbChord = dtMs <= UNWRAP_CHORD_GAP_MS && !samePad;
-    const isSamePadNonFlam = dtMs > UNWRAP_COLLISION_MIN_MS && samePad;
-
-    for (let kc = 0; kc < kCount; kc += 1) {
-      const sc = SHIFTS[kc] ?? 0;
-      const u = unaryCost(cur, sc);
-      if (!Number.isFinite(u)) continue;
-      const epC = candidatePct(cur, sc);
-      const gC = cur.gridIndex + sc;
-
-      let bestCost = Infinity;
-      let bestKp = ZERO_SHIFT_INDEX;
-      for (let kp = 0; kp < kCount; kp += 1) {
-        const prevCost = prevDp[kp] ?? Infinity;
-        if (!Number.isFinite(prevCost)) continue;
-        const sp = SHIFTS[kp] ?? 0;
-        const epP = candidatePct(prev, sp);
-        const gP = prev.gridIndex + sp;
-
-        const dFrac = Math.abs(epC - epP) / 100;
-        const smoothCost = proxWeight * (dFrac <= 0.6 ? dFrac * dFrac : 0.36 + 1.2 * (dFrac - 0.6));
-        const chordCost = isCrossLimbChord && gC !== gP ? UNWRAP_CHORD_SPLIT_PENALTY : 0;
-        const collisionCost = isSamePadNonFlam && gC === gP ? UNWRAP_COLLISION_PENALTY : 0;
-
-        const total = prevCost + smoothCost + chordCost + collisionCost;
-        if (total < bestCost) {
-          bestCost = total;
-          bestKp = kp;
-        }
-      }
-      curDp[kc] = bestCost + u;
-      curBack[kc] = bestKp;
-    }
+    const step = computeTransitionStep(prevItem.qHit, curItem.qHit, prevDp);
+    dp[i] = step.dp;
+    back[i] = step.back;
   }
 
-  const chosenShifts = new Array<-1 | 0 | 1>(n).fill(0);
   const lastDp = dp[n - 1];
-  let bestLastK = ZERO_SHIFT_INDEX;
-  let bestLastCost = lastDp?.[ZERO_SHIFT_INDEX] ?? Infinity;
-  if (lastDp) {
-    for (let k = 0; k < kCount; k += 1) {
-      const cost = lastDp[k] ?? Infinity;
-      if (cost < bestLastCost) {
-        bestLastCost = cost;
-        bestLastK = k;
-      }
-    }
-  }
-
-  let curK = bestLastK;
+  let curK = lastDp ? pickBestState(lastDp) : ZERO_SHIFT_INDEX;
+  const chosenShifts = new Array<-1 | 0 | 1>(n).fill(0);
   chosenShifts[n - 1] = SHIFTS[curK] ?? 0;
   for (let i = n - 1; i >= 1; i -= 1) {
     curK = back[i]?.[curK] ?? ZERO_SHIFT_INDEX;
@@ -167,33 +225,284 @@ export function unwrapQuantizedHits(
     const item = order[i];
     const shift = chosenShifts[i] ?? 0;
     if (!item || shift === 0) continue;
-
-    const q = item.qHit;
-    const beatDurationMs = q.subdivisionDurationMs * q.subdivision;
-    const gridIndex = normalizeZero(q.gridIndex + shift);
-    const gridBeatPosition = normalizeZero(gridIndex / q.subdivision);
-    const errorBeats = q.hit.beatPosition - gridBeatPosition;
-    const errorMs = normalizeZero(errorBeats * beatDurationMs);
-    const errorPctOfSubdivision = normalizeZero(errorBeats * q.subdivision * 100);
-    const barIndex = Math.floor(gridBeatPosition / safeBeatsPerBar);
-    const isOutlier =
-      Math.abs(errorMs) > outlierThresholdMs ||
-      Math.abs(errorPctOfSubdivision) >= DEFAULT_OUTLIER_PCT_THRESHOLD;
-
-    output[item.originalIndex] = {
-      ...q,
-      gridIndex,
-      gridBeatPosition,
-      errorBeats,
-      errorMs,
-      errorPctOfSubdivision,
-      barIndex,
-      isOutlier,
-      unwrapShift: shift,
-      rawGridIndex: q.gridIndex,
-      rawErrorMs: q.errorMs,
-    };
+    output[item.originalIndex] = applyUnwrapShift(
+      item.qHit,
+      shift,
+      beatsPerBar,
+      outlierThresholdMs,
+    );
   }
 
   return output;
+}
+
+/**
+ * Incremental 3-state Viterbi DP phase unwrapper for live sessions.
+ * Uses exact Viterbi path coalescence to permanently freeze converged prefixes so incoming
+ * hits run in O(1) amortized DP work instead of O(N) per hit (avoiding O(N^2) cumulative cost).
+ * Falls back to a bounded prefix cut past `UNWRAP_MAX_ACTIVE_TAIL` and handles out-of-order
+ * hits cleanly by rebuilding from sorted raw history.
+ */
+export class IncrementalPhaseUnwrapper {
+  private readonly beatsPerBar: number;
+  private readonly outlierThresholdMs: number;
+  private frozen: QuantizedHit[] = [];
+  private hasFrozenAnchor = false;
+  private tailRaw: QuantizedHit[] = [];
+  private tailDp: DpRow[] = [];
+  private tailBack: BackRow[] = [];
+  private allRaw: QuantizedHit[] = [];
+  private lastBeatPosition = -Infinity;
+  private lastTimestampMs = -Infinity;
+
+  constructor(options?: PhaseUnwrapOptions) {
+    const normalized = normalizeOptions(options);
+    this.beatsPerBar = normalized.beatsPerBar;
+    this.outlierThresholdMs = normalized.outlierThresholdMs;
+  }
+
+  push(qHit: QuantizedHit): void {
+    const isOutOfOrder =
+      this.allRaw.length > 0 &&
+      (qHit.hit.beatPosition < this.lastBeatPosition ||
+        (qHit.hit.beatPosition === this.lastBeatPosition &&
+          qHit.hit.timestampMs < this.lastTimestampMs));
+
+    this.allRaw.push(qHit);
+    if (isOutOfOrder) {
+      this.rebuildFromAllRaw();
+      return;
+    }
+
+    this.lastBeatPosition = qHit.hit.beatPosition;
+    this.lastTimestampMs = qHit.hit.timestampMs;
+    this.pushInOrder(qHit);
+  }
+
+  pushMany(qHits: readonly QuantizedHit[]): void {
+    for (const qHit of qHits) {
+      this.push(qHit);
+    }
+  }
+
+  getHits(): QuantizedHit[] {
+    if (this.tailRaw.length === 0) {
+      return [];
+    }
+
+    const tailLen = this.tailRaw.length;
+    const lastDp = this.tailDp[tailLen - 1];
+    let curK = lastDp ? pickBestState(lastDp) : ZERO_SHIFT_INDEX;
+    const states = new Array<number>(tailLen);
+    states[tailLen - 1] = curK;
+    for (let i = tailLen - 1; i >= 1; i -= 1) {
+      curK = this.tailBack[i]?.[curK] ?? ZERO_SHIFT_INDEX;
+      states[i - 1] = curK;
+    }
+
+    const startIdx = this.hasFrozenAnchor ? 1 : 0;
+    const result = this.frozen.slice();
+    for (let i = startIdx; i < tailLen; i += 1) {
+      const q = this.tailRaw[i];
+      if (!q) continue;
+      const shift = SHIFTS[states[i] ?? ZERO_SHIFT_INDEX] ?? 0;
+      result.push(applyUnwrapShift(q, shift, this.beatsPerBar, this.outlierThresholdMs));
+    }
+    return result;
+  }
+
+  getFrozenCount(): number {
+    return this.frozen.length;
+  }
+
+  getActiveTailLength(): number {
+    return this.hasFrozenAnchor ? Math.max(0, this.tailRaw.length - 1) : this.tailRaw.length;
+  }
+
+  reset(): void {
+    this.frozen = [];
+    this.hasFrozenAnchor = false;
+    this.tailRaw = [];
+    this.tailDp = [];
+    this.tailBack = [];
+    this.allRaw = [];
+    this.lastBeatPosition = -Infinity;
+    this.lastTimestampMs = -Infinity;
+  }
+
+  private rebuildFromAllRaw(): void {
+    const sorted = this.allRaw
+      .slice()
+      .sort(
+        (a, b) => a.hit.beatPosition - b.hit.beatPosition || a.hit.timestampMs - b.hit.timestampMs,
+      );
+    this.frozen = [];
+    this.hasFrozenAnchor = false;
+    this.tailRaw = [];
+    this.tailDp = [];
+    this.tailBack = [];
+    this.allRaw = sorted;
+
+    const last = sorted[sorted.length - 1];
+    this.lastBeatPosition = last ? last.hit.beatPosition : -Infinity;
+    this.lastTimestampMs = last ? last.hit.timestampMs : -Infinity;
+
+    for (const qHit of sorted) {
+      this.pushInOrder(qHit);
+    }
+  }
+
+  private pushInOrder(qHit: QuantizedHit): void {
+    if (this.tailRaw.length === 0) {
+      this.tailRaw.push(qHit);
+      this.tailDp.push(initialDpRow(qHit));
+      this.tailBack.push([ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX]);
+      return;
+    }
+
+    const prev = this.tailRaw[this.tailRaw.length - 1];
+    const prevDp = this.tailDp[this.tailDp.length - 1];
+    if (!prev || !prevDp) {
+      return;
+    }
+
+    const step = computeTransitionStep(prev, qHit, prevDp);
+    this.tailRaw.push(qHit);
+    this.tailDp.push(step.dp);
+    this.tailBack.push(step.back);
+
+    const active: number[] = [];
+    for (let k = 0; k < SHIFTS.length; k += 1) {
+      if (Number.isFinite(step.dp[k] ?? Infinity)) {
+        active.push(k);
+      }
+    }
+    if (active.length === 0) {
+      return;
+    }
+
+    const ancestors = active.slice();
+    let coalesceIdx = -1;
+    let commonK = ZERO_SHIFT_INDEX;
+    for (let i = this.tailRaw.length - 1; i >= 1; i -= 1) {
+      const backRow = this.tailBack[i];
+      if (!backRow) break;
+      for (let a = 0; a < ancestors.length; a += 1) {
+        const stateIdx = ancestors[a] ?? ZERO_SHIFT_INDEX;
+        ancestors[a] = backRow[stateIdx] ?? ZERO_SHIFT_INDEX;
+      }
+      const firstAncestor = ancestors[0];
+      if (firstAncestor !== undefined && ancestors.every((k) => k === firstAncestor)) {
+        coalesceIdx = i - 1;
+        commonK = firstAncestor;
+        break;
+      }
+    }
+
+    if (coalesceIdx > 0) {
+      this.freezeExactAt(coalesceIdx, commonK);
+      return;
+    }
+
+    if (this.tailRaw.length > UNWRAP_MAX_ACTIVE_TAIL) {
+      this.freezeCappedTail();
+    }
+  }
+
+  private freezeExactAt(coalesceIdx: number, commonK: number): void {
+    const lockedStates = new Array<number>(coalesceIdx + 1);
+    let curK = commonK;
+    lockedStates[coalesceIdx] = curK;
+    for (let i = coalesceIdx; i >= 1; i -= 1) {
+      curK = this.tailBack[i]?.[curK] ?? ZERO_SHIFT_INDEX;
+      lockedStates[i - 1] = curK;
+    }
+
+    const startIdx = this.hasFrozenAnchor ? 1 : 0;
+    for (let j = startIdx; j <= coalesceIdx; j += 1) {
+      const q = this.tailRaw[j];
+      if (!q) continue;
+      const shift = SHIFTS[lockedStates[j] ?? ZERO_SHIFT_INDEX] ?? 0;
+      this.frozen.push(applyUnwrapShift(q, shift, this.beatsPerBar, this.outlierThresholdMs));
+    }
+    this.hasFrozenAnchor = true;
+
+    const offset = this.tailDp[coalesceIdx]?.[commonK] ?? 0;
+    const nextRaw = this.tailRaw.slice(coalesceIdx);
+    const nextDp = this.tailDp
+      .slice(coalesceIdx)
+      .map((row): DpRow => [
+        Number.isFinite(row[0]) ? row[0] - offset : Infinity,
+        Number.isFinite(row[1]) ? row[1] - offset : Infinity,
+        Number.isFinite(row[2]) ? row[2] - offset : Infinity,
+      ]);
+    const nextBack = this.tailBack.slice(coalesceIdx);
+
+    const anchorDp = nextDp[0];
+    if (anchorDp) {
+      anchorDp[0] = commonK === 0 ? 0 : Infinity;
+      anchorDp[1] = commonK === 1 ? 0 : Infinity;
+      anchorDp[2] = commonK === 2 ? 0 : Infinity;
+    }
+    const anchorBack = nextBack[0];
+    if (anchorBack) {
+      anchorBack[0] = commonK;
+      anchorBack[1] = commonK;
+      anchorBack[2] = commonK;
+    }
+
+    this.tailRaw = nextRaw;
+    this.tailDp = nextDp;
+    this.tailBack = nextBack;
+  }
+
+  private freezeCappedTail(): void {
+    const tailLen = this.tailRaw.length;
+    const cutIdx = tailLen - UNWRAP_MAX_ACTIVE_TAIL;
+    if (cutIdx <= 0) {
+      return;
+    }
+
+    const lastDp = this.tailDp[tailLen - 1];
+    let curK = lastDp ? pickBestState(lastDp) : ZERO_SHIFT_INDEX;
+    const bestStates = new Array<number>(tailLen);
+    bestStates[tailLen - 1] = curK;
+    for (let i = tailLen - 1; i >= 1; i -= 1) {
+      curK = this.tailBack[i]?.[curK] ?? ZERO_SHIFT_INDEX;
+      bestStates[i - 1] = curK;
+    }
+
+    const startIdx = this.hasFrozenAnchor ? 1 : 0;
+    for (let j = startIdx; j <= cutIdx; j += 1) {
+      const q = this.tailRaw[j];
+      if (!q) continue;
+      const shift = SHIFTS[bestStates[j] ?? ZERO_SHIFT_INDEX] ?? 0;
+      this.frozen.push(applyUnwrapShift(q, shift, this.beatsPerBar, this.outlierThresholdMs));
+    }
+    this.hasFrozenAnchor = true;
+
+    const commonK = bestStates[cutIdx] ?? ZERO_SHIFT_INDEX;
+    const remainingRaw = this.tailRaw.slice(cutIdx);
+    const anchorRaw = remainingRaw[0];
+    if (!anchorRaw) {
+      return;
+    }
+
+    this.tailRaw = [anchorRaw];
+    this.tailDp = [
+      [commonK === 0 ? 0 : Infinity, commonK === 1 ? 0 : Infinity, commonK === 2 ? 0 : Infinity],
+    ];
+    this.tailBack = [[commonK, commonK, commonK]];
+
+    for (let i = 1; i < remainingRaw.length; i += 1) {
+      const prev = this.tailRaw[this.tailRaw.length - 1];
+      const cur = remainingRaw[i];
+      const prevDp = this.tailDp[this.tailDp.length - 1];
+      if (!prev || !cur || !prevDp) continue;
+      const step = computeTransitionStep(prev, cur, prevDp);
+      this.tailRaw.push(cur);
+      this.tailDp.push(step.dp);
+      this.tailBack.push(step.back);
+    }
+  }
 }

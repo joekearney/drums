@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { ROLAND_V51_TD516_PROFILE, resolveKitNote } from '../kit';
 import { transcribeTakeToBars } from '../notation';
 import {
+  IncrementalPhaseUnwrapper,
   analyzeTimingHits,
   applyBeatOffset,
   computeDriftCompensation,
   detectWrapAround,
+  quantizeHits,
+  unwrapQuantizedHits,
   type RawBeatHit,
 } from '../timing';
 import { DEMO_TAKE } from './demoTake';
@@ -126,5 +129,20 @@ describe('DEMO_TAKE adaptive placement & drift-compensated analysis', () => {
     expect(comp.compensatedStats.stdDevMs).toBeLessThan(13);
     expect(comp.compensatedStats.pctWithin10ms).toBeGreaterThan(60);
     expect(comp.compensatedStats.outlierCount).toBe(0);
+  });
+
+  it('produces exact parity between IncrementalPhaseUnwrapper and batch unwrapQuantizedHits on DEMO_TAKE', () => {
+    const hits = prepareDemoHits();
+    const qHits = quantizeHits(hits, 4, 4);
+    const batch = unwrapQuantizedHits(qHits, { beatsPerBar: 4 });
+    const inc = new IncrementalPhaseUnwrapper({ beatsPerBar: 4 });
+
+    for (const q of qHits) {
+      inc.push(q);
+    }
+
+    expect(inc.getHits()).toEqual(batch);
+    expect(inc.getFrozenCount()).toBeGreaterThanOrEqual(85);
+    expect(inc.getActiveTailLength()).toBeLessThanOrEqual(10);
   });
 });

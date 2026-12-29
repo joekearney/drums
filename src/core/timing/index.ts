@@ -15,12 +15,14 @@ export {
   quantizeHits,
 } from './quantizer';
 export {
+  IncrementalPhaseUnwrapper,
   UNWRAP_ANCHOR_WEIGHT,
   UNWRAP_CHORD_GAP_MS,
   UNWRAP_CHORD_SPLIT_PENALTY,
   UNWRAP_COLLISION_MIN_MS,
   UNWRAP_COLLISION_PENALTY,
   UNWRAP_DENSE_SUBDIV_MS,
+  UNWRAP_MAX_ACTIVE_TAIL,
   UNWRAP_MAX_GAP_BEATS,
   UNWRAP_MAX_PCT,
   UNWRAP_PROX_DECAY_BEATS,
@@ -54,6 +56,7 @@ export {
   ON_TIME_ZONE_MS,
   ON_TIME_ZONE_PCT,
   analyzeTimingHits,
+  buildTimingAnalysisFromQuantized,
   buildTimingHistogram,
   classifyTimingZone,
   computeChartRangeMs,
