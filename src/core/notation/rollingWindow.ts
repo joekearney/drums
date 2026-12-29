@@ -149,6 +149,8 @@ export function buildRollingNotationWindow(
         onTimeHalfWidthMs: options.onTimeHalfWidthMs,
         outlierThresholdMs: options.outlierThresholdMs,
         outlierPctThreshold: options.outlierPctThreshold,
+        minVelocity: options.minVelocity,
+        flamMaxGapMs: options.flamMaxGapMs,
       });
     }
     slots.push({ barIndex, isFrozen, isActive, bar });

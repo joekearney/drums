@@ -25,7 +25,9 @@ import type {
 import { resolveHitVoice } from './voiceMap';
 
 export const FLAM_MIN_GAP_MS = 10;
-export const FLAM_MAX_GAP_MS = 35;
+export const DEFAULT_FLAM_MAX_GAP_MS = 45;
+export const FLAM_MAX_GAP_MS = DEFAULT_FLAM_MAX_GAP_MS;
+export const DEFAULT_MIN_NOTATION_VELOCITY = 8;
 export const DEFAULT_MAX_BAR_OUTLIER_RATIO = 0.4;
 export const COHERENT_DRIFT_MIN_OFFSET_MS = 20;
 const MAX_CONTIGUOUS_SPAN_BARS = 256;
@@ -88,6 +90,7 @@ function resolveGroupCollisions(
   barMedianPct: number,
   outlierThresholdMs: number,
   outlierPctThreshold: number,
+  flamMaxGapMs: number,
 ):
   | { readonly ok: true; readonly hits: readonly ResolvedGroupHit[] }
   | { readonly ok: false; readonly reason: UnknownBeatReason } {
@@ -146,7 +149,7 @@ function resolveGroupCollisions(
       const second = sorted[1];
       if (!first || !second) continue;
       const gapMs = second.hit.timestampMs - first.hit.timestampMs;
-      if (gapMs > FLAM_MAX_GAP_MS) {
+      if (gapMs > flamMaxGapMs) {
         return { ok: false, reason: 'scatter' };
       }
       const primary = second.hit.velocity7 > first.hit.velocity7 ? second : first;
@@ -213,7 +216,18 @@ export function transcribeSingleBar(
   options: TranscribeOptions,
 ): DrumBar {
   const { timeSignature, subdivision, wrapReport } = options;
-  if (barHits.length === 0) {
+  const minVelocity =
+    options.minVelocity !== undefined && Number.isFinite(options.minVelocity)
+      ? Math.max(0, options.minVelocity)
+      : DEFAULT_MIN_NOTATION_VELOCITY;
+  const flamMaxGapMs =
+    options.flamMaxGapMs !== undefined && Number.isFinite(options.flamMaxGapMs)
+      ? Math.max(0, options.flamMaxGapMs)
+      : DEFAULT_FLAM_MAX_GAP_MS;
+
+  const filteredHits =
+    minVelocity > 0 ? barHits.filter((h) => h.hit.velocity7 >= minVelocity) : barHits;
+  if (filteredHits.length === 0) {
     return createEmptyTranscribedBar(barIndex, timeSignature, subdivision);
   }
 
@@ -228,11 +242,11 @@ export function transcribeSingleBar(
   const groupTicks = isSixEight ? TICKS_PER_DOTTED_QUARTER : TICKS_PER_QUARTER;
   const groupCount = isSixEight ? 2 : beatsPerBar;
 
-  const hitCount = barHits.length;
-  const outlierCount = barHits.reduce((acc, h) => acc + (h.isOutlier ? 1 : 0), 0);
+  const hitCount = filteredHits.length;
+  const outlierCount = filteredHits.reduce((acc, h) => acc + (h.isOutlier ? 1 : 0), 0);
   const outlierRatio = hitCount > 0 ? outlierCount / hitCount : 0;
-  const barMedianMs = medianOf(barHits.map((h) => h.errorMs));
-  const barMedianPct = medianOf(barHits.map((h) => h.errorPctOfSubdivision));
+  const barMedianMs = medianOf(filteredHits.map((h) => h.errorMs));
+  const barMedianPct = medianOf(filteredHits.map((h) => h.errorPctOfSubdivision));
   const wrapFlag = wrapReport?.flaggedBars.find((f) => f.barIndex === barIndex);
 
   if (isHeavyWrapBar(wrapFlag, outlierRatio)) {
@@ -249,7 +263,7 @@ export function transcribeSingleBar(
   let effectiveBarOutlierRatio = outlierRatio;
   if (driftTolerant && Math.abs(barMedianMs) >= COHERENT_DRIFT_MIN_OFFSET_MS) {
     const relativeOutlierCount = countRelativeOutliers(
-      barHits,
+      filteredHits,
       barMedianMs,
       barMedianPct,
       outlierThresholdMs,
@@ -280,7 +294,7 @@ export function transcribeSingleBar(
     const groupStartGrid = barStartGridIndex + groupStartBeat * subdivision;
     const groupEndGrid = groupStartGrid + groupSpan * subdivision;
 
-    const groupHits = barHits.filter(
+    const groupHits = filteredHits.filter(
       (h) => h.gridIndex >= groupStartGrid && h.gridIndex < groupEndGrid,
     );
 
@@ -294,6 +308,7 @@ export function transcribeSingleBar(
       barMedianPct,
       outlierThresholdMs,
       outlierPctThreshold,
+      flamMaxGapMs,
     );
     if (!resolved.ok) {
       unknownBeatCount += 1;

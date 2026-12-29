@@ -52,6 +52,8 @@ export const DEFAULT_PRACTICE_PREFERENCES: StoredPracticePreferences = {
   targetPreset: DEFAULT_TIMING_TARGET_PRESET_ID,
   subdivisionMode: 'auto',
   adaptivePlacement: true,
+  minVelocity: 8,
+  flamMaxGapMs: 45,
   countInEnabled: false,
   showHitStrip: true,
   showLiveNotation: false,
@@ -229,6 +231,14 @@ export class LocalStorageSettingsStore {
         typeof obj.adaptivePlacement === 'boolean'
           ? obj.adaptivePlacement
           : DEFAULT_PRACTICE_PREFERENCES.adaptivePlacement,
+      minVelocity:
+        typeof obj.minVelocity === 'number' && Number.isFinite(obj.minVelocity)
+          ? Math.max(0, Math.min(40, Math.round(obj.minVelocity)))
+          : DEFAULT_PRACTICE_PREFERENCES.minVelocity,
+      flamMaxGapMs:
+        typeof obj.flamMaxGapMs === 'number' && Number.isFinite(obj.flamMaxGapMs)
+          ? Math.max(15, Math.min(80, Math.round(obj.flamMaxGapMs)))
+          : DEFAULT_PRACTICE_PREFERENCES.flamMaxGapMs,
       countInEnabled:
         typeof obj.countInEnabled === 'boolean'
           ? obj.countInEnabled

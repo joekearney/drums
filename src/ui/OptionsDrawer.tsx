@@ -19,6 +19,8 @@ export interface OptionsDrawerProps {
 }
 
 const QUANT_MODES: readonly SubdivisionMode[] = ['auto', 1, 2, 3, 4, 6];
+const CROSSTALK_VELOCITY_OPTIONS: readonly number[] = [0, 4, 8, 12, 16];
+const FLAM_GAP_OPTIONS: readonly number[] = [30, 35, 45, 55];
 
 const CLOCK_MODE_OPTIONS: ReadonlyArray<{ value: ClockMode; label: string; hint: string }> = [
   {
@@ -304,6 +306,57 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
             >
               {practice.adaptivePlacement ? 'On' : 'Off'}
             </button>
+          </div>
+
+          <div className={styles.rowStack}>
+            <div className={styles.labelGroup}>
+              <span className={styles.label}>Crosstalk filter</span>
+              <span className={styles.hint}>
+                Ignores ultra-soft pad grazes in notation &amp; adaptive placement; real ghost notes
+                stay visible
+              </span>
+            </div>
+            <div className={styles.pillWrap} role="group" aria-label="Crosstalk velocity threshold">
+              {CROSSTALK_VELOCITY_OPTIONS.map((vel) => {
+                const selected = practice.minVelocity === vel;
+                return (
+                  <button
+                    key={vel}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => practice.setMinVelocity(vel)}
+                    className={`${styles.pillBtn} ${selected ? styles.pillBtnActive : ''}`}
+                  >
+                    {vel === 0 ? 'Off' : `vel ${vel}`}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={styles.rowStack}>
+            <div className={styles.labelGroup}>
+              <span className={styles.label}>Flam max gap</span>
+              <span className={styles.hint}>
+                Same-pad pairs within this gap collapse as a flam instead of scattering
+              </span>
+            </div>
+            <div className={styles.pillWrap} role="group" aria-label="Flam maximum gap">
+              {FLAM_GAP_OPTIONS.map((gap) => {
+                const selected = practice.flamMaxGapMs === gap;
+                return (
+                  <button
+                    key={gap}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => practice.setFlamMaxGapMs(gap)}
+                    className={`${styles.pillBtn} ${selected ? styles.pillBtnActive : ''}`}
+                  >
+                    {gap} ms
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className={styles.row}>

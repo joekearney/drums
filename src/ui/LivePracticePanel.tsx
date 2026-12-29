@@ -50,6 +50,7 @@ export function LivePracticePanel({
           isRunning={clock.isRunning}
           rangeMs={practice.chartRangeMs}
           onTimeHalfWidthMs={preset.onTimeHalfWidthMs}
+          driftSteadyMsPerBar={preset.driftSteadyMsPerBar}
           boundaries={practice.musicalBoundaries}
           getBeatAtTimeMs={getBeatAtTimeMs}
           fallbackBpm={clock.bpm}
@@ -78,6 +79,8 @@ export function LivePracticePanel({
           isRunning={clock.isRunning}
           isCountingIn={practice.isCountingIn}
           driftTolerant={practice.adaptivePlacement}
+          minVelocity={practice.minVelocity}
+          flamMaxGapMs={practice.flamMaxGapMs}
           onTimeHalfWidthMs={preset.onTimeHalfWidthMs}
           outlierThresholdMs={preset.outlierThresholdMs}
           outlierPctThreshold={preset.outlierPctThreshold}

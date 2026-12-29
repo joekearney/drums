@@ -15,9 +15,10 @@ export const UNWRAP_PROX_WEIGHT = 2.6;
 export const UNWRAP_PROX_DECAY_BEATS = 0.85;
 export const UNWRAP_CHORD_GAP_MS = 32;
 export const UNWRAP_CHORD_SPLIT_PENALTY = 1.6;
-export const UNWRAP_COLLISION_MIN_MS = 35;
+export const UNWRAP_COLLISION_MIN_MS = 45;
 export const UNWRAP_COLLISION_PENALTY = 1.8;
 export const UNWRAP_MAX_ACTIVE_TAIL = 128;
+export const DEFAULT_MIN_UNWRAP_VELOCITY = 8;
 
 const SHIFTS: readonly (-1 | 0 | 1)[] = [-1, 0, 1];
 const ZERO_SHIFT_INDEX = 1;
@@ -29,6 +30,8 @@ export interface PhaseUnwrapOptions {
   readonly beatsPerBar?: number;
   readonly outlierThresholdMs?: number;
   readonly outlierPctThreshold?: number;
+  readonly minVelocity?: number;
+  readonly flamMaxGapMs?: number;
 }
 
 function padKey(qHit: QuantizedHit): string {
@@ -57,6 +60,7 @@ function computeTransitionStep(
   prev: QuantizedHit,
   cur: QuantizedHit,
   prevDp: readonly number[],
+  collisionMinMs: number,
 ): { readonly dp: DpRow; readonly back: BackRow } {
   const dtBeats = Math.max(0, cur.hit.beatPosition - prev.hit.beatPosition);
   const dtMs = Math.max(0, cur.hit.timestampMs - prev.hit.timestampMs);
@@ -66,7 +70,7 @@ function computeTransitionStep(
       : UNWRAP_PROX_WEIGHT * Math.exp(-dtBeats / UNWRAP_PROX_DECAY_BEATS);
   const samePad = padKey(prev) === padKey(cur);
   const isCrossLimbChord = dtMs <= UNWRAP_CHORD_GAP_MS && !samePad;
-  const isSamePadNonFlam = dtMs > UNWRAP_COLLISION_MIN_MS && samePad;
+  const isSamePadNonFlam = dtMs > collisionMinMs && samePad;
 
   const dp: DpRow = [Infinity, Infinity, Infinity];
   const back: BackRow = [ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX];
@@ -158,6 +162,8 @@ function normalizeOptions(options?: PhaseUnwrapOptions): {
   readonly beatsPerBar: number;
   readonly outlierThresholdMs: number;
   readonly outlierPctThreshold: number;
+  readonly minVelocity: number;
+  readonly flamMaxGapMs: number;
 } {
   const beatsPerBar =
     options?.beatsPerBar !== undefined &&
@@ -167,13 +173,23 @@ function normalizeOptions(options?: PhaseUnwrapOptions): {
       : DEFAULT_BEATS_PER_BAR;
   const outlierThresholdMs = options?.outlierThresholdMs ?? DEFAULT_OUTLIER_THRESHOLD_MS;
   const outlierPctThreshold = options?.outlierPctThreshold ?? DEFAULT_OUTLIER_PCT_THRESHOLD;
-  return { beatsPerBar, outlierThresholdMs, outlierPctThreshold };
+  const minVelocity =
+    options?.minVelocity !== undefined && Number.isFinite(options.minVelocity)
+      ? Math.max(0, options.minVelocity)
+      : DEFAULT_MIN_UNWRAP_VELOCITY;
+  const flamMaxGapMs =
+    options?.flamMaxGapMs !== undefined && Number.isFinite(options.flamMaxGapMs)
+      ? Math.max(0, options.flamMaxGapMs)
+      : UNWRAP_COLLISION_MIN_MS;
+  return { beatsPerBar, outlierThresholdMs, outlierPctThreshold, minVelocity, flamMaxGapMs };
 }
 
 /**
  * 3-state Viterbi DP phase unwrapper over discrete grid shifts `s in {-1, 0, +1}`.
  * Combines local error smoothness, cross-limb chord cohesion, and same-pad non-flam
  * collision avoidance to recover intended grid slots when drifted hits cross ±50%.
+ * Ultra-soft grazes below `minVelocity` are left unshifted (`s = 0`) and excluded
+ * from DP transitions so crosstalk cannot pull neighboring real hits.
  */
 export function unwrapQuantizedHits(
   hits: readonly QuantizedHit[],
@@ -183,18 +199,23 @@ export function unwrapQuantizedHits(
     return hits.slice();
   }
 
-  const { beatsPerBar, outlierThresholdMs, outlierPctThreshold } = normalizeOptions(options);
+  const { beatsPerBar, outlierThresholdMs, outlierPctThreshold, minVelocity, flamMaxGapMs } =
+    normalizeOptions(options);
 
-  const order = hits
+  const activeOrder = hits
     .map((qHit, originalIndex) => ({ qHit, originalIndex }))
+    .filter((item) => item.qHit.hit.velocity7 >= minVelocity)
     .sort(
       (a, b) =>
         a.qHit.hit.beatPosition - b.qHit.hit.beatPosition ||
         a.qHit.hit.timestampMs - b.qHit.hit.timestampMs,
     );
 
-  const n = order.length;
-  const firstItem = order[0];
+  const n = activeOrder.length;
+  if (n < 2) {
+    return hits.slice();
+  }
+  const firstItem = activeOrder[0];
   if (!firstItem) {
     return hits.slice();
   }
@@ -205,12 +226,12 @@ export function unwrapQuantizedHits(
   back[0] = [ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX];
 
   for (let i = 1; i < n; i += 1) {
-    const prevItem = order[i - 1];
-    const curItem = order[i];
+    const prevItem = activeOrder[i - 1];
+    const curItem = activeOrder[i];
     const prevDp = dp[i - 1];
     if (!prevItem || !curItem || !prevDp) continue;
 
-    const step = computeTransitionStep(prevItem.qHit, curItem.qHit, prevDp);
+    const step = computeTransitionStep(prevItem.qHit, curItem.qHit, prevDp, flamMaxGapMs);
     dp[i] = step.dp;
     back[i] = step.back;
   }
@@ -226,7 +247,7 @@ export function unwrapQuantizedHits(
 
   const output = hits.slice();
   for (let i = 0; i < n; i += 1) {
-    const item = order[i];
+    const item = activeOrder[i];
     const shift = chosenShifts[i] ?? 0;
     if (!item || shift === 0) continue;
     output[item.originalIndex] = applyUnwrapShift(
@@ -252,9 +273,14 @@ export class IncrementalPhaseUnwrapper {
   private readonly beatsPerBar: number;
   private readonly outlierThresholdMs: number;
   private readonly outlierPctThreshold: number;
-  private frozen: QuantizedHit[] = [];
+  private readonly minVelocity: number;
+  private readonly flamMaxGapMs: number;
+  private seqCounter = 0;
+  private frozenEntries: Array<{ seq: number; hit: QuantizedHit }> = [];
+  private bypassedEntries: Array<{ seq: number; hit: QuantizedHit }> = [];
   private hasFrozenAnchor = false;
   private tailRaw: QuantizedHit[] = [];
+  private tailSeq: number[] = [];
   private tailDp: DpRow[] = [];
   private tailBack: BackRow[] = [];
   private allRaw: QuantizedHit[] = [];
@@ -266,6 +292,8 @@ export class IncrementalPhaseUnwrapper {
     this.beatsPerBar = normalized.beatsPerBar;
     this.outlierThresholdMs = normalized.outlierThresholdMs;
     this.outlierPctThreshold = normalized.outlierPctThreshold;
+    this.minVelocity = normalized.minVelocity;
+    this.flamMaxGapMs = normalized.flamMaxGapMs;
   }
 
   push(qHit: QuantizedHit): void {
@@ -293,41 +321,72 @@ export class IncrementalPhaseUnwrapper {
   }
 
   getHits(): QuantizedHit[] {
-    if (this.tailRaw.length === 0) {
+    if (this.tailRaw.length === 0 && this.bypassedEntries.length === 0) {
       return [];
     }
 
-    const tailLen = this.tailRaw.length;
-    const lastDp = this.tailDp[tailLen - 1];
-    let curK = lastDp ? pickBestState(lastDp) : ZERO_SHIFT_INDEX;
-    const states = new Array<number>(tailLen);
-    states[tailLen - 1] = curK;
-    for (let i = tailLen - 1; i >= 1; i -= 1) {
-      curK = this.tailBack[i]?.[curK] ?? ZERO_SHIFT_INDEX;
-      states[i - 1] = curK;
+    const active: Array<{ seq: number; hit: QuantizedHit }> = this.frozenEntries.slice();
+    if (this.tailRaw.length > 0) {
+      const tailLen = this.tailRaw.length;
+      const lastDp = this.tailDp[tailLen - 1];
+      let curK = lastDp ? pickBestState(lastDp) : ZERO_SHIFT_INDEX;
+      const states = new Array<number>(tailLen);
+      states[tailLen - 1] = curK;
+      for (let i = tailLen - 1; i >= 1; i -= 1) {
+        curK = this.tailBack[i]?.[curK] ?? ZERO_SHIFT_INDEX;
+        states[i - 1] = curK;
+      }
+
+      const startIdx = this.hasFrozenAnchor ? 1 : 0;
+      for (let i = startIdx; i < tailLen; i += 1) {
+        const q = this.tailRaw[i];
+        const seq = this.tailSeq[i];
+        if (!q || seq === undefined) continue;
+        const shift = SHIFTS[states[i] ?? ZERO_SHIFT_INDEX] ?? 0;
+        active.push({
+          seq,
+          hit: applyUnwrapShift(
+            q,
+            shift,
+            this.beatsPerBar,
+            this.outlierThresholdMs,
+            this.outlierPctThreshold,
+          ),
+        });
+      }
     }
 
-    const startIdx = this.hasFrozenAnchor ? 1 : 0;
-    const result = this.frozen.slice();
-    for (let i = startIdx; i < tailLen; i += 1) {
-      const q = this.tailRaw[i];
-      if (!q) continue;
-      const shift = SHIFTS[states[i] ?? ZERO_SHIFT_INDEX] ?? 0;
-      result.push(
-        applyUnwrapShift(
-          q,
-          shift,
-          this.beatsPerBar,
-          this.outlierThresholdMs,
-          this.outlierPctThreshold,
-        ),
-      );
+    if (this.bypassedEntries.length === 0) {
+      return active.map((entry) => entry.hit);
     }
-    return result;
+
+    const merged: QuantizedHit[] = [];
+    let a = 0;
+    let b = 0;
+    while (a < active.length && b < this.bypassedEntries.length) {
+      const act = active[a]!;
+      const byp = this.bypassedEntries[b]!;
+      if (act.seq <= byp.seq) {
+        merged.push(act.hit);
+        a += 1;
+      } else {
+        merged.push(byp.hit);
+        b += 1;
+      }
+    }
+    while (a < active.length) {
+      merged.push(active[a]!.hit);
+      a += 1;
+    }
+    while (b < this.bypassedEntries.length) {
+      merged.push(this.bypassedEntries[b]!.hit);
+      b += 1;
+    }
+    return merged;
   }
 
   getFrozenCount(): number {
-    return this.frozen.length;
+    return this.frozenEntries.length;
   }
 
   getActiveTailLength(): number {
@@ -335,9 +394,12 @@ export class IncrementalPhaseUnwrapper {
   }
 
   reset(): void {
-    this.frozen = [];
+    this.seqCounter = 0;
+    this.frozenEntries = [];
+    this.bypassedEntries = [];
     this.hasFrozenAnchor = false;
     this.tailRaw = [];
+    this.tailSeq = [];
     this.tailDp = [];
     this.tailBack = [];
     this.allRaw = [];
@@ -351,9 +413,12 @@ export class IncrementalPhaseUnwrapper {
       .sort(
         (a, b) => a.hit.beatPosition - b.hit.beatPosition || a.hit.timestampMs - b.hit.timestampMs,
       );
-    this.frozen = [];
+    this.seqCounter = 0;
+    this.frozenEntries = [];
+    this.bypassedEntries = [];
     this.hasFrozenAnchor = false;
     this.tailRaw = [];
+    this.tailSeq = [];
     this.tailDp = [];
     this.tailBack = [];
     this.allRaw = sorted;
@@ -368,8 +433,17 @@ export class IncrementalPhaseUnwrapper {
   }
 
   private pushInOrder(qHit: QuantizedHit): void {
+    const seq = this.seqCounter;
+    this.seqCounter += 1;
+
+    if (qHit.hit.velocity7 < this.minVelocity) {
+      this.bypassedEntries.push({ seq, hit: qHit });
+      return;
+    }
+
     if (this.tailRaw.length === 0) {
       this.tailRaw.push(qHit);
+      this.tailSeq.push(seq);
       this.tailDp.push(initialDpRow(qHit));
       this.tailBack.push([ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX, ZERO_SHIFT_INDEX]);
       return;
@@ -381,8 +455,9 @@ export class IncrementalPhaseUnwrapper {
       return;
     }
 
-    const step = computeTransitionStep(prev, qHit, prevDp);
+    const step = computeTransitionStep(prev, qHit, prevDp, this.flamMaxGapMs);
     this.tailRaw.push(qHit);
+    this.tailSeq.push(seq);
     this.tailDp.push(step.dp);
     this.tailBack.push(step.back);
 
@@ -436,22 +511,25 @@ export class IncrementalPhaseUnwrapper {
     const startIdx = this.hasFrozenAnchor ? 1 : 0;
     for (let j = startIdx; j <= coalesceIdx; j += 1) {
       const q = this.tailRaw[j];
-      if (!q) continue;
+      const seq = this.tailSeq[j];
+      if (!q || seq === undefined) continue;
       const shift = SHIFTS[lockedStates[j] ?? ZERO_SHIFT_INDEX] ?? 0;
-      this.frozen.push(
-        applyUnwrapShift(
+      this.frozenEntries.push({
+        seq,
+        hit: applyUnwrapShift(
           q,
           shift,
           this.beatsPerBar,
           this.outlierThresholdMs,
           this.outlierPctThreshold,
         ),
-      );
+      });
     }
     this.hasFrozenAnchor = true;
 
     const offset = this.tailDp[coalesceIdx]?.[commonK] ?? 0;
     const nextRaw = this.tailRaw.slice(coalesceIdx);
+    const nextSeq = this.tailSeq.slice(coalesceIdx);
     const nextDp = this.tailDp
       .slice(coalesceIdx)
       .map((row): DpRow => [
@@ -475,6 +553,7 @@ export class IncrementalPhaseUnwrapper {
     }
 
     this.tailRaw = nextRaw;
+    this.tailSeq = nextSeq;
     this.tailDp = nextDp;
     this.tailBack = nextBack;
   }
@@ -498,28 +577,33 @@ export class IncrementalPhaseUnwrapper {
     const startIdx = this.hasFrozenAnchor ? 1 : 0;
     for (let j = startIdx; j <= cutIdx; j += 1) {
       const q = this.tailRaw[j];
-      if (!q) continue;
+      const seq = this.tailSeq[j];
+      if (!q || seq === undefined) continue;
       const shift = SHIFTS[bestStates[j] ?? ZERO_SHIFT_INDEX] ?? 0;
-      this.frozen.push(
-        applyUnwrapShift(
+      this.frozenEntries.push({
+        seq,
+        hit: applyUnwrapShift(
           q,
           shift,
           this.beatsPerBar,
           this.outlierThresholdMs,
           this.outlierPctThreshold,
         ),
-      );
+      });
     }
     this.hasFrozenAnchor = true;
 
     const commonK = bestStates[cutIdx] ?? ZERO_SHIFT_INDEX;
     const remainingRaw = this.tailRaw.slice(cutIdx);
+    const remainingSeq = this.tailSeq.slice(cutIdx);
     const anchorRaw = remainingRaw[0];
-    if (!anchorRaw) {
+    const anchorSeq = remainingSeq[0];
+    if (!anchorRaw || anchorSeq === undefined) {
       return;
     }
 
     this.tailRaw = [anchorRaw];
+    this.tailSeq = [anchorSeq];
     this.tailDp = [
       [commonK === 0 ? 0 : Infinity, commonK === 1 ? 0 : Infinity, commonK === 2 ? 0 : Infinity],
     ];
@@ -528,10 +612,12 @@ export class IncrementalPhaseUnwrapper {
     for (let i = 1; i < remainingRaw.length; i += 1) {
       const prev = this.tailRaw[this.tailRaw.length - 1];
       const cur = remainingRaw[i];
+      const curSeq = remainingSeq[i];
       const prevDp = this.tailDp[this.tailDp.length - 1];
-      if (!prev || !cur || !prevDp) continue;
-      const step = computeTransitionStep(prev, cur, prevDp);
+      if (!prev || !cur || curSeq === undefined || !prevDp) continue;
+      const step = computeTransitionStep(prev, cur, prevDp, this.flamMaxGapMs);
       this.tailRaw.push(cur);
+      this.tailSeq.push(curSeq);
       this.tailDp.push(step.dp);
       this.tailBack.push(step.back);
     }

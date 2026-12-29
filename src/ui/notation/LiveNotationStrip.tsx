@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from 'react';
 import type { TimeSignature } from '../../core/clock';
-import { buildRollingNotationWindow, type DrumBar } from '../../core/notation';
+import { buildRollingNotationWindow, isDenseNotationBar, type DrumBar } from '../../core/notation';
 import { classifyTimingZone, type QuantizedHit, type SubdivisionGrid } from '../../core/timing';
 import { DrumBarSvg, type BarMeasureGeometry, type NotationColorMode } from './DrumBarSvg';
 import styles from './LiveNotationStrip.module.css';
@@ -20,6 +20,8 @@ export interface LiveNotationStripProps {
   readonly isRunning: boolean;
   readonly isCountingIn: boolean;
   readonly driftTolerant?: boolean;
+  readonly minVelocity?: number;
+  readonly flamMaxGapMs?: number;
   readonly onTimeHalfWidthMs?: number;
   readonly outlierThresholdMs?: number;
   readonly outlierPctThreshold?: number;
@@ -69,6 +71,8 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
   isRunning,
   isCountingIn,
   driftTolerant = true,
+  minVelocity = 8,
+  flamMaxGapMs = 45,
   onTimeHalfWidthMs = 10,
   outlierThresholdMs,
   outlierPctThreshold,
@@ -161,7 +165,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
     return () => clearInterval(id);
   }, [isRunning]);
 
-  const cacheKey = `${takeId}:${timeSignature.numerator}/${timeSignature.denominator}:${subdivision}:${driftTolerant ? 'dt' : 'raw'}:${onTimeHalfWidthMs}:${outlierThresholdMs ?? ''}:${outlierPctThreshold ?? ''}`;
+  const cacheKey = `${takeId}:${timeSignature.numerator}/${timeSignature.denominator}:${subdivision}:${driftTolerant ? 'dt' : 'raw'}:${minVelocity}:${flamMaxGapMs}:${onTimeHalfWidthMs}:${outlierThresholdMs ?? ''}:${outlierPctThreshold ?? ''}`;
   if (cacheKeyRef.current !== cacheKey) {
     cacheKeyRef.current = cacheKey;
     frozenCacheRef.current.clear();
@@ -202,6 +206,8 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
         beatDurationMs,
         isRunning,
         driftTolerant,
+        minVelocity,
+        flamMaxGapMs,
         onTimeHalfWidthMs,
         outlierThresholdMs,
         outlierPctThreshold,
@@ -219,9 +225,11 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
     clockTick,
     driftTolerant,
     fallbackBpm,
+    flamMaxGapMs,
     isCountingIn,
     isRunning,
     manualStartBar,
+    minVelocity,
     onTimeHalfWidthMs,
     outlierPctThreshold,
     outlierThresholdMs,
@@ -368,6 +376,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
   const visibleStart = rollingWindow.startBarIndex + 1;
   const visibleEnd = rollingWindow.startBarIndex + rollingWindow.slots.length;
 
+  const hasDenseBars = rollingWindow.slots.some((s) => isDenseNotationBar(s.bar));
   const gridClass =
     windowBars === 4 ? styles.grid4 : windowBars === 3 ? styles.grid3 : styles.grid2;
 
@@ -461,6 +470,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
               isActiveBar={slot.isActive && !isIdlePaused && rollingWindow.isFollowingLive}
               isCountingIn={isCountingIn}
               compact
+              svgWidth={hasDenseBars ? 350 : undefined}
               showPlayheadLayer
               playheadRef={handlePlayheadRef}
               onGeometry={handleGeometry}

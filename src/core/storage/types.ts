@@ -109,6 +109,8 @@ export interface StoredPracticePreferences {
   readonly targetPreset: TimingTargetPresetId;
   readonly subdivisionMode: SubdivisionMode;
   readonly adaptivePlacement: boolean;
+  readonly minVelocity: number;
+  readonly flamMaxGapMs: number;
   readonly countInEnabled: boolean;
   readonly showHitStrip: boolean;
   readonly showLiveNotation: boolean;

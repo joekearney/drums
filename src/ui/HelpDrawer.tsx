@@ -117,10 +117,11 @@ export function HelpDrawer({ onClose }: HelpDrawerProps) {
               <span className={styles.itemText}>
                 <span className={styles.itemTitle}>Headline metrics</span>
                 <span className={styles.itemDesc}>
-                  Median shows whether you sit ahead (−) or behind (+) the click. Std dev measures
-                  overall hit-to-hit spread (lower is tighter). Within ±10 ms is the percentage of
-                  hits inside the green pocket band. Drift shows Steady when tempo is locked, or
-                  ±bpm (fast/slow) once you creep over 2+ bars.
+                  Median (or Ahead / On / Behind feel in Beginner mode) shows whether you sit ahead
+                  (−) or behind (+) the click. Within ±X ms shows the share of hits inside your
+                  target pocket (green ≥70%, amber 40–69%, coral &lt;40%). Drift tracks the last 4
+                  bars: Steady when tempo is locked, or ±bpm (fast/slow) when creeping. Std dev
+                  remains in Post-Take Analysis, and IQR is drawn above the distribution.
                 </span>
               </span>
             </li>
@@ -129,8 +130,9 @@ export function HelpDrawer({ onClose }: HelpDrawerProps) {
                 <span className={styles.itemTitle}>Live hit strip</span>
                 <span className={styles.itemDesc}>
                   Scrolls right-to-left with vertical beat lines and pauses 1 s after your last hit.
-                  Hover (desktop) or tap (tablet) any dot to inspect which pad it was, exact error,
-                  % of grid, velocity, and beat position.
+                  A smoothed trend curve follows your local phase across bars (green = steady, blue
+                  = rushing down, orange = dragging up). Hover (desktop) or tap (tablet) any dot to
+                  inspect which pad it was, exact error, % of grid, velocity, and beat position.
                 </span>
               </span>
             </li>

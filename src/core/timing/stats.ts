@@ -540,7 +540,13 @@ export function analyzeTimingHits(
     outlierPctThreshold,
   );
   const quantized = adaptivePlacement
-    ? unwrapQuantizedHits(rawQuantized, { beatsPerBar, outlierThresholdMs, outlierPctThreshold })
+    ? unwrapQuantizedHits(rawQuantized, {
+        beatsPerBar,
+        outlierThresholdMs,
+        outlierPctThreshold,
+        minVelocity: options?.minVelocity,
+        flamMaxGapMs: options?.flamMaxGapMs,
+      })
     : rawQuantized;
 
   return buildTimingAnalysisFromQuantized(quantized, detection, options);

@@ -232,6 +232,8 @@ export function App() {
           onChangeTargetPreset={practice.setTargetPreset}
           adaptivePlacement={practice.adaptivePlacement}
           onChangeAdaptivePlacement={practice.setAdaptivePlacement}
+          minVelocity={practice.minVelocity}
+          flamMaxGapMs={practice.flamMaxGapMs}
           requestedTakeId={route.kind === 'history-take' ? route.takeId : null}
           analysisTab={route.kind === 'history-take' ? route.tab : 'timing'}
           selectedBarIndex={route.kind === 'history-take' ? route.barIndex : null}

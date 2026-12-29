@@ -193,4 +193,22 @@ describe('computeLiveDrift', () => {
     expect(dragMetrics.rateMsPerBar).toBeGreaterThan(15);
     expect(dragMetrics.impliedBpmDelta).toBeLessThan(-0.6);
   });
+
+  it('uses a recent 4-bar horizon so oscillating waves do not cancel out to steady', () => {
+    const offsets = [20, 0, -20, -40, -20, 0, 20, 40, 20, 0, -20, -40];
+    const oscillating: RawBeatHit[] = [];
+    for (let bar = 0; bar < offsets.length; bar += 1) {
+      oscillating.push(...makeBarHits(bar, offsets[bar] ?? 0, 100));
+    }
+
+    const q = quantizeHits(oscillating, 4, 4);
+    const recent = computeLiveDrift(q, 4);
+    expect(recent.status).toBe('rushing');
+    expect(recent.rateMsPerBar).toBeLessThan(-15);
+    expect(recent.impliedBpmDelta).toBeGreaterThan(0.6);
+
+    // Explicit full-window override reproduces the old cancellation behavior.
+    const fullWindow = computeLiveDrift(q, 4, { maxWindowBars: 0 });
+    expect(fullWindow.status).toBe('steady');
+  });
 });

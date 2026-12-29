@@ -34,6 +34,7 @@ export interface HitStripCanvasProps {
   readonly windowMs?: number;
   readonly rangeMs?: number;
   readonly onTimeHalfWidthMs?: number;
+  readonly driftSteadyMsPerBar?: number;
   readonly boundaries?: readonly MusicalBoundary[];
   readonly getBeatAtTimeMs?: (perfMs: number) => HitStripBeatSnapshot | null;
   readonly fallbackBpm?: number;
@@ -82,6 +83,7 @@ function drawFrame(
   windowMs: number,
   rangeMs: number,
   onTimeHalfWidthMs: number,
+  driftSteadyMsPerBar: number,
   boundaries: readonly MusicalBoundary[],
   beatSnapshot: HitStripBeatSnapshot | null,
   fallbackBpm: number,
@@ -226,11 +228,94 @@ function drawFrame(
   ctx.fillText('Late', plotLeft + 4, plotTop - 8);
   ctx.fillText('Early', plotLeft + 4, plotBottom + 9);
 
-  // Draw visible hits.
+  // Draw visible hits (with smoothed local-phase drift trend curve behind them).
   ctx.save();
   ctx.beginPath();
   ctx.rect(plotLeft - 6, plotTop - 8, plotWidth + 12, plotHeight + 16);
   ctx.clip();
+
+  const trendBeatMs =
+    hasLiveAnchor && beatSnapshot
+      ? beatSnapshot.beatDurationMs
+      : 60000 / (Number.isFinite(fallbackBpm) && fallbackBpm > 0 ? fallbackBpm : 120);
+  const trendBeatsPerBar =
+    hasLiveAnchor && beatSnapshot
+      ? Math.max(1, beatSnapshot.beatsPerBar)
+      : Math.max(1, fallbackBeatsPerBar);
+  const trendBarMs = trendBeatMs * trendBeatsPerBar;
+  const trendBucketMs = Math.max(350, trendBeatMs);
+  const trendCandidates = points
+    .filter((p) => p.timestampMs >= startMs - trendBucketMs && p.timestampMs <= nowMs + 100)
+    .sort((a, b) => a.timestampMs - b.timestampMs);
+
+  if (trendCandidates.length >= 4) {
+    const firstTs = trendCandidates[0]!.timestampMs;
+    const lastTs = trendCandidates[trendCandidates.length - 1]!.timestampMs;
+    if (lastTs - firstTs >= Math.max(1500, trendBeatMs * 2)) {
+      const buckets = new Map<number, { ts: number[]; err: number[] }>();
+      for (const p of trendCandidates) {
+        const key = Math.floor(p.timestampMs / trendBucketMs);
+        const existing = buckets.get(key);
+        if (existing) {
+          existing.ts.push(p.timestampMs);
+          existing.err.push(p.errorMs);
+        } else {
+          buckets.set(key, { ts: [p.timestampMs], err: [p.errorMs] });
+        }
+      }
+
+      const medianVal = (vals: readonly number[]): number => {
+        const s = [...vals].sort((a, b) => a - b);
+        const mid = Math.floor(s.length / 2);
+        return s.length % 2 === 1 ? (s[mid] ?? 0) : ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2;
+      };
+
+      const rawAnchors = Array.from(buckets.entries())
+        .sort(([a], [b]) => a - b)
+        .map(([, b]) => ({
+          tsMs: medianVal(b.ts),
+          errorMs: medianVal(b.err),
+        }));
+
+      if (rawAnchors.length >= 3) {
+        const smoothed = rawAnchors.map((anchor, idx) => {
+          if (idx === 0 || idx === rawAnchors.length - 1) return anchor;
+          const prev = rawAnchors[idx - 1]!;
+          const next = rawAnchors[idx + 1]!;
+          return {
+            tsMs: anchor.tsMs,
+            errorMs: 0.25 * prev.errorMs + 0.5 * anchor.errorMs + 0.25 * next.errorMs,
+          };
+        });
+
+        ctx.save();
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.globalAlpha = 0.72;
+        for (let i = 1; i < smoothed.length; i += 1) {
+          const a = smoothed[i - 1]!;
+          const b = smoothed[i]!;
+          const dtMs = b.tsMs - a.tsMs;
+          if (dtMs > trendBarMs * 1.5) continue;
+          const slopeMsPerBar = ((b.errorMs - a.errorMs) / Math.max(100, dtMs)) * trendBarMs;
+          ctx.strokeStyle =
+            Math.abs(slopeMsPerBar) < driftSteadyMsPerBar
+              ? palette.timingOnTime
+              : slopeMsPerBar < 0
+                ? palette.timingEarly
+                : palette.timingLate;
+          const xA = plotLeft + ((a.tsMs - startMs) / windowMs) * plotWidth;
+          const xB = plotLeft + ((b.tsMs - startMs) / windowMs) * plotWidth;
+          ctx.beginPath();
+          ctx.moveTo(xA, yForError(a.errorMs));
+          ctx.lineTo(xB, yForError(b.errorMs));
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+  }
 
   for (const point of points) {
     if (point.timestampMs < startMs || point.timestampMs > nowMs + 100) {
@@ -328,6 +413,7 @@ export function HitStripCanvas({
   windowMs = DEFAULT_WINDOW_MS,
   rangeMs = DEFAULT_RANGE_MS,
   onTimeHalfWidthMs = 10,
+  driftSteadyMsPerBar = 5,
   boundaries = [],
   getBeatAtTimeMs,
   fallbackBpm = 120,
@@ -412,6 +498,7 @@ export function HitStripCanvas({
         windowMs,
         rangeMs,
         onTimeHalfWidthMs,
+        driftSteadyMsPerBar,
         boundariesRef.current,
         beatSnapshot,
         fallbackBpm,
@@ -467,6 +554,7 @@ export function HitStripCanvas({
             windowMs,
             rangeMs,
             onTimeHalfWidthMs,
+            driftSteadyMsPerBar,
             boundariesRef.current,
             beatSnapshot,
             fallbackBpm,
@@ -492,6 +580,7 @@ export function HitStripCanvas({
     windowMs,
     rangeMs,
     onTimeHalfWidthMs,
+    driftSteadyMsPerBar,
     boundaries,
     fallbackBpm,
     fallbackBeatsPerBar,

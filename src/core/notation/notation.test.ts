@@ -541,4 +541,71 @@ describe('collision collapsing & [unknown] fallbacks', () => {
     });
     expect(isWholeBarRest(nonEmpty[0] as TranscribedDrumBar)).toBe(false);
   });
+
+  it('filters ultra-soft crosstalk grazes below minVelocity while preserving real ghost notes', () => {
+    const hits: QuantizedHit[] = [
+      makeHit({ barIndex: 0, beatInBar: 0, velocity7: 96 }),
+      makeHit({ barIndex: 0, beatInBar: 1, velocity7: 25 }), // Real ghost note
+      makeHit({ barIndex: 0, beatInBar: 2, velocity7: 6 }), // Crosstalk graze
+      makeHit({ barIndex: 0, beatInBar: 3, velocity7: 2 }), // Crosstalk graze
+    ];
+
+    const filtered = transcribeTakeToBars(hits, {
+      timeSignature: { numerator: 4, denominator: 4 },
+      subdivision: 4,
+    });
+    const fBar = filtered[0] as TranscribedDrumBar;
+    expect(fBar.kind).toBe('transcribed');
+    expect(fBar.hitCount).toBe(2);
+
+    const unfiltered = transcribeTakeToBars(hits, {
+      timeSignature: { numerator: 4, denominator: 4 },
+      subdivision: 4,
+      minVelocity: 0,
+    });
+    const uBar = unfiltered[0] as TranscribedDrumBar;
+    expect(uBar.hitCount).toBe(4);
+  });
+
+  it('collapses 37 ms same-pad pairs with default 45 ms flamMaxGapMs and scatters at 35 ms', () => {
+    const hits: QuantizedHit[] = [
+      makeHit({
+        barIndex: 0,
+        beatInBar: 3,
+        articulationId: 'snare-head',
+        velocity7: 113,
+        timestampMs: 2500,
+      }),
+      makeHit({
+        barIndex: 0,
+        beatInBar: 3,
+        articulationId: 'snare-head',
+        velocity7: 113,
+        timestampMs: 2537,
+      }),
+    ];
+
+    const defaultBars = transcribeTakeToBars(hits, {
+      timeSignature: { numerator: 4, denominator: 4 },
+      subdivision: 4,
+    });
+    const defaultBar = defaultBars[0] as TranscribedDrumBar;
+    expect(defaultBar.kind).toBe('transcribed');
+    const beat3Default = defaultBar.hands.find((s) => s.beatStart === 3);
+    expect(beat3Default?.kind).toBe('spelled');
+    if (beat3Default?.kind === 'spelled') {
+      const note = beat3Default.events[0] as DrumNoteEvent;
+      expect(note.heads[0]?.isFlam).toBe(true);
+    }
+
+    const strictBars = transcribeTakeToBars(hits, {
+      timeSignature: { numerator: 4, denominator: 4 },
+      subdivision: 4,
+      flamMaxGapMs: 35,
+    });
+    const strictBar = strictBars[0] as TranscribedDrumBar;
+    expect(strictBar.kind).toBe('transcribed');
+    const beat3Strict = strictBar.hands.find((s) => s.beatStart === 3);
+    expect(beat3Strict).toMatchObject({ kind: 'unknown-beat', reason: 'scatter', hitCount: 2 });
+  });
 });

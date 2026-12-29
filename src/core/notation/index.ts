@@ -19,6 +19,7 @@ export {
   TICKS_PER_QUARTER,
   TRIPLET_3_SLOT_TABLE,
   getBarTotalTicks,
+  isDenseNotationBar,
   isWholeBarRest,
   mergeEmptyBeatRests,
   spellQuarterBeat,
@@ -27,7 +28,9 @@ export {
 } from './speller';
 export {
   COHERENT_DRIFT_MIN_OFFSET_MS,
+  DEFAULT_FLAM_MAX_GAP_MS,
   DEFAULT_MAX_BAR_OUTLIER_RATIO,
+  DEFAULT_MIN_NOTATION_VELOCITY,
   FLAM_MAX_GAP_MS,
   FLAM_MIN_GAP_MS,
   createEmptyTranscribedBar,

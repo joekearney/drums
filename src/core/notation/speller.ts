@@ -1,6 +1,7 @@
 import type { TimeSignature } from '../clock';
 import type { SubdivisionGrid } from '../timing';
 import type {
+  DrumBar,
   DrumBeatSlot,
   DrumNoteHead,
   DrumRhythmEvent,
@@ -480,6 +481,17 @@ export function isWholeBarRest(bar: TranscribedDrumBar): boolean {
   const allRests = (slots: readonly DrumBeatSlot[]) =>
     slots.every((slot) => slot.kind === 'spelled' && slot.events.every((ev) => ev.kind === 'rest'));
   return allRests(bar.hands) && allRests(bar.feet);
+}
+
+/**
+ * True when a transcribed bar has 10 or more spelled events in either voice
+ * (e.g., dense 16th-note bars) so renderers can widen the row uniformly.
+ */
+export function isDenseNotationBar(bar: DrumBar): boolean {
+  if (bar.kind !== 'transcribed') return false;
+  const countEvents = (slots: readonly DrumBeatSlot[]) =>
+    slots.reduce((sum, slot) => sum + (slot.kind === 'spelled' ? slot.events.length : 1), 0);
+  return Math.max(countEvents(bar.hands), countEvents(bar.feet)) >= 10;
 }
 
 /**

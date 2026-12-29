@@ -136,6 +136,8 @@ export interface TranscribeOptions {
   readonly onTimeHalfWidthMs?: number;
   readonly outlierThresholdMs?: number;
   readonly outlierPctThreshold?: number;
+  readonly minVelocity?: number;
+  readonly flamMaxGapMs?: number;
 }
 
 export interface RollingNotationOptions {
@@ -151,6 +153,8 @@ export interface RollingNotationOptions {
   readonly onTimeHalfWidthMs?: number;
   readonly outlierThresholdMs?: number;
   readonly outlierPctThreshold?: number;
+  readonly minVelocity?: number;
+  readonly flamMaxGapMs?: number;
   readonly startBarOverride?: number | null;
 }
 

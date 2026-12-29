@@ -379,4 +379,79 @@ describe('IncrementalPhaseUnwrapper', () => {
     expect(inc.getActiveTailLength()).toBe(0);
     expect(inc.getHits()).toEqual([]);
   });
+
+  it('ignores ultra-soft grazes below minVelocity without breaking continuity and keeps streaming parity', () => {
+    const bpm = 100;
+    const beatMs = 600;
+    const raw: RawBeatHit[] = [
+      makeHit(23.0 - 48 / beatMs, bpm, {
+        midiNote: 38,
+        groupId: 'snare',
+        articulationId: 'snare-head',
+        velocity7: 96,
+      }),
+      // Crosstalk graze (v7 = 6 < 8) sitting between real hits: must stay unshifted
+      makeHit(23.337, bpm, {
+        midiNote: 38,
+        groupId: 'snare',
+        articulationId: 'snare-head',
+        velocity7: 6,
+      }),
+      makeHit(23.75 - 53 / beatMs, bpm, {
+        midiNote: 36,
+        groupId: 'kick',
+        articulationId: 'kick',
+        velocity7: 100,
+      }),
+      makeHit(24.0 - 82 / beatMs, bpm, {
+        midiNote: 36,
+        groupId: 'kick',
+        articulationId: 'kick',
+        velocity7: 104,
+      }),
+      makeHit(24.0 - 68 / beatMs, bpm, {
+        midiNote: 26,
+        groupId: 'hihat-stick',
+        articulationId: 'hihat-open-edge',
+        velocity7: 88,
+      }),
+      makeHit(25.0 - 74 / beatMs, bpm, {
+        midiNote: 26,
+        groupId: 'hihat-stick',
+        articulationId: 'hihat-open-edge',
+        velocity7: 84,
+      }),
+    ];
+
+    const qHits = quantizeHits(raw, 4, 4);
+    const batch = unwrapQuantizedHits(qHits, { beatsPerBar: 4, minVelocity: 8 });
+    expect(batch[1]?.unwrapShift).toBeUndefined();
+    expect(batch[3]?.unwrapShift).toBe(1);
+    expect(batch[3]?.barIndex).toBe(6);
+
+    const inc = new IncrementalPhaseUnwrapper({ beatsPerBar: 4, minVelocity: 8 });
+    // Push out of order including the bypassed graze
+    inc.push(qHits[0]!);
+    inc.push(qHits[2]!);
+    inc.push(qHits[1]!);
+    inc.push(qHits[3]!);
+    inc.push(qHits[4]!);
+    inc.push(qHits[5]!);
+    expect(inc.getHits()).toEqual(batch);
+  });
+
+  it('respects configurable flamMaxGapMs for same-pad collision avoidance', () => {
+    const bpm = 100;
+    const beatMs = 600;
+    const raw: RawBeatHit[] = [
+      makeHit(0.0 - 18 / beatMs, bpm, { articulationId: 'snare-head', midiNote: 38 }),
+      makeHit(0.0 + 19 / beatMs, bpm, { articulationId: 'snare-head', midiNote: 38 }), // 37 ms apart
+      makeHit(0.25 + 68 / beatMs, bpm, { articulationId: 'snare-head', midiNote: 38 }),
+    ];
+    const qHits = quantizeHits(raw, 4, 4);
+    const withWideFlam = unwrapQuantizedHits(qHits, { beatsPerBar: 4, flamMaxGapMs: 45 });
+    const withTightFlam = unwrapQuantizedHits(qHits, { beatsPerBar: 4, flamMaxGapMs: 35 });
+    expect(withWideFlam[0]?.unwrapShift).toBeUndefined();
+    expect(withTightFlam).toHaveLength(3);
+  });
 });

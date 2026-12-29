@@ -401,6 +401,14 @@
   color: var(--color-timing-late);
 }
 
+.toneWarning {
+  color: var(--color-warning);
+}
+
+.toneDanger {
+  color: var(--color-danger);
+}
+
 .toneIdle {
   color: var(--color-text-faint);
 }

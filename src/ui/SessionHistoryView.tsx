@@ -19,6 +19,8 @@ export interface SessionHistoryViewProps {
   readonly onChangeTargetPreset?: (preset: TimingTargetPresetId) => void;
   readonly adaptivePlacement?: boolean;
   readonly onChangeAdaptivePlacement?: (enabled: boolean) => void;
+  readonly minVelocity?: number;
+  readonly flamMaxGapMs?: number;
   readonly requestedTakeId?: string | null;
   readonly analysisTab?: 'timing' | 'dynamics';
   readonly selectedBarIndex?: number | null;
@@ -85,6 +87,8 @@ export function SessionHistoryView({
   onChangeTargetPreset,
   adaptivePlacement = true,
   onChangeAdaptivePlacement,
+  minVelocity,
+  flamMaxGapMs,
   requestedTakeId = null,
   analysisTab,
   selectedBarIndex,
@@ -349,6 +353,8 @@ export function SessionHistoryView({
                 onChangeTargetPreset={onChangeTargetPreset}
                 adaptivePlacement={adaptivePlacement}
                 onChangeAdaptivePlacement={onChangeAdaptivePlacement}
+                minVelocity={minVelocity}
+                flamMaxGapMs={flamMaxGapMs}
                 analysisTab={analysisTab}
                 onChangeAnalysisTab={onChangeAnalysisTab}
                 selectedBarIndex={selectedBarIndex}

@@ -15,6 +15,7 @@ export {
   quantizeHits,
 } from './quantizer';
 export {
+  DEFAULT_MIN_UNWRAP_VELOCITY,
   IncrementalPhaseUnwrapper,
   UNWRAP_ANCHOR_WEIGHT,
   UNWRAP_CHORD_GAP_MS,
@@ -49,6 +50,7 @@ export {
   LIVE_DRIFT_MIN_HITS,
   LIVE_DRIFT_STEADY_BPM,
   LIVE_DRIFT_STEADY_MS_PER_BAR,
+  LIVE_DRIFT_WINDOW_BARS,
   computeDriftCompensation,
   computeLiveDrift,
   detectDriftSegments,

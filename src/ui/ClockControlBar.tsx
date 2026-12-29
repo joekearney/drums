@@ -45,6 +45,13 @@ export function ClockControlBar({
   const { liveDrift, targetPresetConfig: preset } = practice;
   const hasHits = stats.count > 0;
   const pocketPct = hasHits ? computePctWithinMs(practice.analysis.hits, preset.pocketTargetMs) : 0;
+  const pocketToneClass = !hasHits
+    ? styles.toneIdle
+    : pocketPct >= 70
+      ? styles.toneOnTime
+      : pocketPct >= 40
+        ? styles.toneWarning
+        : styles.toneDanger;
   const medianZone = hasHits ? classifyTimingZone(stats.medianMs, preset.onTimeHalfWidthMs) : null;
   const medianToneClass =
     medianZone === 'early'
@@ -319,7 +326,7 @@ export function ClockControlBar({
               </div>
               <div className={styles.metricBlock}>
                 <span className={styles.metricLabel}>Within ±{preset.pocketTargetMs} ms</span>
-                <span className={`${styles.metricValue} ${hasHits ? '' : styles.toneIdle}`}>
+                <span className={`${styles.metricValue} ${pocketToneClass ?? ''}`}>
                   {hasHits ? (
                     <>
                       {Math.round(pocketPct)}
@@ -372,21 +379,8 @@ export function ClockControlBar({
                 </span>
               </div>
               <div className={styles.metricBlock}>
-                <span className={styles.metricLabel}>Std dev</span>
-                <span className={`${styles.metricValue} ${hasHits ? '' : styles.toneIdle}`}>
-                  {hasHits ? (
-                    <>
-                      {(Math.round(stats.stdDevMs * 10) / 10).toFixed(1)}
-                      <span className={styles.metricUnit}>ms</span>
-                    </>
-                  ) : (
-                    '—'
-                  )}
-                </span>
-              </div>
-              <div className={styles.metricBlock}>
                 <span className={styles.metricLabel}>Within ±{preset.pocketTargetMs} ms</span>
-                <span className={`${styles.metricValue} ${hasHits ? '' : styles.toneIdle}`}>
+                <span className={`${styles.metricValue} ${pocketToneClass ?? ''}`}>
                   {hasHits ? (
                     <>
                       {Math.round(pocketPct)}

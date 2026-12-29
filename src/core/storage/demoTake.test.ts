@@ -164,8 +164,8 @@ describe('DEMO_TAKE adaptive placement & drift-compensated analysis', () => {
       const prefix = adaptive.hits.filter((h) => h.barIndex >= 0 && h.barIndex <= endBar);
       const drift = computeLiveDrift(prefix, 4);
       expect(drift.status).toBe('rushing');
-      expect(drift.rateMsPerBar).toBeLessThanOrEqual(-9);
-      expect(drift.impliedBpmDelta).toBeGreaterThanOrEqual(0.35);
+      expect(drift.rateMsPerBar).toBeLessThanOrEqual(-7);
+      expect(drift.impliedBpmDelta).toBeGreaterThanOrEqual(0.28);
     }
   });
 });

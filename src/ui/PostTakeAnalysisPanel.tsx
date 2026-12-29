@@ -55,6 +55,8 @@ export interface PostTakeAnalysisPanelProps {
   readonly onChangeTargetPreset?: (preset: TimingTargetPresetId) => void;
   readonly adaptivePlacement?: boolean;
   readonly onChangeAdaptivePlacement?: (enabled: boolean) => void;
+  readonly minVelocity?: number;
+  readonly flamMaxGapMs?: number;
   readonly analysisTab?: 'timing' | 'dynamics';
   readonly onChangeAnalysisTab?: (tab: 'timing' | 'dynamics') => void;
   readonly selectedBarIndex?: number | null;
@@ -120,6 +122,8 @@ export function PostTakeAnalysisPanel({
   onChangeTargetPreset,
   adaptivePlacement = true,
   onChangeAdaptivePlacement,
+  minVelocity = 8,
+  flamMaxGapMs = 45,
   analysisTab: controlledAnalysisTab,
   onChangeAnalysisTab,
   selectedBarIndex: controlledSelectedBarIndex,
@@ -267,6 +271,8 @@ export function PostTakeAnalysisPanel({
           beatsPerBar,
           outlierThresholdMs: preset.outlierThresholdMs,
           outlierPctThreshold: preset.outlierPctThreshold,
+          minVelocity,
+          flamMaxGapMs,
         })
       : rawPrelimQuantized;
     const absErrors = prelimQuantized.map((h) => Math.abs(h.errorMs));
@@ -286,6 +292,8 @@ export function PostTakeAnalysisPanel({
       histogramRangeMs: rangeMs,
       histogramBinWidthMs: binWidthMs,
       adaptivePlacement,
+      minVelocity,
+      flamMaxGapMs,
     });
 
     const nextDriftCompensation = computeDriftCompensation(
@@ -340,8 +348,10 @@ export function PostTakeAnalysisPanel({
     adaptivePlacement,
     beatOffset,
     beatsPerBar,
+    flamMaxGapMs,
     localGroupOverrides,
     midi.activeOverrides,
+    minVelocity,
     preset,
     subdivisionMode,
     summary.medianBpm,
@@ -364,11 +374,15 @@ export function PostTakeAnalysisPanel({
         onTimeHalfWidthMs: preset.onTimeHalfWidthMs,
         outlierThresholdMs: preset.outlierThresholdMs,
         outlierPctThreshold: preset.outlierPctThreshold,
+        minVelocity,
+        flamMaxGapMs,
       }),
     [
       adaptivePlacement,
       analysis.hits,
       detection.subdivision,
+      flamMaxGapMs,
+      minVelocity,
       preset.onTimeHalfWidthMs,
       preset.outlierPctThreshold,
       preset.outlierThresholdMs,

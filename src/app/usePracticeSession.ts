@@ -80,6 +80,10 @@ export interface PracticeSessionState {
   readonly setSubdivisionMode: (mode: SubdivisionMode) => void;
   readonly adaptivePlacement: boolean;
   readonly setAdaptivePlacement: (enabled: boolean) => void;
+  readonly minVelocity: number;
+  readonly setMinVelocity: (velocity: number) => void;
+  readonly flamMaxGapMs: number;
+  readonly setFlamMaxGapMs: (gapMs: number) => void;
   readonly countInEnabled: boolean;
   readonly setCountInEnabled: (enabled: boolean) => void;
   readonly showHitStrip: boolean;
@@ -162,6 +166,8 @@ export function usePracticeSession(
   const [adaptivePlacement, setAdaptivePlacement] = useState<boolean>(
     initialPrefs.adaptivePlacement,
   );
+  const [minVelocity, setMinVelocity] = useState<number>(initialPrefs.minVelocity);
+  const [flamMaxGapMs, setFlamMaxGapMs] = useState<number>(initialPrefs.flamMaxGapMs);
   const [countInEnabled, setCountInEnabled] = useState<boolean>(initialPrefs.countInEnabled);
   const [showHitStrip, setShowHitStrip] = useState<boolean>(initialPrefs.showHitStrip);
   const [showLiveNotation, setShowLiveNotation] = useState<boolean>(initialPrefs.showLiveNotation);
@@ -219,6 +225,8 @@ export function usePracticeSession(
     subdivision: SubdivisionGrid;
     beatsPerBar: number;
     adaptivePlacement: boolean;
+    minVelocity: number;
+    flamMaxGapMs: number;
     profile: MidiSessionState['activeProfile'] | null;
     overrides: MidiSessionState['activeOverrides'] | null;
     groupOverrides: MidiSessionState['groupInclusionOverrides'] | null;
@@ -298,6 +306,8 @@ export function usePracticeSession(
       targetPreset,
       subdivisionMode,
       adaptivePlacement,
+      minVelocity,
+      flamMaxGapMs,
       countInEnabled,
       showHitStrip,
       showLiveNotation,
@@ -308,6 +318,8 @@ export function usePracticeSession(
     targetPreset,
     subdivisionMode,
     adaptivePlacement,
+    minVelocity,
+    flamMaxGapMs,
     countInEnabled,
     showHitStrip,
     showLiveNotation,
@@ -432,6 +444,8 @@ export function usePracticeSession(
       cache.subdivision !== detection.subdivision ||
       cache.beatsPerBar !== beatsPerBar ||
       cache.adaptivePlacement !== adaptivePlacement ||
+      cache.minVelocity !== minVelocity ||
+      cache.flamMaxGapMs !== flamMaxGapMs ||
       cache.profile !== midi.activeProfile ||
       cache.overrides !== midi.activeOverrides ||
       cache.groupOverrides !== midi.groupInclusionOverrides ||
@@ -444,6 +458,8 @@ export function usePracticeSession(
         subdivision: detection.subdivision,
         beatsPerBar,
         adaptivePlacement,
+        minVelocity,
+        flamMaxGapMs,
         profile: midi.activeProfile,
         overrides: midi.activeOverrides,
         groupOverrides: midi.groupInclusionOverrides,
@@ -453,6 +469,8 @@ export function usePracticeSession(
           beatsPerBar,
           outlierThresholdMs: targetPresetConfig.outlierThresholdMs,
           outlierPctThreshold: targetPresetConfig.outlierPctThreshold,
+          minVelocity,
+          flamMaxGapMs,
         }),
       };
       unwrapCacheRef.current = cache;
@@ -577,6 +595,8 @@ export function usePracticeSession(
     targetPreset,
     targetPresetConfig,
     adaptivePlacement,
+    minVelocity,
+    flamMaxGapMs,
     terminology,
     rollingWindowSec,
     showLiveNotation,
@@ -646,6 +666,8 @@ export function usePracticeSession(
         targetPreset,
         subdivisionMode,
         adaptivePlacement,
+        minVelocity,
+        flamMaxGapMs,
         countInEnabled,
         showLiveNotation,
         totalRecordedHits: recordedHits.length,
@@ -730,6 +752,8 @@ export function usePracticeSession(
     subdivisionMode,
     targetPreset,
     adaptivePlacement,
+    minVelocity,
+    flamMaxGapMs,
   ]);
 
   return {
@@ -740,6 +764,10 @@ export function usePracticeSession(
     setSubdivisionMode,
     adaptivePlacement,
     setAdaptivePlacement,
+    minVelocity,
+    setMinVelocity,
+    flamMaxGapMs,
+    setFlamMaxGapMs,
     countInEnabled,
     setCountInEnabled,
     showHitStrip,

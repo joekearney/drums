@@ -28,6 +28,7 @@ export const DRIFT_MIN_SINGLE_BAR_DELTA_MS = 25.0;
 export const DRIFT_MIN_BAR_HITS = 2;
 export const LIVE_DRIFT_MIN_HITS = 8;
 export const LIVE_DRIFT_MIN_BARS = 2;
+export const LIVE_DRIFT_WINDOW_BARS = 4;
 export const LIVE_DRIFT_STEADY_MS_PER_BAR = 5.0;
 export const LIVE_DRIFT_STEADY_BPM = 0.25;
 const MAX_BAR_GAP = 2;
@@ -46,6 +47,7 @@ export interface DriftCompensationOptions {
 export interface LiveDriftOptions {
   readonly steadyMsPerBar?: number;
   readonly steadyBpm?: number;
+  readonly maxWindowBars?: number;
 }
 
 function medianOf(values: readonly number[]): number {
@@ -400,13 +402,27 @@ export function computeLiveDrift(
     Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : DEFAULT_BEATS_PER_BAR;
   const steadyMsPerBar = options?.steadyMsPerBar ?? LIVE_DRIFT_STEADY_MS_PER_BAR;
   const steadyBpm = options?.steadyBpm ?? LIVE_DRIFT_STEADY_BPM;
+  const maxWindowBars =
+    options?.maxWindowBars !== undefined ? options.maxWindowBars : LIVE_DRIFT_WINDOW_BARS;
 
   const usable = hits.filter((h) => h.barIndex >= 0);
   const list = usable.length > 0 ? usable : hits;
-  const bpms = list.map((h) => h.hit.bpmAtHit).filter((b) => Number.isFinite(b) && b > 0);
+  const allSorted = [...list].sort((a, b) => a.gridBeatPosition - b.gridBeatPosition);
+
+  let sorted: QuantizedHit[];
+  if (maxWindowBars > 0 && allSorted.length > 0) {
+    const maxBeatAll = allSorted[allSorted.length - 1]!.gridBeatPosition;
+    const cutoffBeat = maxBeatAll - maxWindowBars * safeBeatsPerBar;
+    sorted = allSorted.filter((h) => h.gridBeatPosition >= cutoffBeat - 1e-6);
+  } else {
+    sorted = allSorted;
+  }
+
+  const bpmSource = sorted.length > 0 ? sorted : allSorted;
+  const bpms = bpmSource.map((h) => h.hit.bpmAtHit).filter((b) => Number.isFinite(b) && b > 0);
   const nominalBpm = bpms.length > 0 ? medianOf(bpms) : 120;
 
-  if (list.length < LIVE_DRIFT_MIN_HITS) {
+  if (sorted.length < LIVE_DRIFT_MIN_HITS) {
     return {
       status: 'insufficient',
       rateMsPerBar: 0,
@@ -414,11 +430,10 @@ export function computeLiveDrift(
       effectiveBpm: nominalBpm,
       nominalBpm,
       spanBeats: 0,
-      hitCount: list.length,
+      hitCount: sorted.length,
     };
   }
 
-  const sorted = [...list].sort((a, b) => a.gridBeatPosition - b.gridBeatPosition);
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
   const minBeat = first ? first.gridBeatPosition : 0;
@@ -434,7 +449,7 @@ export function computeLiveDrift(
       effectiveBpm: nominalBpm,
       nominalBpm,
       spanBeats,
-      hitCount: list.length,
+      hitCount: sorted.length,
     };
   }
 
@@ -479,7 +494,7 @@ export function computeLiveDrift(
       effectiveBpm: nominalBpm,
       nominalBpm,
       spanBeats,
-      hitCount: list.length,
+      hitCount: sorted.length,
     };
   }
 
@@ -499,6 +514,6 @@ export function computeLiveDrift(
     effectiveBpm,
     nominalBpm,
     spanBeats,
-    hitCount: list.length,
+    hitCount: sorted.length,
   };
 }

@@ -164,7 +164,14 @@ Across Bars 1–7, `DEMO_TAKE` drifts smoothly early from `+18.3 ms` (Bar 1) to 
 | Drift-compensated pocket (Bars 1–8)       | Raw: `stdDev 24.5 ms`, `IQR 31.7 ms`, `±10 ms: 17%`, `15` outliers | **Compensated: `stdDev 11.7 ms`, `IQR 12.0 ms`, `±10 ms: 67%`, `0` outliers** |
 | Detected drift segment                    |                                 —                                  |       **Bars 1–7 · rushed `-73.0 ms` (`-12.2 ms/bar` · `~100.5 BPM`)**        |
 
-## 9. Verification
+## 9. Live Cockpit, Trend Curve & Hardware Noise Refinements
+
+- **4-bar live drift horizon (`LIVE_DRIFT_WINDOW_BARS = 4`):** `computeLiveDrift()` restricts its half-bar Theil-Sen median slope estimate to the last `4` bars (`4 * beatsPerBar` beats, overridable via `maxWindowBars`). Oscillating rushing/dragging waves no longer cancel out to `Steady` across a 30-second rolling window.
+- **Hit-strip drift trend curve (`HitStripCanvas.tsx`):** A smoothed local-phase trend curve (`[0.25, 0.5, 0.25]` over 1-beat median anchors) renders behind hit dots on the scrolling 8 s strip, colored by local slope against the active preset's `driftSteadyMsPerBar` threshold (green = steady, blue = rushing down, orange = dragging up) and breaking across rests longer than `1.5` bars.
+- **3-tile live cockpit (`ClockControlBar.tsx`):** Removes `Std dev` from the live hero row across all presets (`IQR` stays on the histogram and `Std dev` stays in Post-Take Analysis), leaving 3 hero tiles: `Median` (or `Feel` in Beginner mode), `Within ±X ms`, and `Drift`. `Within ±X ms` uses traffic-light quality tokens (`≥ 70%` green `--color-timing-on-time`, `40–69%` amber `--color-warning`, `< 40%` coral `--color-danger`), reserving blue/orange strictly for early/late direction.
+- **Crosstalk velocity & flam-gap filtering (`minVelocity`, `flamMaxGapMs`):** `PhaseUnwrapOptions` adds persisted `minVelocity` (default `8`) so ultra-soft pad grazes stay unshifted (`s = 0`) and never disrupt Viterbi transitions between real hits, plus `flamMaxGapMs` (default `45` ms, raised from `35` ms) so `37 ms` flams are no longer treated as same-pad non-flam collisions. `IncrementalPhaseUnwrapper` maintains exact streaming parity via sequence-tagged two-pointer merging of bypassed hits.
+
+## 10. Verification
 
 - Pure unit suites: `src/core/timing/phaseUnwrap.test.ts`, `src/core/timing/driftAnalysis.test.ts`, `src/core/timing/diagnostics.test.ts`, `src/core/notation/notation.test.ts`, `src/core/storage/storage.test.ts`.
 - End-to-end `DEMO_TAKE` before/after regression suite: `src/core/storage/demoTake.test.ts`.

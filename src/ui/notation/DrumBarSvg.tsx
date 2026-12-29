@@ -32,6 +32,7 @@ export interface DrumBarSvgProps {
   readonly isActiveBar?: boolean;
   readonly isCountingIn?: boolean;
   readonly compact?: boolean;
+  readonly svgWidth?: number;
   readonly showPlayheadLayer?: boolean;
   readonly playheadRef?: (barIndex: number, el: HTMLDivElement | null) => void;
   readonly onGeometry?: (geometry: BarMeasureGeometry) => void;
@@ -229,16 +230,16 @@ function appendGhostParens(svgNs: string, headEl: Element, parentGroup: Element)
   const bbox = (headEl as SVGGraphicsElement).getBBox?.();
   if (!bbox || bbox.width === 0) return;
 
-  const cy = bbox.y + bbox.height / 2 + 3.5;
+  const cy = bbox.y + bbox.height / 2 + 3;
   const left = document.createElementNS(svgNs, 'text');
-  left.setAttribute('x', String(bbox.x - 4));
+  left.setAttribute('x', String(bbox.x - 2));
   left.setAttribute('y', String(cy));
   left.setAttribute('text-anchor', 'end');
   left.setAttribute('data-ghost-paren', 'true');
   left.textContent = '(';
 
   const right = document.createElementNS(svgNs, 'text');
-  right.setAttribute('x', String(bbox.x + bbox.width + 4));
+  right.setAttribute('x', String(bbox.x + bbox.width + 2));
   right.setAttribute('y', String(cy));
   right.setAttribute('text-anchor', 'start');
   right.setAttribute('data-ghost-paren', 'true');
@@ -391,6 +392,7 @@ export const DrumBarSvg = memo(function DrumBarSvg({
   isActiveBar = false,
   isCountingIn = false,
   compact = false,
+  svgWidth,
   showPlayheadLayer = false,
   playheadRef,
   onGeometry,
@@ -421,7 +423,7 @@ export const DrumBarSvg = memo(function DrumBarSvg({
         if (!host) return;
         host.innerHTML = '';
 
-        const width = compact ? BAR_SVG_W_COMPACT : BAR_SVG_W_FULL;
+        const width = svgWidth ?? (compact ? BAR_SVG_W_COMPACT : BAR_SVG_W_FULL);
         const renderer = new vf.Renderer(host, vf.Renderer.Backends.SVG);
         renderer.resize(width, BAR_SVG_H);
         const context = renderer.getContext();
@@ -561,7 +563,7 @@ export const DrumBarSvg = memo(function DrumBarSvg({
     return () => {
       cancelled = true;
     };
-  }, [bar, compact, showClef, showTimeSignature]);
+  }, [bar, compact, showClef, showTimeSignature, svgWidth]);
 
   const handlePointerInspect = (target: EventTarget | null) => {
     if (!(target instanceof Element)) {

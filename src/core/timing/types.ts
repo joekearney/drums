@@ -187,6 +187,8 @@ export interface QuantizeOptions {
   readonly histogramRangeMs?: number;
   readonly histogramBinWidthMs?: number;
   readonly adaptivePlacement?: boolean;
+  readonly minVelocity?: number;
+  readonly flamMaxGapMs?: number;
 }
 
 export type DriftDirection = 'rushing' | 'dragging';

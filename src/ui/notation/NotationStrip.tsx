@@ -1,9 +1,14 @@
-import { memo, useEffect, useRef, useState } from 'react';
-import type { DrumBar } from '../../core/notation';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { isDenseNotationBar, type DrumBar } from '../../core/notation';
 import { DrumBarSvg, type NotationColorMode } from './DrumBarSvg';
 import styles from './NotationStrip.module.css';
 
-function pickBarsPerRow(widthPx: number): 1 | 2 | 3 | 4 {
+function pickBarsPerRow(widthPx: number, dense: boolean): 1 | 2 | 3 | 4 {
+  if (dense) {
+    if (widthPx >= 1360) return 3;
+    if (widthPx >= 820) return 2;
+    return 1;
+  }
   if (widthPx >= 1240) return 4;
   if (widthPx >= 900) return 3;
   if (widthPx >= 560) return 2;
@@ -30,21 +35,22 @@ export const NotationStrip = memo(function NotationStrip({
   const [expanded, setExpanded] = useState(false);
   const [barsPerRow, setBarsPerRow] = useState<1 | 2 | 3 | 4>(3);
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const hasDenseBars = useMemo(() => bars.some(isDenseNotationBar), [bars]);
 
   useEffect(() => {
     if (!expanded) return;
     const el = sheetRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    setBarsPerRow(pickBarsPerRow(el.clientWidth));
+    setBarsPerRow(pickBarsPerRow(el.clientWidth, hasDenseBars));
     const ro = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
-      const next = pickBarsPerRow(entry.contentRect.width);
+      const next = pickBarsPerRow(entry.contentRect.width, hasDenseBars);
       setBarsPerRow((prev) => (prev === next ? prev : next));
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [expanded]);
+  }, [expanded, hasDenseBars]);
 
   if (bars.length === 0) {
     return null;
@@ -137,6 +143,7 @@ export const NotationStrip = memo(function NotationStrip({
                   colorMode={colorMode}
                   showClef={idx % barsPerRow === 0}
                   showTimeSignature={idx === 0}
+                  svgWidth={hasDenseBars ? 380 : undefined}
                   isSelected={selectedBarIndex === bar.barIndex}
                   onSelectBar={onSelectBar}
                 />
