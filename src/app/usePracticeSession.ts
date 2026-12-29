@@ -5,11 +5,13 @@ import {
   buildTimingAnalysisFromQuantized,
   classifyTimingZone,
   computeChartRangeMs,
+  computeLiveDrift,
   computeMusicalBoundaries,
   detectBarAlignment,
   detectSubdivision,
   quantizeHit,
   trimHitsToRecentWindow,
+  type LiveDriftMetrics,
   type MusicalBoundary,
   type NoteTerminology,
   type QuantizedHit,
@@ -85,6 +87,7 @@ export interface PracticeSessionState {
   readonly isCountingIn: boolean;
   readonly displayBar: number | null;
   readonly analysis: TimingAnalysis;
+  readonly liveDrift: LiveDriftMetrics;
   readonly liveNotationHits: readonly QuantizedHit[];
   readonly chartRangeMs: number;
   readonly musicalBoundaries: readonly MusicalBoundary[];
@@ -368,6 +371,7 @@ export function usePracticeSession(
 
   const {
     analysis,
+    liveDrift,
     liveNotationHits,
     chartRangeMs,
     musicalBoundaries,
@@ -491,6 +495,7 @@ export function usePracticeSession(
       histogramRangeMs: rangeMs,
       histogramBinWidthMs: binWidthMs,
     });
+    const nextLiveDrift = computeLiveDrift(nextAnalysis.hits, beatsPerBar);
 
     const nextBoundaries = computeMusicalBoundaries(
       clock.bpm,
@@ -526,6 +531,7 @@ export function usePracticeSession(
 
     return {
       analysis: nextAnalysis,
+      liveDrift: nextLiveDrift,
       liveNotationHits: nextLiveNotationHits,
       chartRangeMs: nextAnalysis.histogramMs.range,
       musicalBoundaries: nextBoundaries,
@@ -631,6 +637,14 @@ export function usePracticeSession(
           pctWithin20ms: round2(analysis.stats.pctWithin20ms),
           outlierCount: analysis.stats.outlierCount,
         },
+        liveDrift: {
+          status: liveDrift.status,
+          rateMsPerBar: round2(liveDrift.rateMsPerBar),
+          impliedBpmDelta: round2(liveDrift.impliedBpmDelta),
+          effectiveBpm: round2(liveDrift.effectiveBpm),
+          spanBeats: round2(liveDrift.spanBeats),
+          hitCount: liveDrift.hitCount,
+        },
         histogramMs: {
           range: analysis.histogramMs.range,
           binWidth: analysis.histogramMs.binWidth,
@@ -673,6 +687,7 @@ export function usePracticeSession(
     clock,
     countInEnabled,
     excludedHitCount,
+    liveDrift,
     midi.activeProfile.id,
     midi.activeProfile.name,
     midi.connectionState,
@@ -703,6 +718,7 @@ export function usePracticeSession(
     isCountingIn,
     displayBar,
     analysis,
+    liveDrift,
     liveNotationHits,
     chartRangeMs,
     musicalBoundaries,

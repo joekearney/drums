@@ -17,7 +17,7 @@ export const UNWRAP_CHORD_GAP_MS = 32;
 export const UNWRAP_CHORD_SPLIT_PENALTY = 1.6;
 export const UNWRAP_COLLISION_MIN_MS = 35;
 export const UNWRAP_COLLISION_PENALTY = 1.8;
-export const UNWRAP_MAX_ACTIVE_TAIL = 64;
+export const UNWRAP_MAX_ACTIVE_TAIL = 128;
 
 const SHIFTS: readonly (-1 | 0 | 1)[] = [-1, 0, 1];
 const ZERO_SHIFT_INDEX = 1;

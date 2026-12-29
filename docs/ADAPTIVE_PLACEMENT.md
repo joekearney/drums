@@ -60,7 +60,7 @@ $$\text{cost}(s_{0..N-1}) = \sum_i U_i(s_i) + \sum_{i \ge 1} T_i(s_{i-1}, s_i)$$
 ### Complexity & Live Incremental Caching
 
 - **Batch (`unwrapQuantizedHits`, post-take):** The Viterbi DP forward pass and backtrack are strictly $O(N \cdot 3^2) = O(N)$ time and $O(N)$ memory (9 constant-time transitions per hit, `< 0.5 ms` for 1,000 hits). A defensive pre-sort runs in $O(N \log N)$ worst-case on unsorted input, or $O(N)$ on already-sorted takes under V8 TimSort.
-- **Live (`IncrementalPhaseUnwrapper`, `usePracticeSession.ts`):** Re-running batch DP from scratch on every incoming hit would cost $O(N^2)$ cumulative DP work during a long live session when `rollingWindowSec = 0` or **Live sheet music** keeps untrimmed history. Instead, `IncrementalPhaseUnwrapper` performs **exact Viterbi path coalescence**: after each pushed hit, it walks the surviving finite tail states backward through backpointers; as soon as all surviving states merge to a single ancestor, that prefix is mathematically final and permanently moved into `frozen[]`. A hard `UNWRAP_MAX_ACTIVE_TAIL = 64` cap bounds worst-case tail length. This gives **$O(1)$ amortized DP work per incoming hit** ($O(N)$ cumulative across a full take), while sharing one incremental hit stream across live stats, chart range scaling, and `LiveNotationStrip` (eliminating the redundant preliminary quantization pass). `getHits()` still returns a shallow array copy of hit references for React immutability — negligible pointer copying compared with quantization/DP work.
+- **Live (`IncrementalPhaseUnwrapper`, `usePracticeSession.ts`):** Re-running batch DP from scratch on every incoming hit would cost $O(N^2)$ cumulative DP work during a long live session when `rollingWindowSec = 0` or **Live sheet music** keeps untrimmed history. Instead, `IncrementalPhaseUnwrapper` performs **exact Viterbi path coalescence**: after each pushed hit, it walks the surviving finite tail states backward through backpointers; as soon as all surviving states merge to a single ancestor, that prefix is mathematically final and permanently moved into `frozen[]`. A hard `UNWRAP_MAX_ACTIVE_TAIL = 128` cap bounds worst-case tail length. This gives **$O(1)$ amortized DP work per incoming hit** ($O(N)$ cumulative across a full take), while sharing one incremental hit stream across live stats, chart range scaling, and `LiveNotationStrip` (eliminating the redundant preliminary quantization pass). `getHits()` still returns a shallow array copy of hit references for React immutability — negligible pointer copying compared with quantization/DP work.
 
 **Unary grid-anchor cost $U_i(s)$:**
 
@@ -93,7 +93,7 @@ $$U_i(s) = 1.2 \cdot \left(\frac{e_i(s)}{100}\right)^2 + \mathbb{1}[s \neq 0] \c
 | `UNWRAP_CHORD_SPLIT_PENALTY` |  `1.6` | Cost of splitting a tight cross-limb chord         |
 | `UNWRAP_COLLISION_MIN_MS`    |   `35` | Min gap to classify same-pad hit as non-flam       |
 | `UNWRAP_COLLISION_PENALTY`   |  `1.8` | Cost of colliding two non-flam same-pad hits       |
-| `UNWRAP_MAX_ACTIVE_TAIL`     |   `64` | Hard cap on unfrozen live tail length              |
+| `UNWRAP_MAX_ACTIVE_TAIL`     |  `128` | Hard cap on unfrozen live tail length              |
 
 ## 4. Drift-Tolerant Notation Transcription (`src/core/notation/transcriber.ts`)
 
@@ -119,6 +119,11 @@ As a teaching aid inside **Post-Take Analysis → Tempo drift & internal pocket*
    - Anchors each eligible bar's median error at its bar center (`barIndex * beatsPerBar + beatsPerBar / 2`), clamped at the outer edges.
    - Subtracts the interpolated local phase from each hit's `errorMs` to compute `compensatedStats`, `compensatedHistogramMs`, and `compensatedHistogramPct` on the exact same axis range as the clock-relative distribution.
    - Emits concise, factual coaching insights (e.g. which bars drifted early/late, implied BPM error, and whether timing spread is caused by tempo creep vs. hit-to-hit variance within bars).
+3. **Live dashboard drift tile (`computeLiveDrift`):**
+   - Computes a robust **Theil-Sen median slope** across half-bar beat buckets (`max(2, beatsPerBar / 2)` beats wide) over the active rolling window.
+   - Stays `insufficient` (`—`) until `≥ 8` hits span `≥ 2` bars (`2 * beatsPerBar`).
+   - Displays **`Steady`** in green (no noisy number) inside the noise floor (`|rate| < 5.0 ms/bar` **and** `|Δbpm| < 0.25 bpm`), switching to **`+0.5 bpm` `fast`** (blue) or **`−1.0 bpm` `slow`** (orange) when drifting.
+   - On `DEMO_TAKE`, Bars 1–2 show `—`, and Bars 3–8 consistently flag **`rushing`** (`+0.4` to `+0.7 bpm` fast, `−9.7` to `−16.8 ms/bar`).
 
 ## 6. Bug Fixes Included
 

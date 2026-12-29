@@ -6,6 +6,7 @@ import {
   analyzeTimingHits,
   applyBeatOffset,
   computeDriftCompensation,
+  computeLiveDrift,
   detectWrapAround,
   quantizeHits,
   unwrapQuantizedHits,
@@ -144,5 +145,27 @@ describe('DEMO_TAKE adaptive placement & drift-compensated analysis', () => {
     expect(inc.getHits()).toEqual(batch);
     expect(inc.getFrozenCount()).toBeGreaterThanOrEqual(85);
     expect(inc.getActiveTailLength()).toBeLessThanOrEqual(10);
+  });
+
+  it('flags DEMO_TAKE live drift as clearly non-green (rushing) from Bar 3 onward', () => {
+    const hits = prepareDemoHits();
+    const adaptive = analyzeTimingHits(hits, {
+      subdivisionMode: 'auto',
+      beatsPerBar: 4,
+      adaptivePlacement: true,
+    });
+
+    for (let endBar = 0; endBar <= 1; endBar += 1) {
+      const prefix = adaptive.hits.filter((h) => h.barIndex >= 0 && h.barIndex <= endBar);
+      expect(computeLiveDrift(prefix, 4).status).toBe('insufficient');
+    }
+
+    for (let endBar = 2; endBar <= 7; endBar += 1) {
+      const prefix = adaptive.hits.filter((h) => h.barIndex >= 0 && h.barIndex <= endBar);
+      const drift = computeLiveDrift(prefix, 4);
+      expect(drift.status).toBe('rushing');
+      expect(drift.rateMsPerBar).toBeLessThanOrEqual(-9);
+      expect(drift.impliedBpmDelta).toBeGreaterThanOrEqual(0.35);
+    }
   });
 });

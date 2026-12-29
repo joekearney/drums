@@ -22,6 +22,18 @@ function formatSignedNum(value: number): string {
   return `${safe > 0 ? '+' : ''}${safe.toFixed(1)}`;
 }
 
+function formatSignedBpmDelta(value: number): string {
+  const abs = Math.abs(value);
+  if (abs > 0 && abs < 0.1) {
+    const rounded = Math.round(value * 100) / 100;
+    const safe = rounded === 0 ? 0 : rounded;
+    return `${safe > 0 ? '+' : ''}${safe.toFixed(2)}`;
+  }
+  const rounded = Math.round(value * 10) / 10;
+  const safe = rounded === 0 ? 0 : rounded;
+  return `${safe > 0 ? '+' : ''}${safe.toFixed(1)}`;
+}
+
 export function ClockControlBar({
   clock,
   practice,
@@ -30,6 +42,7 @@ export function ClockControlBar({
   onOpenDemoSimulation,
 }: ClockControlBarProps) {
   const { stats } = practice.analysis;
+  const { liveDrift } = practice;
   const hasHits = stats.count > 0;
   const medianZone = hasHits ? classifyTimingZone(stats.medianMs) : null;
   const medianToneClass =
@@ -324,6 +337,39 @@ export function ClockControlBar({
                     '—'
                   )}
                 </span>
+              </div>
+              <div
+                className={styles.metricBlock}
+                title={
+                  liveDrift.status === 'insufficient'
+                    ? 'Play at least 2 bars (8+ hits) to estimate live tempo drift'
+                    : `${formatSignedNum(liveDrift.rateMsPerBar)} ms/bar (~${liveDrift.effectiveBpm.toFixed(1)} bpm effective)`
+                }
+              >
+                <span className={styles.metricLabel}>Drift</span>
+                {liveDrift.status === 'insufficient' ? (
+                  <span className={`${styles.metricValue} ${styles.toneIdle}`}>—</span>
+                ) : liveDrift.status === 'steady' ? (
+                  <span className={`${styles.metricWord} ${styles.toneOnTime}`}>Steady</span>
+                ) : (
+                  <>
+                    <span
+                      className={`${styles.metricValue} ${
+                        liveDrift.status === 'rushing' ? styles.toneEarly : styles.toneLate
+                      }`}
+                    >
+                      {formatSignedBpmDelta(liveDrift.impliedBpmDelta)}
+                      <span className={styles.metricUnit}>bpm</span>
+                    </span>
+                    <span
+                      className={`${styles.metricSub} ${
+                        liveDrift.status === 'rushing' ? styles.toneEarly : styles.toneLate
+                      }`}
+                    >
+                      {liveDrift.status === 'rushing' ? 'fast' : 'slow'}
+                    </span>
+                  </>
+                )}
               </div>
             </>
           )}

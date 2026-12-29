@@ -187,6 +187,17 @@ export interface QuantizeOptions {
 }
 
 export type DriftDirection = 'rushing' | 'dragging';
+export type LiveDriftStatus = 'insufficient' | 'steady' | 'rushing' | 'dragging';
+
+export interface LiveDriftMetrics {
+  readonly status: LiveDriftStatus;
+  readonly rateMsPerBar: number;
+  readonly impliedBpmDelta: number;
+  readonly effectiveBpm: number;
+  readonly nominalBpm: number;
+  readonly spanBeats: number;
+  readonly hitCount: number;
+}
 
 export interface DriftPhaseAnchor {
   readonly barIndex: number;

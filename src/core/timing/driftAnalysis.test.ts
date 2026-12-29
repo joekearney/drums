@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeDriftByBar,
   computeDriftCompensation,
+  computeLiveDrift,
   detectDriftSegments,
   quantizeHits,
   type RawBeatHit,
@@ -137,5 +138,59 @@ describe('detectDriftSegments & computeDriftCompensation', () => {
     expect(segments[1]?.direction).toBe('dragging');
     expect(segments[1]?.startBarIndex).toBe(3);
     expect(segments[1]?.endBarIndex).toBe(6);
+  });
+});
+
+describe('computeLiveDrift', () => {
+  it('returns insufficient until at least 8 hits span 2 bars', () => {
+    const shortRaw = makeBarHits(0, 0, 100);
+    expect(computeLiveDrift(quantizeHits(shortRaw, 4, 4), 4).status).toBe('insufficient');
+
+    // 8 hits inside < 8 beats span (0..7 beats = 7.0 < 8.0)
+    const underTwoBars = [...makeBarHits(0, 0, 100), ...makeBarHits(1, 0, 100)];
+    expect(computeLiveDrift(quantizeHits(underTwoBars, 4, 4), 4).status).toBe('insufficient');
+  });
+
+  it('reports steady for both 0 ms and constant -22 ms ahead-of-the-beat grooves', () => {
+    const centered: RawBeatHit[] = [];
+    const earlySteady: RawBeatHit[] = [];
+    for (let bar = 0; bar < 4; bar += 1) {
+      centered.push(...makeBarHits(bar, bar % 2 === 0 ? -2 : 2, 100));
+      earlySteady.push(...makeBarHits(bar, -22 + (bar % 2 === 0 ? -2 : 2), 100));
+    }
+
+    expect(computeLiveDrift(quantizeHits(centered, 4, 4), 4).status).toBe('steady');
+    expect(computeLiveDrift(quantizeHits(earlySteady, 4, 4), 4).status).toBe('steady');
+  });
+
+  it('detects rushing drift robustly even with a stray outlier, and dragging drift with negative bpm delta', () => {
+    const rushing: RawBeatHit[] = [
+      ...makeBarHits(0, 18, 100),
+      ...makeBarHits(1, 4, 100),
+      ...makeBarHits(2, -10, 100),
+      ...makeBarHits(3, -24, 100),
+    ];
+    // Inject a single stray +55 ms outlier in Bar 3
+    rushing[8] = {
+      ...rushing[8]!,
+      timestampMs: rushing[8]!.timestampMs + 65,
+      beatPosition: rushing[8]!.beatPosition + 65 / 600,
+    };
+
+    const rushMetrics = computeLiveDrift(quantizeHits(rushing, 4, 4), 4);
+    expect(rushMetrics.status).toBe('rushing');
+    expect(rushMetrics.rateMsPerBar).toBeLessThan(-10);
+    expect(rushMetrics.impliedBpmDelta).toBeGreaterThan(0.4);
+
+    const dragging: RawBeatHit[] = [
+      ...makeBarHits(0, -10, 100),
+      ...makeBarHits(1, 10, 100),
+      ...makeBarHits(2, 30, 100),
+      ...makeBarHits(3, 50, 100),
+    ];
+    const dragMetrics = computeLiveDrift(quantizeHits(dragging, 4, 4), 4);
+    expect(dragMetrics.status).toBe('dragging');
+    expect(dragMetrics.rateMsPerBar).toBeGreaterThan(15);
+    expect(dragMetrics.impliedBpmDelta).toBeLessThan(-0.6);
   });
 });

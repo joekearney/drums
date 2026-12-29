@@ -107,7 +107,8 @@ export function HelpDrawer({ onClose }: HelpDrawerProps) {
                 <span className={styles.itemDesc}>
                   Median shows whether you sit ahead (−) or behind (+) the click. Std dev measures
                   overall hit-to-hit spread (lower is tighter). Within ±10 ms is the percentage of
-                  hits inside the green pocket band.
+                  hits inside the green pocket band. Drift shows Steady when tempo is locked, or
+                  ±bpm (fast/slow) once you creep over 2+ bars.
                 </span>
               </span>
             </li>

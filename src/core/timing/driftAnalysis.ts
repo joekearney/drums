@@ -11,6 +11,8 @@ import type {
   DriftPhaseAnchor,
   DriftPoint,
   DriftSegment,
+  LiveDriftMetrics,
+  LiveDriftStatus,
   QuantizedHit,
 } from './types';
 
@@ -19,6 +21,10 @@ export const DRIFT_MIN_MULTI_BAR_DELTA_MS = 20.0;
 export const DRIFT_MIN_RATE_MS_PER_BAR = 5.0;
 export const DRIFT_MIN_SINGLE_BAR_DELTA_MS = 25.0;
 export const DRIFT_MIN_BAR_HITS = 2;
+export const LIVE_DRIFT_MIN_HITS = 8;
+export const LIVE_DRIFT_MIN_BARS = 2;
+export const LIVE_DRIFT_STEADY_MS_PER_BAR = 5.0;
+export const LIVE_DRIFT_STEADY_BPM = 0.25;
 const MAX_BAR_GAP = 2;
 
 export interface DriftCompensationOptions {
@@ -355,5 +361,124 @@ export function computeDriftCompensation(
     within10msGainPct,
     hasSignificantDrift,
     insights,
+  };
+}
+
+/**
+ * Estimates live tempo drift rate over the active rolling window using a robust
+ * Theil-Sen median slope across half-bar beat buckets.
+ *
+ * Returns `status: 'insufficient'` until at least `LIVE_DRIFT_MIN_HITS` hits span
+ * `LIVE_DRIFT_MIN_BARS` bars, and `status: 'steady'` when drift stays inside the
+ * noise-floor deadband (`< 5 ms/bar` AND `< 0.25 bpm`).
+ */
+export function computeLiveDrift(
+  hits: readonly QuantizedHit[],
+  beatsPerBar = DEFAULT_BEATS_PER_BAR,
+): LiveDriftMetrics {
+  const safeBeatsPerBar =
+    Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : DEFAULT_BEATS_PER_BAR;
+
+  const usable = hits.filter((h) => h.barIndex >= 0);
+  const list = usable.length > 0 ? usable : hits;
+  const bpms = list.map((h) => h.hit.bpmAtHit).filter((b) => Number.isFinite(b) && b > 0);
+  const nominalBpm = bpms.length > 0 ? medianOf(bpms) : 120;
+
+  if (list.length < LIVE_DRIFT_MIN_HITS) {
+    return {
+      status: 'insufficient',
+      rateMsPerBar: 0,
+      impliedBpmDelta: 0,
+      effectiveBpm: nominalBpm,
+      nominalBpm,
+      spanBeats: 0,
+      hitCount: list.length,
+    };
+  }
+
+  const sorted = [...list].sort((a, b) => a.gridBeatPosition - b.gridBeatPosition);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  const minBeat = first ? first.gridBeatPosition : 0;
+  const maxBeat = last ? last.gridBeatPosition : 0;
+  const spanBeats = normalizeZero(maxBeat - minBeat);
+  const minSpanBeats = safeBeatsPerBar * LIVE_DRIFT_MIN_BARS;
+
+  if (spanBeats < minSpanBeats) {
+    return {
+      status: 'insufficient',
+      rateMsPerBar: 0,
+      impliedBpmDelta: 0,
+      effectiveBpm: nominalBpm,
+      nominalBpm,
+      spanBeats,
+      hitCount: list.length,
+    };
+  }
+
+  const bucketWidth = Math.max(2, safeBeatsPerBar / 2);
+  const buckets = new Map<number, QuantizedHit[]>();
+  for (const h of sorted) {
+    const key = Math.floor((h.gridBeatPosition - minBeat) / bucketWidth);
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.push(h);
+    } else {
+      buckets.set(key, [h]);
+    }
+  }
+
+  const points = Array.from(buckets.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([, bucketHits]) => ({
+      beat: medianOf(bucketHits.map((x) => x.gridBeatPosition)),
+      errorMs: medianOf(bucketHits.map((x) => x.errorMs)),
+    }));
+
+  const slopes: number[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    const pi = points[i];
+    if (!pi) continue;
+    for (let j = i + 1; j < points.length; j += 1) {
+      const pj = points[j];
+      if (!pj) continue;
+      const db = pj.beat - pi.beat;
+      if (db >= 2.0) {
+        slopes.push((pj.errorMs - pi.errorMs) / db);
+      }
+    }
+  }
+
+  if (slopes.length === 0) {
+    return {
+      status: 'insufficient',
+      rateMsPerBar: 0,
+      impliedBpmDelta: 0,
+      effectiveBpm: nominalBpm,
+      nominalBpm,
+      spanBeats,
+      hitCount: list.length,
+    };
+  }
+
+  const rateMsPerBar = normalizeZero(medianOf(slopes) * safeBeatsPerBar);
+  const barDurationMs = (60000 / nominalBpm) * safeBeatsPerBar;
+  const actualBarMs = barDurationMs + rateMsPerBar;
+  const effectiveBpm = actualBarMs > 0 ? nominalBpm * (barDurationMs / actualBarMs) : nominalBpm;
+  const impliedBpmDelta = normalizeZero(effectiveBpm - nominalBpm);
+
+  const isSteady =
+    Math.abs(rateMsPerBar) < LIVE_DRIFT_STEADY_MS_PER_BAR &&
+    Math.abs(impliedBpmDelta) < LIVE_DRIFT_STEADY_BPM;
+  const status: LiveDriftStatus = isSteady ? 'steady' : rateMsPerBar < 0 ? 'rushing' : 'dragging';
+
+  return {
+    status,
+    rateMsPerBar,
+    impliedBpmDelta,
+    effectiveBpm,
+    nominalBpm,
+    spanBeats,
+    hitCount: list.length,
   };
 }
