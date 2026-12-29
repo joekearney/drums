@@ -146,6 +146,9 @@ export function buildRollingNotationWindow(
         wrapReport,
         maxBarOutlierRatio: options.maxBarOutlierRatio,
         driftTolerant: options.driftTolerant,
+        onTimeHalfWidthMs: options.onTimeHalfWidthMs,
+        outlierThresholdMs: options.outlierThresholdMs,
+        outlierPctThreshold: options.outlierPctThreshold,
       });
     }
     slots.push({ barIndex, isFrozen, isActive, bar });

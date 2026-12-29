@@ -26,6 +26,8 @@ const FILL_GROUP_IDS: ReadonlySet<InstrumentGroupId> = new Set(['toms', 'cymbals
 export interface GroupBreakdownOptions {
   readonly histogramRangeMs?: number;
   readonly histogramBinWidthMs?: number;
+  readonly onTimeHalfWidthMs?: number;
+  readonly onTimeHalfWidthPct?: number;
 }
 
 function medianOf(values: readonly number[]): number {
@@ -67,8 +69,12 @@ export function computeGroupBreakdowns(
     unit: 'ms' as const,
     range: options?.histogramRangeMs,
     binWidth: options?.histogramBinWidthMs,
+    onTimeHalfWidth: options?.onTimeHalfWidthMs,
   };
-  const histPctOptions = { unit: 'pct' as const };
+  const histPctOptions = {
+    unit: 'pct' as const,
+    onTimeHalfWidth: options?.onTimeHalfWidthPct,
+  };
 
   const orderedGroupIds = INSTRUMENT_GROUPS.map((g) => g.id);
   const result: GroupBreakdown[] = [];

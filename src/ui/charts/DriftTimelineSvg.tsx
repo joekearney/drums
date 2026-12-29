@@ -5,6 +5,7 @@ export interface DriftTimelineSvgProps {
   readonly points: readonly DriftPoint[];
   readonly unit?: 'ms' | 'pct';
   readonly range?: number;
+  readonly onTimeHalfWidth?: number;
   readonly selectedBarIndex?: number | null;
   readonly flaggedBarIndices?: readonly number[];
   readonly fillBarIndices?: readonly number[];
@@ -45,8 +46,8 @@ function computeAutoRange(points: readonly DriftPoint[], unit: 'ms' | 'pct'): nu
   return Math.max(50, Math.ceil(padded / 20) * 20);
 }
 
-function dotClass(value: number): string {
-  const zone = classifyTimingZone(value, 10);
+function dotClass(value: number, onTimeHalfWidth: number): string {
+  const zone = classifyTimingZone(value, onTimeHalfWidth);
   switch (zone) {
     case 'early':
       return styles.dotEarly ?? '';
@@ -61,6 +62,7 @@ export function DriftTimelineSvg({
   points,
   unit = 'ms',
   range,
+  onTimeHalfWidth = 10,
   selectedBarIndex = null,
   flaggedBarIndices = [],
   fillBarIndices = [],
@@ -100,8 +102,8 @@ export function DriftTimelineSvg({
   const labelStride = count <= 16 ? 1 : count <= 32 ? 2 : Math.ceil(count / 16);
 
   const zeroY = yForValue(0);
-  const bandTop = yForValue(Math.min(10, yRange));
-  const bandBottom = yForValue(-Math.min(10, yRange));
+  const bandTop = yForValue(Math.min(onTimeHalfWidth, yRange));
+  const bandBottom = yForValue(-Math.min(onTimeHalfWidth, yRange));
 
   const polylinePoints = points
     .map((pt, idx) => {
@@ -256,7 +258,7 @@ export function DriftTimelineSvg({
                   cx={cx}
                   cy={yMed}
                   r={isSelected ? 5.5 : 4.2}
-                  className={`${dotClass(med)} ${isSelected ? styles.dotSelected : ''}`}
+                  className={`${dotClass(med, onTimeHalfWidth)} ${isSelected ? styles.dotSelected : ''}`}
                 />
 
                 {/* X-axis bar number */}

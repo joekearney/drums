@@ -16,6 +16,7 @@ import {
   type UpdateTakeMetaPatch,
 } from '../core/storage';
 import {
+  TIMING_TARGET_PRESETS,
   analyzeDynamicsHits,
   analyzeTimingHits,
   applyBeatOffset,
@@ -25,16 +26,19 @@ import {
   computeGrooveFillDiagnostics,
   computeGroupBreakdowns,
   computeMusicalBoundaries,
+  computePctWithinMs,
   detectBarAlignment,
   detectSubdivision,
   detectWrapAround,
   getSubdivisionLabel,
+  getTimingTargetPreset,
   quantizeHits,
   unwrapQuantizedHits,
   type NoteTerminology,
   type RawBeatHit,
   type SubdivisionGrid,
   type SubdivisionMode,
+  type TimingTargetPresetId,
   type VelocityHistogramColorMode,
 } from '../core/timing';
 import type { MidiSessionState } from '../app/useMidiSession';
@@ -47,6 +51,8 @@ export interface PostTakeAnalysisPanelProps {
   readonly take: StoredTake;
   readonly midi: MidiSessionState;
   readonly terminology: NoteTerminology;
+  readonly targetPreset?: TimingTargetPresetId;
+  readonly onChangeTargetPreset?: (preset: TimingTargetPresetId) => void;
   readonly adaptivePlacement?: boolean;
   readonly onChangeAdaptivePlacement?: (enabled: boolean) => void;
   readonly analysisTab?: 'timing' | 'dynamics';
@@ -110,6 +116,8 @@ export function PostTakeAnalysisPanel({
   take,
   midi,
   terminology,
+  targetPreset = 'standard',
+  onChangeTargetPreset,
   adaptivePlacement = true,
   onChangeAdaptivePlacement,
   analysisTab: controlledAnalysisTab,
@@ -180,6 +188,7 @@ export function PostTakeAnalysisPanel({
   const beatsPerBar = take.timeSignature[0];
   const subdivisionMode: SubdivisionMode = take.subdivisionOverride ?? 'auto';
   const beatOffset = take.beatOffset ?? 0;
+  const preset = useMemo(() => getTimingTargetPreset(targetPreset), [targetPreset]);
 
   const {
     analysis,
@@ -246,9 +255,19 @@ export function PostTakeAnalysisPanel({
     const includedHits = applyBeatOffset(includedUnshiftedHits, beatOffset);
 
     const preliminary = detectSubdivision(includedHits, subdivisionMode);
-    const rawPrelimQuantized = quantizeHits(includedHits, preliminary.subdivision, beatsPerBar);
+    const rawPrelimQuantized = quantizeHits(
+      includedHits,
+      preliminary.subdivision,
+      beatsPerBar,
+      preset.outlierThresholdMs,
+      preset.outlierPctThreshold,
+    );
     const prelimQuantized = adaptivePlacement
-      ? unwrapQuantizedHits(rawPrelimQuantized, { beatsPerBar })
+      ? unwrapQuantizedHits(rawPrelimQuantized, {
+          beatsPerBar,
+          outlierThresholdMs: preset.outlierThresholdMs,
+          outlierPctThreshold: preset.outlierPctThreshold,
+        })
       : rawPrelimQuantized;
     const absErrors = prelimQuantized.map((h) => Math.abs(h.errorMs));
     const { rangeMs, binWidthMs } = computeChartRangeMs(
@@ -260,6 +279,10 @@ export function PostTakeAnalysisPanel({
     const nextAnalysis = analyzeTimingHits(includedHits, {
       subdivisionMode,
       beatsPerBar,
+      outlierThresholdMs: preset.outlierThresholdMs,
+      outlierPctThreshold: preset.outlierPctThreshold,
+      onTimeHalfWidthMs: preset.onTimeHalfWidthMs,
+      onTimeHalfWidthPct: preset.onTimeHalfWidthPct,
       histogramRangeMs: rangeMs,
       histogramBinWidthMs: binWidthMs,
       adaptivePlacement,
@@ -270,6 +293,11 @@ export function PostTakeAnalysisPanel({
       nextAnalysis.driftByBar,
       {
         beatsPerBar,
+        outlierThresholdMs: preset.outlierThresholdMs,
+        outlierPctThreshold: preset.outlierPctThreshold,
+        onTimeHalfWidthMs: preset.onTimeHalfWidthMs,
+        onTimeHalfWidthPct: preset.onTimeHalfWidthPct,
+        pocketTargetMs: preset.pocketTargetMs,
         histogramRangeMs: nextAnalysis.histogramMs.range,
         histogramBinWidthMs: nextAnalysis.histogramMs.binWidth,
       },
@@ -285,6 +313,8 @@ export function PostTakeAnalysisPanel({
     const nextGroups = computeGroupBreakdowns(nextAnalysis.hits, {
       histogramRangeMs: nextAnalysis.histogramMs.range,
       histogramBinWidthMs: nextAnalysis.histogramMs.binWidth,
+      onTimeHalfWidthMs: preset.onTimeHalfWidthMs,
+      onTimeHalfWidthPct: preset.onTimeHalfWidthPct,
     });
 
     const nextWrap = detectWrapAround(nextAnalysis.hits);
@@ -312,6 +342,7 @@ export function PostTakeAnalysisPanel({
     beatsPerBar,
     localGroupOverrides,
     midi.activeOverrides,
+    preset,
     subdivisionMode,
     summary.medianBpm,
     take,
@@ -330,8 +361,20 @@ export function PostTakeAnalysisPanel({
         subdivision: detection.subdivision,
         wrapReport,
         driftTolerant: adaptivePlacement,
+        onTimeHalfWidthMs: preset.onTimeHalfWidthMs,
+        outlierThresholdMs: preset.outlierThresholdMs,
+        outlierPctThreshold: preset.outlierPctThreshold,
       }),
-    [adaptivePlacement, analysis.hits, detection.subdivision, take.timeSignature, wrapReport],
+    [
+      adaptivePlacement,
+      analysis.hits,
+      detection.subdivision,
+      preset.onTimeHalfWidthMs,
+      preset.outlierPctThreshold,
+      preset.outlierThresholdMs,
+      take.timeSignature,
+      wrapReport,
+    ],
   );
   const detectedLabel = getSubdivisionLabel(detection.subdivision, terminology);
   const unitSuffix = unit === 'pct' ? '%' : ' ms';
@@ -339,7 +382,14 @@ export function PostTakeAnalysisPanel({
   const meanVal = unit === 'pct' ? stats.meanPctOfSubdivision : stats.meanMs;
   const stdDevVal = unit === 'pct' ? stats.stdDevPctOfSubdivision : stats.stdDevMs;
   const iqrVal = unit === 'pct' ? stats.iqrPctOfSubdivision : stats.iqrMs;
-  const medianZone = stats.count > 0 ? classifyTimingZone(medianVal, 10) : null;
+  const medianZone =
+    stats.count > 0
+      ? classifyTimingZone(
+          medianVal,
+          unit === 'pct' ? preset.onTimeHalfWidthPct : preset.onTimeHalfWidthMs,
+        )
+      : null;
+  const pocketPct = stats.count > 0 ? computePctWithinMs(analysis.hits, preset.pocketTargetMs) : 0;
   const medianToneClass =
     medianZone === 'early'
       ? styles.toneEarly
@@ -526,6 +576,28 @@ export function PostTakeAnalysisPanel({
             </div>
           )}
 
+          {analysisTab === 'timing' && onChangeTargetPreset && (
+            <div className={styles.controlGroup}>
+              <span className={styles.controlLabel}>Level</span>
+              <div className={styles.segmented} role="group" aria-label="Timing target level">
+                {TIMING_TARGET_PRESETS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={targetPreset === opt.id}
+                    onClick={() => onChangeTargetPreset(opt.id)}
+                    title={opt.description}
+                    className={`${styles.segBtn} ${
+                      targetPreset === opt.id ? styles.segBtnActive : ''
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {analysisTab === 'timing' && onChangeAdaptivePlacement && (
             <div className={styles.controlGroup}>
               <span className={styles.controlLabel}>Placement</span>
@@ -686,9 +758,9 @@ export function PostTakeAnalysisPanel({
               )}
             </div>
             <div className={styles.statCard}>
-              <span className={styles.statLabel}>Within ±10 ms</span>
+              <span className={styles.statLabel}>Within ±{preset.pocketTargetMs} ms</span>
               <span className={styles.statValue}>
-                {stats.count > 0 ? `${Math.round(stats.pctWithin10ms)}%` : '—'}
+                {stats.count > 0 ? `${Math.round(pocketPct)}%` : '—'}
               </span>
             </div>
             <div className={styles.statCard}>
@@ -744,6 +816,9 @@ export function PostTakeAnalysisPanel({
             <TimingHistogramSvg
               data={unit === 'pct' ? analysis.histogramPct : analysis.histogramMs}
               boundaries={unit === 'ms' ? boundaries : []}
+              onTimeHalfWidth={
+                unit === 'pct' ? preset.onTimeHalfWidthPct : preset.onTimeHalfWidthMs
+              }
             />
           </section>
 
@@ -752,6 +827,9 @@ export function PostTakeAnalysisPanel({
             <DriftTimelineSvg
               points={analysis.driftByBar}
               unit={unit}
+              onTimeHalfWidth={
+                unit === 'pct' ? preset.onTimeHalfWidthPct : preset.onTimeHalfWidthMs
+              }
               selectedBarIndex={selectedBarIndex}
               flaggedBarIndices={wrapReport.flaggedBarIndices}
               fillBarIndices={fillBarIndices}
@@ -815,9 +893,14 @@ export function PostTakeAnalysisPanel({
                     <span className={styles.diagTileTitle}>Vs. metronome click</span>
                     <span className={styles.diagTileStats}>
                       Std {driftCompensation.rawStats.stdDevMs.toFixed(1)} ms · IQR{' '}
-                      {driftCompensation.rawStats.iqrMs.toFixed(1)} ms · ±10ms{' '}
-                      {Math.round(driftCompensation.rawStats.pctWithin10ms)}% · ±20ms{' '}
-                      {Math.round(driftCompensation.rawStats.pctWithin20ms)}% ·{' '}
+                      {driftCompensation.rawStats.iqrMs.toFixed(1)} ms · ±{preset.pocketTargetMs}ms{' '}
+                      {Math.round(
+                        computePctWithinMs(
+                          analysis.hits.filter((h) => h.barIndex >= 0),
+                          preset.pocketTargetMs,
+                        ),
+                      )}
+                      % · ±20ms {Math.round(driftCompensation.rawStats.pctWithin20ms)}% ·{' '}
                       {driftCompensation.rawStats.outlierCount} outliers
                     </span>
                   </div>
@@ -831,9 +914,15 @@ export function PostTakeAnalysisPanel({
                     </span>
                     <span className={styles.diagTileStats}>
                       Std {driftCompensation.compensatedStats.stdDevMs.toFixed(1)} ms · IQR{' '}
-                      {driftCompensation.compensatedStats.iqrMs.toFixed(1)} ms · ±10ms{' '}
-                      {Math.round(driftCompensation.compensatedStats.pctWithin10ms)}% · ±20ms{' '}
-                      {Math.round(driftCompensation.compensatedStats.pctWithin20ms)}% ·{' '}
+                      {driftCompensation.compensatedStats.iqrMs.toFixed(1)} ms · ±
+                      {preset.pocketTargetMs}ms{' '}
+                      {Math.round(
+                        computePctWithinMs(
+                          driftCompensation.compensatedHits,
+                          preset.pocketTargetMs,
+                        ),
+                      )}
+                      % · ±20ms {Math.round(driftCompensation.compensatedStats.pctWithin20ms)}% ·{' '}
                       {driftCompensation.compensatedStats.outlierCount} outliers
                     </span>
                   </div>
@@ -857,6 +946,9 @@ export function PostTakeAnalysisPanel({
                         : driftCompensation.compensatedHistogramMs
                     }
                     boundaries={unit === 'ms' ? boundaries : []}
+                    onTimeHalfWidth={
+                      unit === 'pct' ? preset.onTimeHalfWidthPct : preset.onTimeHalfWidthMs
+                    }
                     compact
                     title={`Drift-compensated distribution (${
                       unit === 'pct' ? '% of subdivision' : 'ms'
@@ -940,6 +1032,8 @@ export function PostTakeAnalysisPanel({
               subdivision={detection.subdivision}
               unit={unit}
               chartRangeMs={analysis.histogramMs.range}
+              onTimeHalfWidthMs={preset.onTimeHalfWidthMs}
+              onTimeHalfWidthPct={preset.onTimeHalfWidthPct}
               wrapReport={wrapReport}
               selectedBarIndex={selectedBarIndex}
               onSelectBar={setSelectedBarIndex}
@@ -956,6 +1050,7 @@ export function PostTakeAnalysisPanel({
             onChangeColorMode={setNotationColorMode}
             selectedBarIndex={selectedBarIndex}
             onSelectBar={jumpToInspectorBar}
+            onTimeHalfWidthMs={preset.onTimeHalfWidthMs}
           />
 
           {/* Per-Group Histograms with Expandable Per-Pad Drill-Down */}
@@ -1002,12 +1097,26 @@ export function PostTakeAnalysisPanel({
                           IQR {gIqr.toFixed(1)}
                           {unitSuffix}
                         </span>
-                        <span>±10ms {Math.round(group.stats.pctWithin10ms)}%</span>
+                        <span>
+                          ±{preset.pocketTargetMs}ms{' '}
+                          {Math.round(
+                            computePctWithinMs(
+                              analysis.hits.filter(
+                                (h) => (h.hit.groupId ?? 'other') === group.groupId,
+                              ),
+                              preset.pocketTargetMs,
+                            ),
+                          )}
+                          %
+                        </span>
                       </div>
 
                       <TimingHistogramSvg
                         data={unit === 'pct' ? group.histogramPct : group.histogramMs}
                         boundaries={unit === 'ms' ? boundaries : []}
+                        onTimeHalfWidth={
+                          unit === 'pct' ? preset.onTimeHalfWidthPct : preset.onTimeHalfWidthMs
+                        }
                         compact
                         hideHeader
                         ariaLabel={`${meta.label} timing histogram`}
@@ -1036,6 +1145,11 @@ export function PostTakeAnalysisPanel({
                                 </div>
                                 <TimingHistogramSvg
                                   data={unit === 'pct' ? pad.histogramPct : pad.histogramMs}
+                                  onTimeHalfWidth={
+                                    unit === 'pct'
+                                      ? preset.onTimeHalfWidthPct
+                                      : preset.onTimeHalfWidthMs
+                                  }
                                   compact
                                   hideHeader
                                   ariaLabel={`${pad.padLabel} timing histogram`}

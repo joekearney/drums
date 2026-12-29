@@ -1,6 +1,11 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { exportTakeToJson, isDemoTakeId, type StoredTake, type TakeSummary } from '../core/storage';
-import { classifyTimingZone, type NoteTerminology } from '../core/timing';
+import {
+  classifyTimingZone,
+  getTimingTargetPreset,
+  type NoteTerminology,
+  type TimingTargetPresetId,
+} from '../core/timing';
 import type { MidiSessionState } from '../app/useMidiSession';
 import type { SessionHistoryState } from '../app/useSessionHistory';
 import { PostTakeAnalysisPanel } from './PostTakeAnalysisPanel';
@@ -10,6 +15,8 @@ export interface SessionHistoryViewProps {
   readonly history: SessionHistoryState;
   readonly midi: MidiSessionState;
   readonly terminology: NoteTerminology;
+  readonly targetPreset?: TimingTargetPresetId;
+  readonly onChangeTargetPreset?: (preset: TimingTargetPresetId) => void;
   readonly adaptivePlacement?: boolean;
   readonly onChangeAdaptivePlacement?: (enabled: boolean) => void;
   readonly requestedTakeId?: string | null;
@@ -74,6 +81,8 @@ export function SessionHistoryView({
   history,
   midi,
   terminology,
+  targetPreset = 'standard',
+  onChangeTargetPreset,
   adaptivePlacement = true,
   onChangeAdaptivePlacement,
   requestedTakeId = null,
@@ -267,8 +276,11 @@ export function SessionHistoryView({
             <aside className={styles.sidebar} aria-label="Saved takes">
               {history.takes.map((take) => {
                 const isActive = take.id === activeTakeId;
+                const activeOnTimeHalf = getTimingTargetPreset(targetPreset).onTimeHalfWidthMs;
                 const medianZone =
-                  take.medianMs !== null ? classifyTimingZone(take.medianMs, 10) : null;
+                  take.medianMs !== null
+                    ? classifyTimingZone(take.medianMs, activeOnTimeHalf)
+                    : null;
                 const medianToneClass =
                   medianZone === 'early'
                     ? styles.toneEarly
@@ -333,6 +345,8 @@ export function SessionHistoryView({
                 take={history.selectedTake}
                 midi={midi}
                 terminology={terminology}
+                targetPreset={targetPreset}
+                onChangeTargetPreset={onChangeTargetPreset}
                 adaptivePlacement={adaptivePlacement}
                 onChangeAdaptivePlacement={onChangeAdaptivePlacement}
                 analysisTab={analysisTab}

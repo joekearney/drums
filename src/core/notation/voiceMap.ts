@@ -225,6 +225,7 @@ export function resolveHitVoice(
   qHit: QuantizedHit,
   noteId: string,
   isFlam = false,
+  onTimeHalfWidthMs?: number,
 ): { readonly spec: DrumVoiceSpec; readonly noteHead: DrumNoteHead } {
   const voiceId = mapArticulationToVoiceId(
     qHit.hit.articulationId,
@@ -243,7 +244,7 @@ export function resolveHitVoice(
     hiHatCc4: qHit.hit.hiHatCc4,
     errorMs: qHit.errorMs,
     errorPctOfSubdivision: qHit.errorPctOfSubdivision,
-    zone: classifyTimingZone(qHit.errorMs),
+    zone: classifyTimingZone(qHit.errorMs, onTimeHalfWidthMs),
     isOutlier: qHit.isOutlier,
     isGhost: voiceId === 'snare' && qHit.hit.velocity7 < GHOST_NOTE_MAX_VELOCITY,
     isAccent: qHit.hit.velocity7 > ACCENT_MIN_VELOCITY,

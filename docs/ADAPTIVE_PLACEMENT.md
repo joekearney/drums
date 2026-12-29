@@ -122,8 +122,14 @@ As a teaching aid inside **Post-Take Analysis → Tempo drift & internal pocket*
 3. **Live dashboard drift tile (`computeLiveDrift`):**
    - Computes a robust **Theil-Sen median slope** across half-bar beat buckets (`max(2, beatsPerBar / 2)` beats wide) over the active rolling window.
    - Stays `insufficient` (`—`) until `≥ 8` hits span `≥ 2` bars (`2 * beatsPerBar`).
-   - Displays **`Steady`** in green (no noisy number) inside the noise floor (`|rate| < 5.0 ms/bar` **and** `|Δbpm| < 0.25 bpm`), switching to **`+0.5 bpm` `fast`** (blue) or **`−1.0 bpm` `slow`** (orange) when drifting.
+   - Displays **`Steady`** in green (no noisy number) inside the noise floor (`|rate| < 5.0 ms/bar` **and** `|Δbpm| < 0.25 bpm` in `Standard`), switching to **`+0.5 bpm` `fast`** (blue) or **`−1.0 bpm` `slow`** (orange) when drifting.
    - On `DEMO_TAKE`, Bars 1–2 show `—`, and Bars 3–8 consistently flag **`rushing`** (`+0.4` to `+0.7 bpm` fast, `−9.7` to `−16.8 ms/bar`).
+4. **Skill-level timing target presets (`src/core/timing/targetPresets.ts`):**
+   - Persisted in `drums.practicePrefs.v1` as `targetPreset` (default `'standard'`, **first entry in `OptionsDrawer`** and quick `Level` toggle in `PostTakeAnalysisPanel`).
+   - Keeps raw stored takes and core math identical while parameterizing pocket, outlier, and drift thresholds:
+     - **`Beginner`:** `±25 ms` / `±20%` pocket, `> 65 ms` / `≥ 45%` outliers, `< 1.0 bpm` / `< 20 ms/bar` steady drift; simplified live cockpit (`Feel: Ahead / On / Behind`, `Within ±25 ms`, `Drift: Steady / Speeding up / Slowing down`, hides `Std dev`).
+     - **`Standard`:** `±10 ms` / `±10%` pocket, `> 45 ms` / `≥ 40%` outliers, `< 0.25 bpm` / `< 5 ms/bar` steady drift.
+     - **`Studio`:** `±6 ms` / `±6%` pocket (`±5 ms` headline metric), `> 25 ms` / `≥ 25%` outliers, `< 0.15 bpm` / `< 3 ms/bar` steady drift.
 
 ## 6. Bug Fixes Included
 

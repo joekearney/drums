@@ -133,6 +133,9 @@ export interface TranscribeOptions {
   readonly wrapReport?: WrapAroundReport;
   readonly maxBarOutlierRatio?: number;
   readonly driftTolerant?: boolean;
+  readonly onTimeHalfWidthMs?: number;
+  readonly outlierThresholdMs?: number;
+  readonly outlierPctThreshold?: number;
 }
 
 export interface RollingNotationOptions {
@@ -145,6 +148,9 @@ export interface RollingNotationOptions {
   readonly settleGraceMs?: number;
   readonly maxBarOutlierRatio?: number;
   readonly driftTolerant?: boolean;
+  readonly onTimeHalfWidthMs?: number;
+  readonly outlierThresholdMs?: number;
+  readonly outlierPctThreshold?: number;
   readonly startBarOverride?: number | null;
 }
 

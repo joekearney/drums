@@ -28,6 +28,7 @@ type BackRow = [number, number, number];
 export interface PhaseUnwrapOptions {
   readonly beatsPerBar?: number;
   readonly outlierThresholdMs?: number;
+  readonly outlierPctThreshold?: number;
 }
 
 function padKey(qHit: QuantizedHit): string {
@@ -122,6 +123,7 @@ function applyUnwrapShift(
   shift: -1 | 0 | 1,
   beatsPerBar: number,
   outlierThresholdMs: number,
+  outlierPctThreshold: number,
 ): QuantizedHit {
   if (shift === 0) {
     return q;
@@ -135,7 +137,7 @@ function applyUnwrapShift(
   const barIndex = Math.floor(gridBeatPosition / beatsPerBar);
   const isOutlier =
     Math.abs(errorMs) > outlierThresholdMs ||
-    Math.abs(errorPctOfSubdivision) >= DEFAULT_OUTLIER_PCT_THRESHOLD;
+    Math.abs(errorPctOfSubdivision) >= outlierPctThreshold;
 
   return {
     ...q,
@@ -155,6 +157,7 @@ function applyUnwrapShift(
 function normalizeOptions(options?: PhaseUnwrapOptions): {
   readonly beatsPerBar: number;
   readonly outlierThresholdMs: number;
+  readonly outlierPctThreshold: number;
 } {
   const beatsPerBar =
     options?.beatsPerBar !== undefined &&
@@ -163,7 +166,8 @@ function normalizeOptions(options?: PhaseUnwrapOptions): {
       ? options.beatsPerBar
       : DEFAULT_BEATS_PER_BAR;
   const outlierThresholdMs = options?.outlierThresholdMs ?? DEFAULT_OUTLIER_THRESHOLD_MS;
-  return { beatsPerBar, outlierThresholdMs };
+  const outlierPctThreshold = options?.outlierPctThreshold ?? DEFAULT_OUTLIER_PCT_THRESHOLD;
+  return { beatsPerBar, outlierThresholdMs, outlierPctThreshold };
 }
 
 /**
@@ -179,7 +183,7 @@ export function unwrapQuantizedHits(
     return hits.slice();
   }
 
-  const { beatsPerBar, outlierThresholdMs } = normalizeOptions(options);
+  const { beatsPerBar, outlierThresholdMs, outlierPctThreshold } = normalizeOptions(options);
 
   const order = hits
     .map((qHit, originalIndex) => ({ qHit, originalIndex }))
@@ -230,6 +234,7 @@ export function unwrapQuantizedHits(
       shift,
       beatsPerBar,
       outlierThresholdMs,
+      outlierPctThreshold,
     );
   }
 
@@ -246,6 +251,7 @@ export function unwrapQuantizedHits(
 export class IncrementalPhaseUnwrapper {
   private readonly beatsPerBar: number;
   private readonly outlierThresholdMs: number;
+  private readonly outlierPctThreshold: number;
   private frozen: QuantizedHit[] = [];
   private hasFrozenAnchor = false;
   private tailRaw: QuantizedHit[] = [];
@@ -259,6 +265,7 @@ export class IncrementalPhaseUnwrapper {
     const normalized = normalizeOptions(options);
     this.beatsPerBar = normalized.beatsPerBar;
     this.outlierThresholdMs = normalized.outlierThresholdMs;
+    this.outlierPctThreshold = normalized.outlierPctThreshold;
   }
 
   push(qHit: QuantizedHit): void {
@@ -306,7 +313,15 @@ export class IncrementalPhaseUnwrapper {
       const q = this.tailRaw[i];
       if (!q) continue;
       const shift = SHIFTS[states[i] ?? ZERO_SHIFT_INDEX] ?? 0;
-      result.push(applyUnwrapShift(q, shift, this.beatsPerBar, this.outlierThresholdMs));
+      result.push(
+        applyUnwrapShift(
+          q,
+          shift,
+          this.beatsPerBar,
+          this.outlierThresholdMs,
+          this.outlierPctThreshold,
+        ),
+      );
     }
     return result;
   }
@@ -423,7 +438,15 @@ export class IncrementalPhaseUnwrapper {
       const q = this.tailRaw[j];
       if (!q) continue;
       const shift = SHIFTS[lockedStates[j] ?? ZERO_SHIFT_INDEX] ?? 0;
-      this.frozen.push(applyUnwrapShift(q, shift, this.beatsPerBar, this.outlierThresholdMs));
+      this.frozen.push(
+        applyUnwrapShift(
+          q,
+          shift,
+          this.beatsPerBar,
+          this.outlierThresholdMs,
+          this.outlierPctThreshold,
+        ),
+      );
     }
     this.hasFrozenAnchor = true;
 
@@ -477,7 +500,15 @@ export class IncrementalPhaseUnwrapper {
       const q = this.tailRaw[j];
       if (!q) continue;
       const shift = SHIFTS[bestStates[j] ?? ZERO_SHIFT_INDEX] ?? 0;
-      this.frozen.push(applyUnwrapShift(q, shift, this.beatsPerBar, this.outlierThresholdMs));
+      this.frozen.push(
+        applyUnwrapShift(
+          q,
+          shift,
+          this.beatsPerBar,
+          this.outlierThresholdMs,
+          this.outlierPctThreshold,
+        ),
+      );
     }
     this.hasFrozenAnchor = true;
 

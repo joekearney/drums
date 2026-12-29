@@ -16,6 +16,7 @@ export interface NotationStripProps {
   readonly onChangeColorMode: (mode: NotationColorMode) => void;
   readonly selectedBarIndex: number | null;
   readonly onSelectBar: (barIndex: number) => void;
+  readonly onTimeHalfWidthMs?: number;
 }
 
 export const NotationStrip = memo(function NotationStrip({
@@ -24,6 +25,7 @@ export const NotationStrip = memo(function NotationStrip({
   onChangeColorMode,
   selectedBarIndex,
   onSelectBar,
+  onTimeHalfWidthMs = 10,
 }: NotationStripProps) {
   const [expanded, setExpanded] = useState(false);
   const [barsPerRow, setBarsPerRow] = useState<1 | 2 | 3 | 4>(3);
@@ -110,15 +112,15 @@ export const NotationStrip = memo(function NotationStrip({
             <div className={styles.legend}>
               <span className={styles.legendItem}>
                 <span className={`${styles.dot} ${styles.dotEarly}`} />
-                Early (&lt; −10 ms)
+                Early (&lt; −{onTimeHalfWidthMs} ms)
               </span>
               <span className={styles.legendItem}>
                 <span className={`${styles.dot} ${styles.dotOnTime}`} />
-                On time (±10 ms)
+                On time (±{onTimeHalfWidthMs} ms)
               </span>
               <span className={styles.legendItem}>
                 <span className={`${styles.dot} ${styles.dotLate}`} />
-                Late (&gt; +10 ms)
+                Late (&gt; +{onTimeHalfWidthMs} ms)
               </span>
               <span className={styles.legendHint}>
                 Hover or tap any notehead for timing details · Click a bar to zoom

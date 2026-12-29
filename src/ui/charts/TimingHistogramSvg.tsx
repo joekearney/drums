@@ -9,6 +9,7 @@ import styles from './TimingHistogramSvg.module.css';
 export interface TimingHistogramSvgProps {
   readonly data: HistogramData;
   readonly boundaries?: readonly MusicalBoundary[];
+  readonly onTimeHalfWidth?: number;
   readonly ariaLabel?: string;
   readonly compact?: boolean;
   readonly hideHeader?: boolean;
@@ -45,6 +46,7 @@ function zoneBarClass(zone: TimingZone): string {
 export function TimingHistogramSvg({
   data,
   boundaries = [],
+  onTimeHalfWidth = 10,
   ariaLabel = 'Timing error distribution histogram',
   compact = false,
   hideHeader = false,
@@ -130,11 +132,15 @@ export function TimingHistogramSvg({
             );
           })}
 
-          {/* Green ±10 good highlight band (ms or % of subdivision) */}
+          {/* Green pocket highlight band (ms or % of subdivision) */}
           <rect
-            x={xForValue(-Math.min(10, range))}
+            x={xForValue(-Math.min(onTimeHalfWidth, range))}
             y={MARGIN_TOP}
-            width={Math.max(0, xForValue(Math.min(10, range)) - xForValue(-Math.min(10, range)))}
+            width={Math.max(
+              0,
+              xForValue(Math.min(onTimeHalfWidth, range)) -
+                xForValue(-Math.min(onTimeHalfWidth, range)),
+            )}
             height={plotHeight}
             className={styles.goodBand}
           />

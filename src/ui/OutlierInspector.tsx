@@ -17,6 +17,8 @@ export interface OutlierInspectorProps {
   readonly subdivision: SubdivisionGrid;
   readonly unit: 'ms' | 'pct';
   readonly chartRangeMs: number;
+  readonly onTimeHalfWidthMs?: number;
+  readonly onTimeHalfWidthPct?: number;
   readonly wrapReport: WrapAroundReport;
   readonly selectedBarIndex: number | null;
   readonly onSelectBar: (barIndex: number | null) => void;
@@ -90,6 +92,8 @@ export function OutlierInspector({
   subdivision,
   unit,
   chartRangeMs,
+  onTimeHalfWidthMs = 10,
+  onTimeHalfWidthPct = 10,
   wrapReport,
   selectedBarIndex,
   onSelectBar,
@@ -223,7 +227,7 @@ export function OutlierInspector({
       return {
         yRange,
         snapBound: 50,
-        goodHalf: 10,
+        goodHalf: onTimeHalfWidthPct,
         suffix,
       };
     }
@@ -238,10 +242,10 @@ export function OutlierInspector({
     return {
       yRange,
       snapBound: maxSnap > 0 ? maxSnap : 0,
-      goodHalf: 10,
+      goodHalf: onTimeHalfWidthMs,
       suffix,
     };
-  }, [chartRangeMs, unit, zoomedHits]);
+  }, [chartRangeMs, onTimeHalfWidthMs, onTimeHalfWidthPct, unit, zoomedHits]);
 
   const xForBeat = (beatPos: number): number => {
     const clamped = Math.max(zoomStartBeat - 0.15, Math.min(zoomEndBeat + 0.15, beatPos));
@@ -693,7 +697,7 @@ export function OutlierInspector({
             </thead>
             <tbody>
               {visibleRows.map(({ qHit, originalIndex }) => {
-                const zone = classifyTimingZone(qHit.errorMs, 10);
+                const zone = classifyTimingZone(qHit.errorMs, onTimeHalfWidthMs);
                 const errClass =
                   zone === 'early'
                     ? styles.errEarly

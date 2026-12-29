@@ -6,7 +6,12 @@ import {
   type ClockMode,
   type TimeSignature,
 } from '../clock';
-import type { NoteTerminology, SubdivisionMode } from '../timing';
+import {
+  DEFAULT_TIMING_TARGET_PRESET_ID,
+  isTimingTargetPresetId,
+  type NoteTerminology,
+  type SubdivisionMode,
+} from '../timing';
 import type {
   KeyValueStorage,
   RollingWindowSec,
@@ -44,6 +49,7 @@ export const DEFAULT_KIT_PREFERENCES: StoredKitPreferences = {
 
 export const DEFAULT_PRACTICE_PREFERENCES: StoredPracticePreferences = {
   schemaVersion: 1,
+  targetPreset: DEFAULT_TIMING_TARGET_PRESET_ID,
   subdivisionMode: 'auto',
   adaptivePlacement: true,
   countInEnabled: false,
@@ -213,6 +219,9 @@ export class LocalStorageSettingsStore {
     }
     return {
       schemaVersion: 1,
+      targetPreset: isTimingTargetPresetId(obj.targetPreset)
+        ? obj.targetPreset
+        : DEFAULT_PRACTICE_PREFERENCES.targetPreset,
       subdivisionMode: isValidSubdivisionMode(obj.subdivisionMode)
         ? obj.subdivisionMode
         : DEFAULT_PRACTICE_PREFERENCES.subdivisionMode,

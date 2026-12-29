@@ -502,12 +502,30 @@ describe('LocalStorageSettingsStore', () => {
     );
     expect(store.loadPracticePreferences().showLiveNotation).toBe(false);
     expect(store.loadPracticePreferences().adaptivePlacement).toBe(true);
+    expect(store.loadPracticePreferences().targetPreset).toBe('standard');
 
     store.savePracticePreferences({
       ...DEFAULT_PRACTICE_PREFERENCES,
       adaptivePlacement: false,
+      targetPreset: 'beginner',
     });
     expect(store.loadPracticePreferences().adaptivePlacement).toBe(false);
+    expect(store.loadPracticePreferences().targetPreset).toBe('beginner');
+
+    store.savePracticePreferences({
+      ...DEFAULT_PRACTICE_PREFERENCES,
+      targetPreset: 'studio',
+    });
+    expect(store.loadPracticePreferences().targetPreset).toBe('studio');
+
+    kv.setItem(
+      PRACTICE_PREFS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: 1,
+        targetPreset: 'invalid-level',
+      }),
+    );
+    expect(store.loadPracticePreferences().targetPreset).toBe('standard');
 
     // Corrupt entries should fall back cleanly to defaults.
     kv.setItem(CLOCK_PREFS_STORAGE_KEY, '{bad json');

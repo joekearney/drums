@@ -9,6 +9,7 @@ import {
   computeMusicalBoundaries,
   detectBarAlignment,
   detectSubdivision,
+  getTimingTargetPreset,
   quantizeHit,
   trimHitsToRecentWindow,
   type LiveDriftMetrics,
@@ -19,6 +20,8 @@ import {
   type SubdivisionGrid,
   type SubdivisionMode,
   type TimingAnalysis,
+  type TimingTargetPreset,
+  type TimingTargetPresetId,
   type TimingZone,
 } from '../core/timing';
 import type { ClockControllerState } from './useClock';
@@ -70,6 +73,9 @@ export interface PracticeStripPoint {
 }
 
 export interface PracticeSessionState {
+  readonly targetPreset: TimingTargetPresetId;
+  readonly setTargetPreset: (preset: TimingTargetPresetId) => void;
+  readonly targetPresetConfig: TimingTargetPreset;
   readonly subdivisionMode: SubdivisionMode;
   readonly setSubdivisionMode: (mode: SubdivisionMode) => void;
   readonly adaptivePlacement: boolean;
@@ -148,6 +154,8 @@ export function usePracticeSession(
   options?: UsePracticeSessionOptions,
 ): PracticeSessionState {
   const initialPrefs = useMemo(() => loadPracticePreferences(), []);
+  const [targetPreset, setTargetPreset] = useState<TimingTargetPresetId>(initialPrefs.targetPreset);
+  const targetPresetConfig = useMemo(() => getTimingTargetPreset(targetPreset), [targetPreset]);
   const [subdivisionMode, setSubdivisionMode] = useState<SubdivisionMode>(
     initialPrefs.subdivisionMode,
   );
@@ -207,6 +215,7 @@ export function usePracticeSession(
   const hitIdRef = useRef(0);
   const unwrapCacheRef = useRef<{
     takeId: string;
+    targetPreset: TimingTargetPresetId;
     subdivision: SubdivisionGrid;
     beatsPerBar: number;
     adaptivePlacement: boolean;
@@ -286,6 +295,7 @@ export function usePracticeSession(
   useEffect(() => {
     savePracticePreferences({
       schemaVersion: 1,
+      targetPreset,
       subdivisionMode,
       adaptivePlacement,
       countInEnabled,
@@ -295,6 +305,7 @@ export function usePracticeSession(
       rollingWindowSec,
     });
   }, [
+    targetPreset,
     subdivisionMode,
     adaptivePlacement,
     countInEnabled,
@@ -417,6 +428,7 @@ export function usePracticeSession(
     const needsReset =
       !cache ||
       cache.takeId !== currentTakeId ||
+      cache.targetPreset !== targetPreset ||
       cache.subdivision !== detection.subdivision ||
       cache.beatsPerBar !== beatsPerBar ||
       cache.adaptivePlacement !== adaptivePlacement ||
@@ -428,6 +440,7 @@ export function usePracticeSession(
     if (needsReset) {
       cache = {
         takeId: currentTakeId,
+        targetPreset,
         subdivision: detection.subdivision,
         beatsPerBar,
         adaptivePlacement,
@@ -436,7 +449,11 @@ export function usePracticeSession(
         groupOverrides: midi.groupInclusionOverrides,
         processedCount: 0,
         rawFull: [],
-        unwrapper: new IncrementalPhaseUnwrapper({ beatsPerBar }),
+        unwrapper: new IncrementalPhaseUnwrapper({
+          beatsPerBar,
+          outlierThresholdMs: targetPresetConfig.outlierThresholdMs,
+          outlierPctThreshold: targetPresetConfig.outlierPctThreshold,
+        }),
       };
       unwrapCacheRef.current = cache;
     }
@@ -445,7 +462,13 @@ export function usePracticeSession(
       for (let i = cache.processedCount; i < includedRawHits.length; i += 1) {
         const hit = includedRawHits[i];
         if (!hit) continue;
-        const q = quantizeHit(hit, detection.subdivision, beatsPerBar);
+        const q = quantizeHit(
+          hit,
+          detection.subdivision,
+          beatsPerBar,
+          targetPresetConfig.outlierThresholdMs,
+          targetPresetConfig.outlierPctThreshold,
+        );
         cache.rawFull.push(q);
         if (adaptivePlacement) {
           cache.unwrapper.push(q);
@@ -494,8 +517,13 @@ export function usePracticeSession(
     const nextAnalysis = buildTimingAnalysisFromQuantized(activeQuantized, detection, {
       histogramRangeMs: rangeMs,
       histogramBinWidthMs: binWidthMs,
+      onTimeHalfWidthMs: targetPresetConfig.onTimeHalfWidthMs,
+      onTimeHalfWidthPct: targetPresetConfig.onTimeHalfWidthPct,
     });
-    const nextLiveDrift = computeLiveDrift(nextAnalysis.hits, beatsPerBar);
+    const nextLiveDrift = computeLiveDrift(nextAnalysis.hits, beatsPerBar, {
+      steadyMsPerBar: targetPresetConfig.driftSteadyMsPerBar,
+      steadyBpm: targetPresetConfig.driftSteadyBpm,
+    });
 
     const nextBoundaries = computeMusicalBoundaries(
       clock.bpm,
@@ -517,7 +545,7 @@ export function usePracticeSession(
         groupId: gid,
         groupLabel: getInstrumentGroup(gid).label,
         padLabel: q.hit.padLabel ?? `Note ${q.hit.midiNote}`,
-        zone: classifyTimingZone(q.errorMs),
+        zone: classifyTimingZone(q.errorMs, targetPresetConfig.onTimeHalfWidthMs),
         isOutlier: q.isOutlier,
       };
     });
@@ -546,6 +574,8 @@ export function usePracticeSession(
     midi.activeOverrides,
     midi.groupInclusionOverrides,
     subdivisionMode,
+    targetPreset,
+    targetPresetConfig,
     adaptivePlacement,
     terminology,
     rollingWindowSec,
@@ -613,6 +643,7 @@ export function usePracticeSession(
       },
       midiArrivalDeltaMs: summarizeDeltas(allArrivalDeltas),
       practice: {
+        targetPreset,
         subdivisionMode,
         adaptivePlacement,
         countInEnabled,
@@ -697,10 +728,14 @@ export function usePracticeSession(
     recordedHits,
     showLiveNotation,
     subdivisionMode,
+    targetPreset,
     adaptivePlacement,
   ]);
 
   return {
+    targetPreset,
+    setTargetPreset,
+    targetPresetConfig,
     subdivisionMode,
     setSubdivisionMode,
     adaptivePlacement,

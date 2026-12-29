@@ -20,6 +20,9 @@ export interface LiveNotationStripProps {
   readonly isRunning: boolean;
   readonly isCountingIn: boolean;
   readonly driftTolerant?: boolean;
+  readonly onTimeHalfWidthMs?: number;
+  readonly outlierThresholdMs?: number;
+  readonly outlierPctThreshold?: number;
   readonly getTakeBeatAtTimeMs: (perfMs: number) => LiveNotationBeatSnapshot;
   readonly fallbackBpm: number;
 }
@@ -66,6 +69,9 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
   isRunning,
   isCountingIn,
   driftTolerant = true,
+  onTimeHalfWidthMs = 10,
+  outlierThresholdMs,
+  outlierPctThreshold,
   getTakeBeatAtTimeMs,
   fallbackBpm,
 }: LiveNotationStripProps) {
@@ -155,7 +161,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
     return () => clearInterval(id);
   }, [isRunning]);
 
-  const cacheKey = `${takeId}:${timeSignature.numerator}/${timeSignature.denominator}:${subdivision}:${driftTolerant ? 'dt' : 'raw'}`;
+  const cacheKey = `${takeId}:${timeSignature.numerator}/${timeSignature.denominator}:${subdivision}:${driftTolerant ? 'dt' : 'raw'}:${onTimeHalfWidthMs}:${outlierThresholdMs ?? ''}:${outlierPctThreshold ?? ''}`;
   if (cacheKeyRef.current !== cacheKey) {
     cacheKeyRef.current = cacheKey;
     frozenCacheRef.current.clear();
@@ -196,6 +202,9 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
         beatDurationMs,
         isRunning,
         driftTolerant,
+        onTimeHalfWidthMs,
+        outlierThresholdMs,
+        outlierPctThreshold,
         startBarOverride: manualStartBar,
       },
       frozenCacheRef.current,
@@ -213,6 +222,9 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
     isCountingIn,
     isRunning,
     manualStartBar,
+    onTimeHalfWidthMs,
+    outlierPctThreshold,
+    outlierThresholdMs,
     subdivision,
     throttledHits,
     timeSignature,
@@ -494,7 +506,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
                 </thead>
                 <tbody>
                   {inspectedBarHits.map((qHit, idx) => {
-                    const zone = classifyTimingZone(qHit.errorMs, 10);
+                    const zone = classifyTimingZone(qHit.errorMs, onTimeHalfWidthMs);
                     const errClass =
                       zone === 'early'
                         ? styles.errEarly

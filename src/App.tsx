@@ -228,6 +228,8 @@ export function App() {
           history={history}
           midi={midi}
           terminology={practice.terminology}
+          targetPreset={practice.targetPreset}
+          onChangeTargetPreset={practice.setTargetPreset}
           adaptivePlacement={practice.adaptivePlacement}
           onChangeAdaptivePlacement={practice.setAdaptivePlacement}
           requestedTakeId={route.kind === 'history-take' ? route.takeId : null}

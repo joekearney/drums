@@ -32,6 +32,14 @@ export {
   type PhaseUnwrapOptions,
 } from './phaseUnwrap';
 export {
+  DEFAULT_TIMING_TARGET_PRESET_ID,
+  TIMING_TARGET_PRESETS,
+  getTimingTargetPreset,
+  isTimingTargetPresetId,
+  type TimingTargetPreset,
+  type TimingTargetPresetId,
+} from './targetPresets';
+export {
   DRIFT_MIN_BAR_HITS,
   DRIFT_MIN_MULTI_BAR_DELTA_MS,
   DRIFT_MIN_RATE_MS_PER_BAR,
@@ -45,6 +53,7 @@ export {
   computeLiveDrift,
   detectDriftSegments,
   type DriftCompensationOptions,
+  type LiveDriftOptions,
 } from './driftAnalysis';
 export {
   SEXTUPLET_MAX_PCT_RMS,
@@ -68,6 +77,7 @@ export {
   computeDriftByBar,
   computeMusicalBoundaries,
   computeNiceAxisTicks,
+  computePctWithinMs,
   computeTimingStats,
   getSubdivisionLabel,
   trimHitsToRecentWindow,

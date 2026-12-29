@@ -1,6 +1,11 @@
 import type { ClickSubdivision, ClockMode, TimeSignature } from '../clock';
 import type { GroupInclusionOverrides, KitOverrideMap, KitProfile } from '../kit';
-import type { NoteTerminology, SubdivisionGrid, SubdivisionMode } from '../timing';
+import type {
+  NoteTerminology,
+  SubdivisionGrid,
+  SubdivisionMode,
+  TimingTargetPresetId,
+} from '../timing';
 
 export const SESSION_SCHEMA_VERSION = 1 as const;
 
@@ -101,6 +106,7 @@ export interface StoredKitPreferences {
 
 export interface StoredPracticePreferences {
   readonly schemaVersion: 1;
+  readonly targetPreset: TimingTargetPresetId;
   readonly subdivisionMode: SubdivisionMode;
   readonly adaptivePlacement: boolean;
   readonly countInEnabled: boolean;

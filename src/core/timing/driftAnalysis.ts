@@ -4,7 +4,12 @@ import {
   DEFAULT_OUTLIER_THRESHOLD_MS,
   normalizeZero,
 } from './quantizer';
-import { DEFAULT_HISTOGRAM_RANGE_PCT, buildTimingHistogram, computeTimingStats } from './stats';
+import {
+  DEFAULT_HISTOGRAM_RANGE_PCT,
+  buildTimingHistogram,
+  computePctWithinMs,
+  computeTimingStats,
+} from './stats';
 import type {
   DriftCompensationSummary,
   DriftDirection,
@@ -30,8 +35,17 @@ const MAX_BAR_GAP = 2;
 export interface DriftCompensationOptions {
   readonly beatsPerBar?: number;
   readonly outlierThresholdMs?: number;
+  readonly outlierPctThreshold?: number;
+  readonly onTimeHalfWidthMs?: number;
+  readonly onTimeHalfWidthPct?: number;
+  readonly pocketTargetMs?: number;
   readonly histogramRangeMs?: number;
   readonly histogramBinWidthMs?: number;
+}
+
+export interface LiveDriftOptions {
+  readonly steadyMsPerBar?: number;
+  readonly steadyBpm?: number;
 }
 
 function medianOf(values: readonly number[]): number {
@@ -245,6 +259,8 @@ export function computeDriftCompensation(
       ? options.beatsPerBar
       : DEFAULT_BEATS_PER_BAR;
   const outlierThresholdMs = options?.outlierThresholdMs ?? DEFAULT_OUTLIER_THRESHOLD_MS;
+  const outlierPctThreshold = options?.outlierPctThreshold ?? DEFAULT_OUTLIER_PCT_THRESHOLD;
+  const pocketTargetMs = options?.pocketTargetMs ?? 10;
 
   const barHits = hits.filter((h) => h.barIndex >= 0);
   const mainHits = barHits.length > 0 ? barHits : hits;
@@ -270,8 +286,7 @@ export function computeDriftCompensation(
       q.subdivisionDurationMs > 0 ? (compErrorMs / q.subdivisionDurationMs) * 100 : 0,
     );
     const isOutlier =
-      Math.abs(compErrorMs) > outlierThresholdMs ||
-      Math.abs(compErrorPct) >= DEFAULT_OUTLIER_PCT_THRESHOLD;
+      Math.abs(compErrorMs) > outlierThresholdMs || Math.abs(compErrorPct) >= outlierPctThreshold;
 
     return {
       ...q,
@@ -288,6 +303,7 @@ export function computeDriftCompensation(
     unit: 'ms',
     range: options?.histogramRangeMs,
     binWidth: options?.histogramBinWidthMs,
+    onTimeHalfWidth: options?.onTimeHalfWidthMs,
   });
 
   let maxAbsCompPct = 0;
@@ -301,9 +317,12 @@ export function computeDriftCompensation(
   const compensatedHistogramPct = buildTimingHistogram(compensatedHits, {
     unit: 'pct',
     range: compPctRange,
+    onTimeHalfWidth: options?.onTimeHalfWidthPct,
   });
 
   const stdDevReductionMs = normalizeZero(rawStats.stdDevMs - compensatedStats.stdDevMs);
+  const rawPocketPct = computePctWithinMs(mainHits, pocketTargetMs);
+  const compPocketPct = computePctWithinMs(compensatedHits, pocketTargetMs);
   const within10msGainPct = normalizeZero(compensatedStats.pctWithin10ms - rawStats.pctWithin10ms);
   const segments = detectDriftSegments(mainHits, driftByBar, safeBeatsPerBar);
   const unwrappedHitCount = hits.reduce(
@@ -329,7 +348,7 @@ export function computeDriftCompensation(
 
   if (hasSignificantDrift && rawStats.count >= 6) {
     insights.push(
-      `Compensating for bar-to-bar drift tightens your internal pocket: std dev drops ${rawStats.stdDevMs.toFixed(1)} → ${compensatedStats.stdDevMs.toFixed(1)} ms, IQR ${rawStats.iqrMs.toFixed(1)} → ${compensatedStats.iqrMs.toFixed(1)} ms, and ±10 ms rises ${Math.round(rawStats.pctWithin10ms)}% → ${Math.round(compensatedStats.pctWithin10ms)}%.`,
+      `Compensating for bar-to-bar drift tightens your internal pocket: std dev drops ${rawStats.stdDevMs.toFixed(1)} → ${compensatedStats.stdDevMs.toFixed(1)} ms, IQR ${rawStats.iqrMs.toFixed(1)} → ${compensatedStats.iqrMs.toFixed(1)} ms, and ±${pocketTargetMs} ms rises ${Math.round(rawPocketPct)}% → ${Math.round(compPocketPct)}%.`,
     );
   } else if (
     anchors.length >= 2 &&
@@ -375,9 +394,12 @@ export function computeDriftCompensation(
 export function computeLiveDrift(
   hits: readonly QuantizedHit[],
   beatsPerBar = DEFAULT_BEATS_PER_BAR,
+  options?: LiveDriftOptions,
 ): LiveDriftMetrics {
   const safeBeatsPerBar =
     Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : DEFAULT_BEATS_PER_BAR;
+  const steadyMsPerBar = options?.steadyMsPerBar ?? LIVE_DRIFT_STEADY_MS_PER_BAR;
+  const steadyBpm = options?.steadyBpm ?? LIVE_DRIFT_STEADY_BPM;
 
   const usable = hits.filter((h) => h.barIndex >= 0);
   const list = usable.length > 0 ? usable : hits;
@@ -467,9 +489,7 @@ export function computeLiveDrift(
   const effectiveBpm = actualBarMs > 0 ? nominalBpm * (barDurationMs / actualBarMs) : nominalBpm;
   const impliedBpmDelta = normalizeZero(effectiveBpm - nominalBpm);
 
-  const isSteady =
-    Math.abs(rateMsPerBar) < LIVE_DRIFT_STEADY_MS_PER_BAR &&
-    Math.abs(impliedBpmDelta) < LIVE_DRIFT_STEADY_BPM;
+  const isSteady = Math.abs(rateMsPerBar) < steadyMsPerBar && Math.abs(impliedBpmDelta) < steadyBpm;
   const status: LiveDriftStatus = isSteady ? 'steady' : rateMsPerBar < 0 ? 'rushing' : 'dragging';
 
   return {

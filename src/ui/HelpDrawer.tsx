@@ -103,6 +103,18 @@ export function HelpDrawer({ onClose }: HelpDrawerProps) {
             </li>
             <li className={styles.item}>
               <span className={styles.itemText}>
+                <span className={styles.itemTitle}>
+                  Target level (Beginner / Standard / Studio)
+                </span>
+                <span className={styles.itemDesc}>
+                  First option in Options. Adjusts green pocket bands, outlier limits, and drift
+                  tolerance without changing your raw recordings. Beginner simplifies live tiles to
+                  Ahead / On / Behind feel, Within ±25 ms, and Steady / Speeding up / Slowing down.
+                </span>
+              </span>
+            </li>
+            <li className={styles.item}>
+              <span className={styles.itemText}>
                 <span className={styles.itemTitle}>Headline metrics</span>
                 <span className={styles.itemDesc}>
                   Median shows whether you sit ahead (−) or behind (+) the click. Std dev measures

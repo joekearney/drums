@@ -1,4 +1,4 @@
-import { classifyTimingZone } from '../core/timing';
+import { classifyTimingZone, computePctWithinMs } from '../core/timing';
 import type { ClockControllerState } from '../app/useClock';
 import type { PracticeSessionState } from '../app/usePracticeSession';
 import type { TakeSimulationState } from '../app/useTakeSimulation';
@@ -42,9 +42,10 @@ export function ClockControlBar({
   onOpenDemoSimulation,
 }: ClockControlBarProps) {
   const { stats } = practice.analysis;
-  const { liveDrift } = practice;
+  const { liveDrift, targetPresetConfig: preset } = practice;
   const hasHits = stats.count > 0;
-  const medianZone = hasHits ? classifyTimingZone(stats.medianMs) : null;
+  const pocketPct = hasHits ? computePctWithinMs(practice.analysis.hits, preset.pocketTargetMs) : 0;
+  const medianZone = hasHits ? classifyTimingZone(stats.medianMs, preset.onTimeHalfWidthMs) : null;
   const medianToneClass =
     medianZone === 'early'
       ? styles.toneEarly
@@ -297,6 +298,64 @@ export function ClockControlBar({
         <div className={styles.metricsZone}>
           {practice.isCountingIn ? (
             <span className={styles.countInBadge}>Count-in…</span>
+          ) : preset.simplifiedLiveDisplay ? (
+            <>
+              <div
+                className={styles.metricBlock}
+                title={
+                  hasHits
+                    ? `Median ${formatSignedNum(stats.medianMs)} ms (±${preset.onTimeHalfWidthMs} ms pocket)`
+                    : `Target pocket: ±${preset.onTimeHalfWidthMs} ms`
+                }
+              >
+                <span className={styles.metricLabel}>Feel</span>
+                {hasHits ? (
+                  <span className={`${styles.metricWord} ${medianToneClass ?? ''}`}>
+                    {medianZone === 'early' ? 'Ahead' : medianZone === 'late' ? 'Behind' : 'On'}
+                  </span>
+                ) : (
+                  <span className={`${styles.metricValue} ${styles.toneIdle}`}>—</span>
+                )}
+              </div>
+              <div className={styles.metricBlock}>
+                <span className={styles.metricLabel}>Within ±{preset.pocketTargetMs} ms</span>
+                <span className={`${styles.metricValue} ${hasHits ? '' : styles.toneIdle}`}>
+                  {hasHits ? (
+                    <>
+                      {Math.round(pocketPct)}
+                      <span className={styles.metricUnit}>%</span>
+                    </>
+                  ) : (
+                    '—'
+                  )}
+                </span>
+              </div>
+              <div
+                className={styles.metricBlock}
+                title={
+                  liveDrift.status === 'insufficient'
+                    ? 'Play at least 2 bars (8+ hits) to check tempo stability'
+                    : `${formatSignedBpmDelta(liveDrift.impliedBpmDelta)} bpm (${formatSignedNum(
+                        liveDrift.rateMsPerBar,
+                      )} ms/bar)`
+                }
+              >
+                <span className={styles.metricLabel}>Drift</span>
+                {liveDrift.status === 'insufficient' ? (
+                  <span className={`${styles.metricValue} ${styles.toneIdle}`}>—</span>
+                ) : liveDrift.status === 'steady' ? (
+                  <span className={`${styles.metricWord} ${styles.toneOnTime}`}>Steady</span>
+                ) : liveDrift.status === 'rushing' ? (
+                  <span className={`${styles.metricWordCompact} ${styles.toneEarly}`}>
+                    Speeding up
+                  </span>
+                ) : (
+                  <span className={`${styles.metricWordCompact} ${styles.toneLate}`}>
+                    Slowing down
+                  </span>
+                )}
+              </div>
+            </>
           ) : (
             <>
               <div className={styles.metricBlock}>
@@ -326,11 +385,11 @@ export function ClockControlBar({
                 </span>
               </div>
               <div className={styles.metricBlock}>
-                <span className={styles.metricLabel}>Within ±10 ms</span>
+                <span className={styles.metricLabel}>Within ±{preset.pocketTargetMs} ms</span>
                 <span className={`${styles.metricValue} ${hasHits ? '' : styles.toneIdle}`}>
                   {hasHits ? (
                     <>
-                      {Math.round(stats.pctWithin10ms)}
+                      {Math.round(pocketPct)}
                       <span className={styles.metricUnit}>%</span>
                     </>
                   ) : (

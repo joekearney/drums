@@ -18,6 +18,7 @@ export function quantizeHit(
   subdivision: SubdivisionGrid,
   beatsPerBar = DEFAULT_BEATS_PER_BAR,
   outlierThresholdMs = DEFAULT_OUTLIER_THRESHOLD_MS,
+  outlierPctThreshold = DEFAULT_OUTLIER_PCT_THRESHOLD,
 ): QuantizedHit {
   const safeBpm = Number.isFinite(hit.bpmAtHit) && hit.bpmAtHit > 0 ? hit.bpmAtHit : 120;
   const safeBeatsPerBar =
@@ -33,7 +34,7 @@ export function quantizeHit(
   const barIndex = Math.floor(gridBeatPosition / safeBeatsPerBar);
   const isOutlier =
     Math.abs(errorMs) > outlierThresholdMs ||
-    Math.abs(errorPctOfSubdivision) >= DEFAULT_OUTLIER_PCT_THRESHOLD;
+    Math.abs(errorPctOfSubdivision) >= outlierPctThreshold;
 
   return {
     hit,
@@ -54,6 +55,9 @@ export function quantizeHits(
   subdivision: SubdivisionGrid,
   beatsPerBar = DEFAULT_BEATS_PER_BAR,
   outlierThresholdMs = DEFAULT_OUTLIER_THRESHOLD_MS,
+  outlierPctThreshold = DEFAULT_OUTLIER_PCT_THRESHOLD,
 ): QuantizedHit[] {
-  return hits.map((hit) => quantizeHit(hit, subdivision, beatsPerBar, outlierThresholdMs));
+  return hits.map((hit) =>
+    quantizeHit(hit, subdivision, beatsPerBar, outlierThresholdMs, outlierPctThreshold),
+  );
 }

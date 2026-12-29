@@ -1,6 +1,7 @@
 import { unwrapQuantizedHits } from './phaseUnwrap';
 import {
   DEFAULT_BEATS_PER_BAR,
+  DEFAULT_OUTLIER_PCT_THRESHOLD,
   DEFAULT_OUTLIER_THRESHOLD_MS,
   normalizeZero,
   quantizeHits,
@@ -94,6 +95,18 @@ export function classifyTimingZone(value: number, onTimeHalfWidth = ON_TIME_ZONE
   return value < 0 ? 'early' : 'late';
 }
 
+export function computePctWithinMs(hits: readonly QuantizedHit[], thresholdMs: number): number {
+  const count = hits.length;
+  if (count === 0) return 0;
+  let within = 0;
+  for (const h of hits) {
+    if (Math.abs(h.errorMs) <= thresholdMs) {
+      within += 1;
+    }
+  }
+  return (within / count) * 100;
+}
+
 export function computeTimingStats(hits: readonly QuantizedHit[]): TimingStats {
   const count = hits.length;
   if (count === 0) {
@@ -152,6 +165,7 @@ export interface BuildHistogramOptions {
   readonly unit?: 'ms' | 'pct';
   readonly range?: number;
   readonly binWidth?: number;
+  readonly onTimeHalfWidth?: number;
 }
 
 export function buildTimingHistogram(
@@ -162,7 +176,8 @@ export function buildTimingHistogram(
   const defaultRange = unit === 'pct' ? DEFAULT_HISTOGRAM_RANGE_PCT : DEFAULT_HISTOGRAM_RANGE_MS;
   const defaultBinWidth =
     unit === 'pct' ? DEFAULT_HISTOGRAM_BIN_WIDTH_PCT : DEFAULT_HISTOGRAM_BIN_WIDTH_MS;
-  const onTimeHalfWidth = unit === 'pct' ? ON_TIME_ZONE_PCT : ON_TIME_ZONE_MS;
+  const onTimeHalfWidth =
+    options?.onTimeHalfWidth ?? (unit === 'pct' ? ON_TIME_ZONE_PCT : ON_TIME_ZONE_MS);
 
   const requestedRange =
     options?.range !== undefined && Number.isFinite(options.range) && options.range > 0
@@ -468,13 +483,17 @@ export function computeMusicalBoundaries(
 export function buildTimingAnalysisFromQuantized(
   quantized: readonly QuantizedHit[],
   detection: SubdivisionDetectionResult,
-  options?: Pick<QuantizeOptions, 'histogramRangeMs' | 'histogramBinWidthMs'>,
+  options?: Pick<
+    QuantizeOptions,
+    'histogramRangeMs' | 'histogramBinWidthMs' | 'onTimeHalfWidthMs' | 'onTimeHalfWidthPct'
+  >,
 ): TimingAnalysis {
   const stats = computeTimingStats(quantized);
   const histogramMs = buildTimingHistogram(quantized, {
     unit: 'ms',
     range: options?.histogramRangeMs,
     binWidth: options?.histogramBinWidthMs,
+    onTimeHalfWidth: options?.onTimeHalfWidthMs,
   });
 
   let maxAbsPct = 0;
@@ -488,6 +507,7 @@ export function buildTimingAnalysisFromQuantized(
   const histogramPct = buildTimingHistogram(quantized, {
     unit: 'pct',
     range: pctRange,
+    onTimeHalfWidth: options?.onTimeHalfWidthPct,
   });
   const driftByBar = computeDriftByBar(quantized);
 
@@ -508,12 +528,19 @@ export function analyzeTimingHits(
   const mode = options?.subdivisionMode ?? 'auto';
   const beatsPerBar = options?.beatsPerBar ?? DEFAULT_BEATS_PER_BAR;
   const outlierThresholdMs = options?.outlierThresholdMs ?? DEFAULT_OUTLIER_THRESHOLD_MS;
+  const outlierPctThreshold = options?.outlierPctThreshold ?? DEFAULT_OUTLIER_PCT_THRESHOLD;
   const adaptivePlacement = options?.adaptivePlacement ?? true;
 
   const detection = detectSubdivision(hits, mode);
-  const rawQuantized = quantizeHits(hits, detection.subdivision, beatsPerBar, outlierThresholdMs);
+  const rawQuantized = quantizeHits(
+    hits,
+    detection.subdivision,
+    beatsPerBar,
+    outlierThresholdMs,
+    outlierPctThreshold,
+  );
   const quantized = adaptivePlacement
-    ? unwrapQuantizedHits(rawQuantized, { beatsPerBar, outlierThresholdMs })
+    ? unwrapQuantizedHits(rawQuantized, { beatsPerBar, outlierThresholdMs, outlierPctThreshold })
     : rawQuantized;
 
   return buildTimingAnalysisFromQuantized(quantized, detection, options);

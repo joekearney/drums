@@ -5,7 +5,7 @@ import {
   type ClockMode,
 } from '../core/clock';
 import { findPreferredDrumPort } from '../core/midi';
-import { getSubdivisionLabel, type SubdivisionMode } from '../core/timing';
+import { TIMING_TARGET_PRESETS, getSubdivisionLabel, type SubdivisionMode } from '../core/timing';
 import type { ClockControllerState } from '../app/useClock';
 import type { MidiSessionState } from '../app/useMidiSession';
 import type { PracticeSessionState } from '../app/usePracticeSession';
@@ -67,6 +67,33 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
       </div>
 
       <div className={styles.sectionsGrid}>
+        {/* First entry: Skill-level target preset */}
+        <div className={`${styles.section} ${styles.sectionFull}`}>
+          <h3 className={styles.sectionHeading}>Target level</h3>
+          <div className={styles.row}>
+            <div className={styles.labelGroup}>
+              <span className={styles.label}>Timing target</span>
+              <span className={styles.hint}>{practice.targetPresetConfig.description}</span>
+            </div>
+            <div className={styles.segmented} role="group" aria-label="Timing target level">
+              {TIMING_TARGET_PRESETS.map((preset) => {
+                const selected = practice.targetPreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => practice.setTargetPreset(preset.id)}
+                    className={`${styles.segBtn} ${selected ? styles.segBtnActive : ''}`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
         {/* Section 1: Metronome */}
         <div className={styles.section}>
           <h3 className={styles.sectionHeading}>Metronome</h3>

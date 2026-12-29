@@ -33,6 +33,7 @@ export interface HitStripCanvasProps {
   readonly isRunning: boolean;
   readonly windowMs?: number;
   readonly rangeMs?: number;
+  readonly onTimeHalfWidthMs?: number;
   readonly boundaries?: readonly MusicalBoundary[];
   readonly getBeatAtTimeMs?: (perfMs: number) => HitStripBeatSnapshot | null;
   readonly fallbackBpm?: number;
@@ -80,6 +81,7 @@ function drawFrame(
   nowMs: number,
   windowMs: number,
   rangeMs: number,
+  onTimeHalfWidthMs: number,
   boundaries: readonly MusicalBoundary[],
   beatSnapshot: HitStripBeatSnapshot | null,
   fallbackBpm: number,
@@ -107,9 +109,9 @@ function drawFrame(
     return centerY - (clamped / rangeMs) * (plotHeight / 2);
   };
 
-  // Sweet-spot ±10 ms band.
-  const bandTop = yForError(Math.min(10, rangeMs));
-  const bandBottom = yForError(-Math.min(10, rangeMs));
+  // Sweet-spot pocket band.
+  const bandTop = yForError(Math.min(onTimeHalfWidthMs, rangeMs));
+  const bandBottom = yForError(-Math.min(onTimeHalfWidthMs, rangeMs));
   ctx.fillStyle = palette.timingBand;
   ctx.fillRect(plotLeft, bandTop, plotWidth, bandBottom - bandTop);
 
@@ -325,6 +327,7 @@ export function HitStripCanvas({
   isRunning,
   windowMs = DEFAULT_WINDOW_MS,
   rangeMs = DEFAULT_RANGE_MS,
+  onTimeHalfWidthMs = 10,
   boundaries = [],
   getBeatAtTimeMs,
   fallbackBpm = 120,
@@ -408,6 +411,7 @@ export function HitStripCanvas({
         nowMs,
         windowMs,
         rangeMs,
+        onTimeHalfWidthMs,
         boundariesRef.current,
         beatSnapshot,
         fallbackBpm,
@@ -462,6 +466,7 @@ export function HitStripCanvas({
             nowMs,
             windowMs,
             rangeMs,
+            onTimeHalfWidthMs,
             boundariesRef.current,
             beatSnapshot,
             fallbackBpm,
@@ -486,6 +491,7 @@ export function HitStripCanvas({
     isRunning,
     windowMs,
     rangeMs,
+    onTimeHalfWidthMs,
     boundaries,
     fallbackBpm,
     fallbackBeatsPerBar,
@@ -520,7 +526,9 @@ export function HitStripCanvas({
     setPinned((prev) => (prev?.point.id === nearest.point.id ? null : nearest));
   }, []);
 
-  const readoutZone = lastHitReadout ? classifyTimingZone(lastHitReadout.errorMs) : null;
+  const readoutZone = lastHitReadout
+    ? classifyTimingZone(lastHitReadout.errorMs, onTimeHalfWidthMs)
+    : null;
   const readoutToneClass =
     readoutZone === 'early'
       ? styles.readoutEarly

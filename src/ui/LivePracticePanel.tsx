@@ -18,7 +18,13 @@ export function LivePracticePanel({
   practice,
   isTakeSaved = false,
 }: LivePracticePanelProps) {
-  const { analysis, lastQuantizedHit, stripPoints, terminology } = practice;
+  const {
+    analysis,
+    lastQuantizedHit,
+    stripPoints,
+    terminology,
+    targetPresetConfig: preset,
+  } = practice;
   const { stats, detection, histogramMs } = analysis;
   const hasHits = stats.count > 0;
   const detectedLabel = getSubdivisionLabel(detection.subdivision, terminology);
@@ -43,6 +49,7 @@ export function LivePracticePanel({
           points={stripPoints}
           isRunning={clock.isRunning}
           rangeMs={practice.chartRangeMs}
+          onTimeHalfWidthMs={preset.onTimeHalfWidthMs}
           boundaries={practice.musicalBoundaries}
           getBeatAtTimeMs={getBeatAtTimeMs}
           fallbackBpm={clock.bpm}
@@ -71,13 +78,20 @@ export function LivePracticePanel({
           isRunning={clock.isRunning}
           isCountingIn={practice.isCountingIn}
           driftTolerant={practice.adaptivePlacement}
+          onTimeHalfWidthMs={preset.onTimeHalfWidthMs}
+          outlierThresholdMs={preset.outlierThresholdMs}
+          outlierPctThreshold={preset.outlierPctThreshold}
           getTakeBeatAtTimeMs={practice.getTakeBeatAtTimeMs}
           fallbackBpm={clock.bpm}
         />
       )}
 
       <div className={styles.histBlock}>
-        <TimingHistogramSvg data={histogramMs} boundaries={practice.musicalBoundaries} />
+        <TimingHistogramSvg
+          data={histogramMs}
+          boundaries={practice.musicalBoundaries}
+          onTimeHalfWidth={preset.onTimeHalfWidthMs}
+        />
         <div className={styles.footer}>
           <span>
             Outliers{' '}

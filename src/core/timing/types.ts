@@ -181,6 +181,9 @@ export interface QuantizeOptions {
   readonly subdivisionMode?: SubdivisionMode;
   readonly beatsPerBar?: number;
   readonly outlierThresholdMs?: number;
+  readonly outlierPctThreshold?: number;
+  readonly onTimeHalfWidthMs?: number;
+  readonly onTimeHalfWidthPct?: number;
   readonly histogramRangeMs?: number;
   readonly histogramBinWidthMs?: number;
   readonly adaptivePlacement?: boolean;
