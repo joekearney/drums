@@ -14,6 +14,8 @@ Before planning or editing code, read these living documents:
 6. [docs/STANDALONE_DESKTOP.md](docs/STANDALONE_DESKTOP.md) — macOS desktop app plan of record (single-repo Tauri v2 + `crates/drums-engine/` CoreAudio/CoreMIDI on shared `mach_absolute_time`, location-independent HTTP `MediaStemService`, Desktop M1–M3 roadmap, and Scarlett 16i16 Focusrite Control 2 setup).
 7. [docs/NOTATION.md](docs/NOTATION.md) — Played-rhythm drum notation design (VexFlow v5 + Leland SMuFL, pure bitmask speller, `[unknown]` fallbacks; Post-Take M10a & Live-ish M10b implemented, MusicXML M10c planned).
 8. [docs/ADAPTIVE_PLACEMENT.md](docs/ADAPTIVE_PLACEMENT.md) — Adaptive phase-continuous beat placement (3-state Viterbi DP), drift-tolerant notation gating, tempo-drift segment detection & drift-compensated pocket analysis, bug fixes, and `DEMO_TAKE` empirical results.
+9. [docs/DRUMLESS_AND_BEATMAP.md](docs/DRUMLESS_AND_BEATMAP.md) — Empirical research & architecture reference for Apple Silicon GPU stem extraction (`soxr_hq` + `BS-Roformer-SW native_fp16`), `Beat This!` + `Drift-Guard` beat mapping, Click Approval UX, `BeatMapV1`, and Phase B Gen10 `DrumsHub` / Plex design.
+10. [docs/DRUMLESS_IMPLEMENTATION_PLAN.md](docs/DRUMLESS_IMPLEMENTATION_PLAN.md) — Handoff-ready Phase A implementation plan (`I1`–`I6`, local macOS only, no Gen10/Plex yet).
 
 ## Mandatory Documentation Maintenance
 
