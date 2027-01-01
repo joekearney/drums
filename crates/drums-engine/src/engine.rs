@@ -24,8 +24,18 @@ use crate::timeline::{
     BeatAccent, BeatTimeline, TempoSegment, TimeSignature, DEFAULT_BPM,
 };
 
-const START_LEAD_MS: f64 = 50.0;
+const START_LEAD_MS: f64 = 60.0;
+const REBASE_LEAD_MS: f64 = 25.0;
 const MAX_MONO_BLOCK_FRAMES: usize = 4096;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClockStartResult {
+    pub start_engine_ms: f64,
+    pub sample_rate: f64,
+    pub hardware_latency_ms: f64,
+    pub routing: BusRouteResolution,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -124,6 +134,7 @@ pub enum ClockIpcEvent {
 
 enum RtCommand {
     Start {
+        start_engine_ms: f64,
         bpm: f64,
         time_signature: TimeSignature,
         subdivision: u8,
@@ -183,6 +194,7 @@ struct RtRenderState {
     synth: ClickSynthState,
     running: bool,
     pending_start: bool,
+    planned_start_engine_ms: f64,
     bpm: f64,
     time_signature: TimeSignature,
     subdivision: u8,
@@ -206,6 +218,7 @@ impl RtRenderState {
             synth: ClickSynthState::new(),
             running: false,
             pending_start: false,
+            planned_start_engine_ms: 0.0,
             bpm: DEFAULT_BPM,
             time_signature: TimeSignature::default(),
             subdivision: 1,
@@ -242,6 +255,7 @@ impl RtRenderState {
         while let Some(cmd) = queues.cmd_tx.pop() {
             match cmd {
                 RtCommand::Start {
+                    start_engine_ms,
                     bpm,
                     time_signature,
                     subdivision,
@@ -251,6 +265,7 @@ impl RtRenderState {
                     manual_offset_ms,
                     assignment,
                 } => {
+                    self.planned_start_engine_ms = start_engine_ms;
                     self.bpm = clamp_bpm(bpm);
                     self.time_signature = time_signature.sanitized();
                     self.subdivision = clamp_subdivision(subdivision);
@@ -317,7 +332,11 @@ impl RtRenderState {
 
         if self.pending_start {
             self.pending_start = false;
-            let start_engine_ms = buf_start_engine_ms + START_LEAD_MS;
+            let start_engine_ms = if self.planned_start_engine_ms >= buf_start_engine_ms {
+                self.planned_start_engine_ms
+            } else {
+                buf_start_engine_ms + REBASE_LEAD_MS
+            };
             self.timeline
                 .start(start_engine_ms, self.bpm, self.time_signature);
             self.running = true;
@@ -903,7 +922,7 @@ impl DrumsEngine {
         Ok(())
     }
 
-    pub fn clock_start(&self) -> Result<BusRouteResolution, String> {
+    pub fn clock_start(&self) -> Result<ClockStartResult, String> {
         let devices = list_audio_devices();
         let (routing, cfg) = {
             let mut a = self.audio.lock().map_err(|_| "Audio lock poisoned".to_string())?;
@@ -932,8 +951,10 @@ impl DrumsEngine {
         )?;
         let sample_rate = stream.sample_rate;
         let hardware_latency_ms = stream.hardware_latency_ms;
+        let start_engine_ms = self.timebase.now_engine_ms() + START_LEAD_MS;
 
         let _ = queues.cmd_tx.push(RtCommand::Start {
+            start_engine_ms,
             bpm: cfg.0,
             time_signature: cfg.1,
             subdivision: cfg.2,
@@ -950,12 +971,18 @@ impl DrumsEngine {
             a.control.transient_test_tone = false;
             a.control.sample_rate = Some(sample_rate);
             a.control.hardware_latency_ms = hardware_latency_ms;
+            a.control.timeline_start_engine_ms = Some(start_engine_ms);
             a.queues = Some(queues);
             a.stream.replace(stream)
         };
         drop(old_stream);
 
-        Ok(routing)
+        Ok(ClockStartResult {
+            start_engine_ms,
+            sample_rate,
+            hardware_latency_ms,
+            routing,
+        })
     }
 
     pub fn clock_stop(&self) {
@@ -1108,7 +1135,9 @@ impl DrumsEngine {
             self.timebase,
             routing.resolved_assignment,
         )?;
+        let start_engine_ms = self.timebase.now_engine_ms() + START_LEAD_MS;
         let _ = queues.cmd_tx.push(RtCommand::Start {
+            start_engine_ms,
             bpm: cfg.0,
             time_signature: cfg.1,
             subdivision: cfg.2,
@@ -1122,6 +1151,7 @@ impl DrumsEngine {
             let mut a = self.audio.lock().map_err(|_| "Audio lock poisoned".to_string())?;
             a.control.sample_rate = Some(stream.sample_rate);
             a.control.hardware_latency_ms = stream.hardware_latency_ms;
+            a.control.timeline_start_engine_ms = Some(start_engine_ms);
             a.queues = Some(queues);
             a.stream.replace(stream)
         };
@@ -1206,7 +1236,9 @@ fn handle_audio_devices_changed(audio_arc: &Arc<Mutex<AudioState>>, timebase: Ma
 
     if let Some((dev_id, assign, bpm, ts, sub, accent, vol, muted, off)) = reopen_info {
         if let Ok((stream, queues)) = open_audio_stream(&dev_id, timebase, assign) {
+            let start_engine_ms = timebase.now_engine_ms() + START_LEAD_MS;
             let _ = queues.cmd_tx.push(RtCommand::Start {
+                start_engine_ms,
                 bpm,
                 time_signature: ts,
                 subdivision: sub,
@@ -1219,6 +1251,7 @@ fn handle_audio_devices_changed(audio_arc: &Arc<Mutex<AudioState>>, timebase: Ma
             let old = if let Ok(mut a) = audio_arc.lock() {
                 a.control.sample_rate = Some(stream.sample_rate);
                 a.control.hardware_latency_ms = stream.hardware_latency_ms;
+                a.control.timeline_start_engine_ms = Some(start_engine_ms);
                 a.queues = Some(queues);
                 a.stream.replace(stream)
             } else {

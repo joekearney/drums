@@ -7,6 +7,7 @@ import {
   type AudioOutputDeviceInfo,
   type BeatEvent,
   type BeatSnapshot,
+  type ClickChannelAssignment,
   type ClickSubdivision,
   type ClockDiagnostics,
   type ClockMode,
@@ -20,6 +21,8 @@ import { usePlatform } from '../platform';
 const PREFERRED_AUDIO_OUTPUT_PATTERN = /v51|roland/i;
 
 export interface ClockControllerState extends ClockState {
+  readonly isDesktop: boolean;
+  readonly multiChannelAudio: boolean;
   readonly lastBeatEvent: BeatEvent | null;
   readonly audioOutputs: readonly AudioOutputDeviceInfo[];
   readonly sinkError: string | null;
@@ -38,6 +41,11 @@ export interface ClockControllerState extends ClockState {
   readonly setMuted: (muted: boolean) => void;
   readonly setManualOffsetMs: (offsetMs: number) => void;
   readonly setSinkId: (sinkId: string) => Promise<void>;
+  readonly setClickChannelAssignment: (
+    deviceId: string,
+    assignment: ClickChannelAssignment,
+  ) => Promise<void>;
+  readonly playTestTone: () => Promise<void>;
   readonly refreshAudioOutputs: () => Promise<void>;
   readonly getBeatAtTimestamp: (tsMs: number) => BeatSnapshot;
   readonly getDiagnostics: () => ClockDiagnostics;
@@ -72,6 +80,9 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
   const [clockMode, setClockModeState] = useState<ClockMode>(initialPrefs.clockMode);
   const [midiOutputId, setMidiOutputIdState] = useState<string>(initialPrefs.midiOutputId);
   const [savedBpm, setSavedBpm] = useState<number>(initialPrefs.bpm);
+  const [clickChannelMappings, setClickChannelMappings] = useState<
+    Readonly<Record<string, ClickChannelAssignment>>
+  >(initialPrefs.clickChannelMappings ?? {});
 
   const settingsRef = useRef({
     bpm: initialPrefs.bpm,
@@ -83,6 +94,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     manualOffsetMs: initialPrefs.manualOffsetMs,
     sinkId: initialPrefs.sinkId,
     midiOutputId: initialPrefs.midiOutputId,
+    clickChannelMappings: initialPrefs.clickChannelMappings ?? {},
   });
 
   const clockRef = useRef<ClockSource | null>(null);
@@ -149,6 +161,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
         muted: s.muted,
         manualOffsetMs: s.manualOffsetMs,
         sinkId: s.sinkId,
+        clickChannelMappings: s.clickChannelMappings,
       });
     }
 
@@ -176,6 +189,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
   }, [clockMode, platform, transport]);
 
   useEffect(() => {
+    const hasMappings = Object.keys(clickChannelMappings).length > 0;
     platform.settings.saveClockPreferences({
       schemaVersion: 1,
       clockMode,
@@ -188,6 +202,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
       muted: state.muted,
       manualOffsetMs: state.manualOffsetMs,
       sinkId: state.sinkId,
+      ...(hasMappings ? { clickChannelMappings } : {}),
     });
   }, [
     platform.settings,
@@ -201,6 +216,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     state.muted,
     state.manualOffsetMs,
     state.sinkId,
+    clickChannelMappings,
   ]);
 
   const refreshAudioOutputs = useCallback(async () => {
@@ -363,6 +379,39 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     }
   }, []);
 
+  const setClickChannelAssignment = useCallback(
+    async (deviceId: string, assignment: ClickChannelAssignment) => {
+      const key = deviceId === '' ? 'default' : deviceId;
+      const nextMappings = { ...settingsRef.current.clickChannelMappings, [key]: assignment };
+      settingsRef.current.clickChannelMappings = nextMappings;
+      setClickChannelMappings(nextMappings);
+      const clock = clockRef.current;
+      if (!clock?.setClickChannelAssignment) {
+        return;
+      }
+      setSinkError(null);
+      try {
+        await clock.setClickChannelAssignment(deviceId, assignment);
+      } catch (err) {
+        setSinkError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
+
+  const playTestTone = useCallback(async () => {
+    const clock = clockRef.current;
+    if (!clock?.playTestTone) {
+      return;
+    }
+    setSinkError(null);
+    try {
+      await clock.playTestTone();
+    } catch (err) {
+      setSinkError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
   const getBeatAtTimestamp = useCallback((tsMs: number): BeatSnapshot => {
     const clock = clockRef.current;
     if (!clock) {
@@ -410,6 +459,8 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
 
   return {
     ...state,
+    isDesktop: platform.capabilities.kind === 'desktop',
+    multiChannelAudio: platform.capabilities.multiChannelAudio,
     lastBeatEvent,
     audioOutputs,
     sinkError,
@@ -428,6 +479,8 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     setMuted,
     setManualOffsetMs,
     setSinkId,
+    setClickChannelAssignment,
+    playTestTone,
     refreshAudioOutputs,
     getBeatAtTimestamp,
     getDiagnostics,

@@ -12,6 +12,7 @@ import {
   type BeatListener,
   type BeatSnapshot,
   type BpmChangeListener,
+  type ClickChannelAssignment,
   type ClickSubdivision,
   type ClockDiagnostics,
   type ClockMode,
@@ -61,6 +62,13 @@ export interface NativeBusRouteResolutionDto {
   readonly requestedAssignment: NativeChannelAssignmentDto;
   readonly resolvedAssignment: NativeChannelAssignmentDto;
   readonly fallbackReason: string | null;
+}
+
+export interface NativeClockStartResultDto {
+  readonly startEngineMs: number;
+  readonly sampleRate: number;
+  readonly hardwareLatencyMs: number;
+  readonly routing: NativeBusRouteResolutionDto;
 }
 
 export type NativeMidiIpcEvent =
@@ -327,6 +335,21 @@ export class TauriCoreMidiTransport implements MidiTransport {
   }
 }
 
+function toClickAssignment(dto: NativeChannelAssignmentDto): ClickChannelAssignment {
+  if (dto.mode === 'mono') {
+    return { mode: 'mono', channel: Math.max(0, Math.round(dto.channel ?? 0)) };
+  }
+  return {
+    mode: 'stereo',
+    left: Math.max(0, Math.round(dto.left ?? 0)),
+    right: Math.max(0, Math.round(dto.right ?? 1)),
+  };
+}
+
+function normalizeDeviceKey(deviceId: string): string {
+  return deviceId === '' ? 'default' : deviceId;
+}
+
 export class TauriCoreAudioClock implements ClockSource {
   readonly mode: ClockMode = 'web-audio';
 
@@ -353,6 +376,17 @@ export class TauriCoreAudioClock implements ClockSource {
   private lastStartPerfMs: number | null = null;
   private currentBar = 1;
   private currentBeatInBar = 1;
+  private clickChannelMappings: Record<string, ClickChannelAssignment>;
+  private clickChannelAssignment: ClickChannelAssignment = { mode: 'stereo', left: 0, right: 1 };
+  private resolvedClickChannelAssignment: ClickChannelAssignment = {
+    mode: 'stereo',
+    left: 0,
+    right: 1,
+  };
+  private resolvedAudioDeviceName: string | null = null;
+  private resolvedAudioDeviceChannelCount: number | null = null;
+  private audioRoutingFallbackReason: string | null = null;
+  private testTonePlaying = false;
   private subscribedPromise: Promise<void> | null = null;
 
   constructor(ipc: TauriIpcClient, clockBridge: ClockBridge, options?: AudioClockOptions) {
@@ -366,6 +400,12 @@ export class TauriCoreAudioClock implements ClockSource {
     this.muted = options?.muted ?? false;
     this.manualOffsetMs = options?.manualOffsetMs ?? 0;
     this.sinkId = options?.sinkId ?? '';
+    this.clickChannelMappings = { ...(options?.clickChannelMappings ?? {}) };
+    const savedInitial = this.clickChannelMappings[normalizeDeviceKey(this.sinkId)];
+    if (savedInitial) {
+      this.clickChannelAssignment = savedInitial;
+      this.resolvedClickChannelAssignment = savedInitial;
+    }
 
     this.ensureSubscribed();
     this.pushInitialSettings();
@@ -385,9 +425,25 @@ export class TauriCoreAudioClock implements ClockSource {
     this.currentBeatInBar = 1;
     this.notifyState();
     try {
-      await this.ipc.invoke<NativeBusRouteResolutionDto>('clock_start');
+      const result = await this.ipc.invoke<NativeClockStartResultDto>('clock_start');
+      if (this.disposed || !this.isRunning) {
+        return;
+      }
+      if (result && typeof result.startEngineMs === 'number') {
+        const startPerfMs = this.clockBridge.engineMsToPerfMs(result.startEngineMs);
+        this.lastStartPerfMs = startPerfMs;
+        this.sampleRate = result.sampleRate;
+        this.autoLatencyMs = Math.round(result.hardwareLatencyMs * 10) / 10;
+        this.timeline.start(startPerfMs, this.bpm, this.timeSignature);
+        if (result.routing) {
+          this.applyRouting(result.routing);
+        } else {
+          this.notifyState();
+        }
+      }
     } catch (err) {
       this.isRunning = false;
+      this.timeline.stop();
       this.notifyState();
       throw err;
     }
@@ -471,10 +527,51 @@ export class TauriCoreAudioClock implements ClockSource {
 
   async setSinkId(sinkId: string): Promise<void> {
     this.sinkId = sinkId;
-    await this.ipc.invoke<NativeBusRouteResolutionDto>('audio_set_output_device', {
+    const saved = this.clickChannelMappings[normalizeDeviceKey(sinkId)];
+    if (saved) {
+      this.clickChannelAssignment = saved;
+    }
+    const routing = await this.ipc.invoke<NativeBusRouteResolutionDto>('audio_set_output_device', {
       deviceId: sinkId,
     });
+    if (routing) {
+      this.applyRouting(routing);
+    } else {
+      this.notifyState();
+    }
+  }
+
+  async setClickChannelAssignment(
+    deviceId: string,
+    assignment: ClickChannelAssignment,
+  ): Promise<void> {
+    const key = normalizeDeviceKey(deviceId);
+    this.clickChannelMappings[key] = assignment;
+    this.clickChannelAssignment = assignment;
+    const routing = await this.ipc.invoke<NativeBusRouteResolutionDto>(
+      'audio_set_click_assignment',
+      {
+        deviceId,
+        assignment,
+      },
+    );
+    if (routing) {
+      this.applyRouting(routing);
+    } else {
+      this.notifyState();
+    }
+  }
+
+  async playTestTone(): Promise<void> {
+    this.testTonePlaying = true;
     this.notifyState();
+    try {
+      await this.ipc.invoke<void>('audio_play_test_tone');
+    } catch (err) {
+      this.testTonePlaying = false;
+      this.notifyState();
+      throw err;
+    }
   }
 
   getBeatAtTimestamp(tsMs: number): BeatSnapshot {
@@ -501,6 +598,12 @@ export class TauriCoreAudioClock implements ClockSource {
       detectedBpm: null,
       currentBar: this.currentBar,
       currentBeatInBar: this.currentBeatInBar,
+      clickChannelAssignment: this.clickChannelAssignment,
+      resolvedClickChannelAssignment: this.resolvedClickChannelAssignment,
+      resolvedAudioDeviceName: this.resolvedAudioDeviceName,
+      resolvedAudioDeviceChannelCount: this.resolvedAudioDeviceChannelCount,
+      audioRoutingFallbackReason: this.audioRoutingFallbackReason,
+      testTonePlaying: this.testTonePlaying,
     };
   }
 
@@ -587,9 +690,34 @@ export class TauriCoreAudioClock implements ClockSource {
     void this.ipc
       .invoke('clock_set_manual_offset_ms', { offsetMs: this.manualOffsetMs })
       .catch(() => {});
-    if (this.sinkId) {
-      void this.ipc.invoke('audio_set_output_device', { deviceId: this.sinkId }).catch(() => {});
+    for (const [deviceKey, assignment] of Object.entries(this.clickChannelMappings)) {
+      const deviceId = deviceKey === 'default' ? '' : deviceKey;
+      void this.ipc.invoke('audio_set_click_assignment', { deviceId, assignment }).catch(() => {});
     }
+    if (this.sinkId) {
+      void this.ipc
+        .invoke<NativeBusRouteResolutionDto>('audio_set_output_device', { deviceId: this.sinkId })
+        .then((routing) => {
+          if (routing && !this.disposed) this.applyRouting(routing);
+        })
+        .catch(() => {});
+    } else {
+      void this.ipc
+        .invoke<NativeBusRouteResolutionDto>('audio_get_routing')
+        .then((routing) => {
+          if (routing && !this.disposed) this.applyRouting(routing);
+        })
+        .catch(() => {});
+    }
+  }
+
+  private applyRouting(routing: NativeBusRouteResolutionDto): void {
+    this.clickChannelAssignment = toClickAssignment(routing.requestedAssignment);
+    this.resolvedClickChannelAssignment = toClickAssignment(routing.resolvedAssignment);
+    this.resolvedAudioDeviceName = routing.resolvedDeviceName;
+    this.resolvedAudioDeviceChannelCount = routing.resolvedChannelCount;
+    this.audioRoutingFallbackReason = routing.fallbackReason;
+    this.notifyState();
   }
 
   private handleNativeEvent(ev: NativeClockIpcEvent): void {
@@ -643,8 +771,11 @@ export class TauriCoreAudioClock implements ClockSource {
         break;
       }
       case 'routingChanged':
+        this.applyRouting(ev.routing);
+        break;
       case 'testToneState':
-        // Handled in M2 multi-channel routing state updates.
+        this.testTonePlaying = ev.playing;
+        this.notifyState();
         break;
     }
   }
@@ -687,6 +818,9 @@ function createTauriAudioOutputProvider(ipc: TauriIpcClient): AudioOutputProvide
           deviceId: d.deviceId,
           label: d.label,
           isDefault: d.isDefault,
+          channelCount: d.channelCount,
+          channelNames: d.channelNames,
+          sampleRate: d.sampleRate,
         }));
       } catch {
         return [];
@@ -761,6 +895,7 @@ export async function createTauriPlatform(customIpc?: TauriIpcClient): Promise<P
       kind: 'desktop',
       supportsAudioOutputSelection: true,
       supportsWakeLock: true,
+      multiChannelAudio: true,
     },
     createMidiTransport: () => new TauriCoreMidiTransport(ipc, clockBridge),
     createAudioClock: (options) => new TauriCoreAudioClock(ipc, clockBridge, options),

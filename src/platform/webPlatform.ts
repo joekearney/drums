@@ -124,6 +124,7 @@ export function createWebPlatform(): PlatformServices {
       kind: 'web',
       supportsAudioOutputSelection,
       supportsWakeLock: wakeLock.supported,
+      multiChannelAudio: false,
     },
     createMidiTransport: () => new WebMidiTransport(),
     createAudioClock: (options) => new WebAudioClock(options),

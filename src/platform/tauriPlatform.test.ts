@@ -56,6 +56,22 @@ function createMockIpc(handlers?: {
     if (cmd === 'audio_list_outputs') {
       return [] as T;
     }
+    if (cmd === 'clock_start') {
+      return {
+        startEngineMs: 2000,
+        sampleRate: 48000,
+        hardwareLatencyMs: 6.4,
+        routing: {
+          requestedDeviceId: '',
+          resolvedDeviceId: 'builtin',
+          resolvedDeviceName: 'MacBook Pro Speakers',
+          resolvedChannelCount: 2,
+          requestedAssignment: { mode: 'stereo', left: 0, right: 1 },
+          resolvedAssignment: { mode: 'stereo', left: 0, right: 1 },
+          fallbackReason: null,
+        },
+      } as T;
+    }
     return undefined as T;
   };
 
@@ -110,7 +126,12 @@ describe('tauriPlatform (M1 mock IPC)', () => {
     await midi.connect();
     await clock.start();
 
-    // CoreAudio Beat 0 starts at engineMs = 2000.0
+    // Immediately running after await clock.start() with zero race before the Started event.
+    const immediateSnap = clock.getBeatAtTimestamp(bridge.engineMsToPerfMs(2500));
+    expect(immediateSnap.isRunning).toBe(true);
+    expect(immediateSnap.beatPosition).toBeCloseTo(1.0, 6);
+
+    // CoreAudio Beat 0 starts at engineMs = 2000.0 (confirmed by Started event)
     mock.emitChannel<NativeClockIpcEvent>('clock_subscribe', {
       kind: 'started',
       startEngineMs: 2000,
@@ -210,6 +231,7 @@ describe('tauriPlatform (M1 mock IPC)', () => {
       kind: 'desktop',
       supportsAudioOutputSelection: true,
       supportsWakeLock: true,
+      multiChannelAudio: true,
     });
 
     const release = await platform.wakeLock.acquire();
@@ -243,6 +265,115 @@ describe('tauriPlatform (M1 mock IPC)', () => {
     await clock.setSinkId?.('scarlett-16i16');
     expect(clock.getDiagnostics?.().sinkId).toBe('scarlett-16i16');
     expect(clock.getDiagnostics?.().autoLatencyMs).toBeCloseTo(5.2, 1);
+
+    clock.dispose?.();
+  });
+
+  it('enumerates multi-channel CoreAudio outputs, persists routing, handles fallback, and plays test tone', async () => {
+    const mock = createMockIpc({
+      invoke: (cmd, args) => {
+        if (cmd === 'audio_list_outputs') {
+          return [
+            {
+              deviceId: 'builtin',
+              label: 'MacBook Pro Speakers',
+              isDefault: true,
+              channelCount: 2,
+              channelNames: ['Left', 'Right'],
+              sampleRate: 48000,
+            },
+            {
+              deviceId: 'scarlett-16i16',
+              label: 'Scarlett 16i16 4th Gen',
+              isDefault: false,
+              channelCount: 16,
+              channelNames: Array.from({ length: 16 }, (_, i) => `Playback ${i + 1}`),
+              sampleRate: 48000,
+            },
+          ];
+        }
+        if (cmd === 'audio_set_click_assignment') {
+          return {
+            requestedDeviceId: 'scarlett-16i16',
+            resolvedDeviceId: 'scarlett-16i16',
+            resolvedDeviceName: 'Scarlett 16i16 4th Gen',
+            resolvedChannelCount: 16,
+            requestedAssignment: args?.assignment,
+            resolvedAssignment: args?.assignment,
+            fallbackReason: null,
+          };
+        }
+        if (cmd === 'audio_set_output_device') {
+          return {
+            requestedDeviceId: args?.deviceId ?? '',
+            resolvedDeviceId: 'scarlett-16i16',
+            resolvedDeviceName: 'Scarlett 16i16 4th Gen',
+            resolvedChannelCount: 16,
+            requestedAssignment: { mode: 'stereo', left: 2, right: 3 },
+            resolvedAssignment: { mode: 'stereo', left: 2, right: 3 },
+            fallbackReason: null,
+          };
+        }
+        if (cmd === 'audio_get_routing') {
+          return {
+            requestedDeviceId: '',
+            resolvedDeviceId: 'builtin',
+            resolvedDeviceName: 'MacBook Pro Speakers',
+            resolvedChannelCount: 2,
+            requestedAssignment: { mode: 'stereo', left: 0, right: 1 },
+            resolvedAssignment: { mode: 'stereo', left: 0, right: 1 },
+            fallbackReason: null,
+          };
+        }
+        if (cmd === 'engine_ping') return 500;
+        return undefined;
+      },
+    });
+
+    const platform = await createTauriPlatform(mock.ipc);
+    const outputs = await platform.audioOutputs.listOutputs();
+    expect(outputs).toHaveLength(2);
+    expect(outputs[1]?.channelCount).toBe(16);
+    expect(outputs[1]?.channelNames?.[2]).toBe('Playback 3');
+
+    const clock = platform.createAudioClock({
+      sinkId: 'scarlett-16i16',
+      clickChannelMappings: {
+        'scarlett-16i16': { mode: 'stereo', left: 2, right: 3 },
+      },
+    });
+
+    await clock.setClickChannelAssignment?.('scarlett-16i16', { mode: 'mono', channel: 2 });
+    expect(clock.getState().resolvedClickChannelAssignment).toEqual({ mode: 'mono', channel: 2 });
+    expect(clock.getState().resolvedAudioDeviceChannelCount).toBe(16);
+
+    // Hotplug disconnect fallback event propagates to clock state.
+    mock.emitChannel<NativeClockIpcEvent>('clock_subscribe', {
+      kind: 'routingChanged',
+      routing: {
+        requestedDeviceId: 'scarlett-16i16',
+        resolvedDeviceId: 'builtin',
+        resolvedDeviceName: 'MacBook Pro Speakers',
+        resolvedChannelCount: 2,
+        requestedAssignment: { mode: 'mono', channel: 2 },
+        resolvedAssignment: { mode: 'stereo', left: 0, right: 1 },
+        fallbackReason: 'Saved audio device disconnected; falling back to MacBook Pro Speakers.',
+      },
+    });
+    expect(clock.getState().audioRoutingFallbackReason).toContain('disconnected');
+    expect(clock.getState().resolvedClickChannelAssignment).toEqual({
+      mode: 'stereo',
+      left: 0,
+      right: 1,
+    });
+
+    await clock.playTestTone?.();
+    expect(clock.getState().testTonePlaying).toBe(true);
+    mock.emitChannel<NativeClockIpcEvent>('clock_subscribe', {
+      kind: 'testToneState',
+      playing: false,
+    });
+    expect(clock.getState().testTonePlaying).toBe(false);
 
     clock.dispose?.();
   });

@@ -25,6 +25,7 @@ export type {
   BeatListener,
   BeatSnapshot,
   BpmChangeListener,
+  ClickChannelAssignment,
   ClickSubdivision,
   ClockDiagnostics,
   ClockMode,

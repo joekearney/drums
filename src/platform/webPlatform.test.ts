@@ -14,6 +14,7 @@ describe('createWebPlatform (Node/headless environment)', () => {
       kind: 'web',
       supportsAudioOutputSelection: false,
       supportsWakeLock: false,
+      multiChannelAudio: false,
     });
     expect(platform.wakeLock.supported).toBe(false);
     expect(platform.audioOutputs.supportsOutputSelection()).toBe(false);

@@ -9,6 +9,7 @@ export interface PlatformCapabilities {
   readonly kind: PlatformKind;
   readonly supportsAudioOutputSelection: boolean;
   readonly supportsWakeLock: boolean;
+  readonly multiChannelAudio: boolean;
 }
 
 export interface WakeLockAdapter {

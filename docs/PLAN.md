@@ -58,11 +58,11 @@ This document is the living source of truth for milestones, progress, and design
   - [ ] **M10c (Optional Future — MusicXML 4.0 Export):** Zero-dependency serializer (`<midi-unpitched> = GM + 1`) for opening transcribed takes in MuseScore 4.
 - [x] **Deployment — GitHub Pages (see [docs/DEPLOYMENT.md](DEPLOYMENT.md))**
   - Static GitHub Pages hosting with HTTPS under `drums.joekearney.ch` (canonical) and `drums.joekearney.co.uk` (Cloudflare 301 redirect), deployed via `.github/workflows/deploy.yml`, `public/CNAME`, and `dist/404.html` SPA fallback.
-- [ ] **Standalone macOS Desktop & Multi-Channel Audio Routing (Plan of Record — see [docs/STANDALONE_DESKTOP.md](STANDALONE_DESKTOP.md))**
+- [ ] **Standalone macOS Desktop & Multi-Channel Audio Routing (see [docs/STANDALONE_DESKTOP.md](STANDALONE_DESKTOP.md))**
   - Single-repo **Tauri v2** + transport-agnostic Rust **`crates/drums-engine/`** (CoreMIDI + CoreAudio on shared `mach_absolute_time`) wired through `src/platform/tauriPlatform.ts` (`PlatformServices`, ADR-013), paired with a location-independent HTTP **`MediaStemService`** (home server next to Plex, or localhost).
-  - **Desktop M1:** Feature parity with today's web app in a native macOS app (`TauriCoreMidiTransport`, `TauriCoreAudioClock` on default system output, `tauriPlatform.ts`, native sleep assertion, WKWebView parity) without changing the GitHub Pages build.
-  - **Desktop M2:** Configurable CoreAudio output device & mono/stereo channel routing for the `click` bus (`AudioBusRouter` foundation, full physical channel counts e.g. 16 ch Scarlett 16i16 while macOS stays Stereo, per-device persistence, Test Tone, capability-gated UI).
-  - **Desktop M3 (Later):** Multi-bus backing tracks/cues/stems on one shared hardware clock, location-independent `MediaStemService` (home-server Plex + Demucs stem extraction/caching), and optional `axum` HTTP/WebSocket remote tablet UI.
+  - [x] **Desktop M1:** Feature parity with today's web app in a native macOS app (`scripts/setup-rust.sh`, `crates/drums-engine/`, `src-tauri/`, `TauriCoreMidiTransport`, `TauriCoreAudioClock`, `ClockBridge`, `tauriPlatform.ts`, `IOPMAssertion` wake lock) without changing the GitHub Pages build.
+  - [x] **Desktop M2:** Configurable CoreAudio HAL output device & mono/stereo channel routing for the `click` bus (`AudioBusRouter`, full physical channel counts e.g. 16 ch Scarlett 16i16 while macOS stays Stereo, per-device `clickChannelMappings` persistence, live hotplug fallback, 600 ms Test Tone, capability-gated `multiChannelAudio` UI in `OptionsDrawer` & `DebugDrawer`).
+  - [ ] **Desktop M3 (Later):** Multi-bus backing tracks/cues/stems on one shared hardware clock, location-independent `MediaStemService` (home-server Plex + Demucs stem extraction/caching), and optional `axum` HTTP/WebSocket remote tablet UI.
 
 ---
 

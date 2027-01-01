@@ -56,8 +56,9 @@ flowchart TD
 
 ### `src/platform` Runtime Composition Root
 
-- `PlatformServices` (`src/platform/types.ts`): runtime-agnostic seam supplying `capabilities` (`kind: 'web' | 'desktop'`, `supportsAudioOutputSelection`, `supportsWakeLock`), fresh-instance factories (`createMidiTransport`, `createAudioClock`, `createDrumSynth`, `createTakeStorage`), `audioOutputs` (`AudioOutputProvider`), `settings` (`SettingsStore`), and `wakeLock` (`WakeLockAdapter`).
-- `createWebPlatform()` (`src/platform/webPlatform.ts`): sole runtime composition root wiring `WebMidiTransport`, `WebAudioClock`, `WebAudioDrumSynth`, `navigator.mediaDevices`, `IndexedDbSessionStore` (falling back to `InMemorySessionStore` when `indexedDB` is absent), `LocalStorageSettingsStore`, and `navigator.wakeLock`.
+- `PlatformServices` (`src/platform/types.ts`): runtime-agnostic seam supplying `capabilities` (`kind: 'web' | 'desktop'`, `supportsAudioOutputSelection`, `supportsWakeLock`, `multiChannelAudio`), fresh-instance factories (`createMidiTransport`, `createAudioClock`, `createDrumSynth`, `createTakeStorage`), `audioOutputs` (`AudioOutputProvider`), `settings` (`SettingsStore`), and `wakeLock` (`WakeLockAdapter`).
+- `createWebPlatform()` (`src/platform/webPlatform.ts`): web composition root wiring `WebMidiTransport`, `WebAudioClock`, `WebAudioDrumSynth`, `navigator.mediaDevices`, `IndexedDbSessionStore` (falling back to `InMemorySessionStore` when `indexedDB` is absent), `LocalStorageSettingsStore`, and `navigator.wakeLock`.
+- `createTauriPlatform()` (`src/platform/tauriPlatform.ts` + `src/platform/tauriIpc.ts`): dynamically imported desktop composition root selected in `src/main.tsx` only when `isTauriRuntime()` is true (code-split out of the static web bundle). Wires `ClockBridge` (RTT-minimized `mach_absolute_time` epoch alignment), `TauriCoreMidiTransport`, `TauriCoreAudioClock` (with optional `setClickChannelAssignment`, `playTestTone`, and `AudioBusRouter` fallback state), `TauriAudioOutputProvider`, and `IOPMAssertion` wake lock over Tauri v2 in-process IPC (`invoke()` + `Channel<T>` + `listen()`) backed by `crates/drums-engine/` and `src-tauri/`.
 - `PlatformProvider` / `usePlatform()` (`PlatformProvider.tsx`, `platformContext.ts`): React context injecting `PlatformServices` from `src/main.tsx` (with a lazy web fallback if a hook/component mounts standalone).
 
 ### `src/app` Routing & Session Coordination
@@ -102,7 +103,8 @@ flowchart TD
   - `start() / stop() / setBpm(bpm) / setTimeSignature(ts) / setSubdivision(sub) / setAccentDownbeat(enabled) / setVolume(v) / setMuted(m) / setManualOffsetMs(ms)`
   - `getBeatAtTimestamp(tsMs: number): BeatSnapshot`
   - `getState(): ClockState` (includes `midiOutputId`, `resolvedMidiOutputName`, `externalSyncStatus: MidiClockInStatus`, `detectedBpm`)
-  - Optional `getDiagnostics?(): ClockDiagnostics` and `dispose?(): void`
+  - Optional `setSinkId?(sinkId)`, `setClickChannelAssignment?(deviceId, assignment)`, `playTestTone?()`, `getDiagnostics?(): ClockDiagnostics`, and `dispose?(): void`
+  - `ClickChannelAssignment`: `{ mode: 'stereo', left, right } | { mode: 'mono', channel }` (persisted per device ID in `drums.clockPrefs.v1` under optional `clickChannelMappings`).
   - `onBeat(cb: BeatListener) / onBpmChange(cb) / onStateChange(cb)`
 - `MidiClockInStatus`: `'idle' | 'free-running' | 'locked'`.
 - `BeatTimeline` (pure TS): piecewise-linear tempo segment timeline supporting live mid-session BPM changes without phase jumps, negative pre-downbeat hits, `3/4 | 4/4 | 5/4 | 6/8` time signatures, accent classification (`downbeat | secondary | beat | subdivision`), and manual latency offset.

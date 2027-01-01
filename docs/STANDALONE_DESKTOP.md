@@ -1,6 +1,6 @@
 # Standalone macOS Desktop App & Multi-Channel Audio Routing
 
-> **Status:** Plan of Record — Native **macOS Desktop App** alongside the **GitHub Pages Web App** (see [docs/DEPLOYMENT.md](DEPLOYMENT.md)). Desktop Chromium and Android tablets remain fully supported via the same shared React/TypeScript frontend.
+> **Status:** Desktop M1 & M2 Implemented — Native **macOS Desktop App** (`Tauri v2` + `crates/drums-engine/`) alongside the **GitHub Pages Web App** (see [docs/DEPLOYMENT.md](DEPLOYMENT.md)). Desktop M3 (multi-bus backing tracks/stems + `MediaStemService` + optional `axum` WS remote UI) remains planned. Desktop Chromium and Android tablets remain fully supported via the same shared React/TypeScript frontend.
 
 ## Motivation & Capabilities
 
@@ -57,19 +57,19 @@ flowchart LR
 
 ## Desktop Milestone Plan (Plan of Record)
 
-### Desktop M1 — Feature Parity with Current Web App in Native macOS App
+### Desktop M1 — Feature Parity with Current Web App in Native macOS App ✅
 
-- Scaffold `crates/drums-engine/` (Rust library) and `src-tauri/` (Tauri v2 macOS wrapper) in this repository without altering the static GitHub Pages `npm run build` output.
-- Implement native CoreMIDI transport (`TauriCoreMidiTransport` implementing `MidiTransport`) stamping every incoming frame with `mach_absolute_time`, supporting raw MIDI events + SysEx so existing `MidiMessageParser`, `V51KitReader`, `MidiClockOut`, and `MidiClockIn` work unchanged.
-- Implement native CoreAudio click clock (`TauriCoreAudioClock` implementing `ClockSource`) on the same `mach_absolute_time` timebase, initially targeting the macOS default output device with full feature parity vs. `WebAudioClock` (BPM, time signatures `3/4 | 4/4 | 5/4 | 6/8`, subdivisions `1–4`, downbeat accent, volume, mute, manual offset, diagnostics).
-- Implement `src/platform/tauriPlatform.ts` (`PlatformServices` with `capabilities.kind: 'desktop'`), including native macOS sleep-assertion wake lock and `DrumSynth` for Take Simulation. Keep IndexedDB and `localStorage` for takes & settings initially (WKWebView supports both).
-- Verify full parity in macOS WKWebView: live practice, scrolling hit strip, histograms, live & post-take notation, dynamics, session history, V51 kit sync, and live take simulation.
+- Project-local Rust toolchain installed via `./scripts/setup-rust.sh` into `.tools/rust/` (automatically wired into `./scripts/dev`).
+- Scaffolded `crates/drums-engine/` (transport-agnostic Rust library with `src/macos/bridge.c` compiling against CoreAudio/CoreMIDI/CoreFoundation/IOKit) and `src-tauri/` (thin Tauri v2 macOS wrapper with minimal `core:default` capabilities and zero open TCP ports) without altering the static GitHub Pages `npm run build` output (`tauriPlatform.ts` is dynamically imported and code-split).
+- Native CoreMIDI transport (`TauriCoreMidiTransport` implementing `MidiTransport`) with `MidiStreamFramer` (multi-message packets, running status, real-time interleaving, multi-packet SysEx reassembly), `mach_absolute_time` ms timestamps, input filtering, `MIDISendSysex` / timed `MIDISend`, and StrictMode-safe `connectGeneration` guard.
+- Native CoreAudio click clock (`TauriCoreAudioClock` implementing `ClockSource`) sharing `mach_absolute_time` with CoreMIDI, matching `WebAudioClock` voices/envelopes, phase-preserving live BPM segments, `3/4 | 4/4 | 5/4 | 6/8`, subdivisions `1–4`, downbeat accent, volume, mute, manual offset, and diagnostics.
+- `src/platform/tauriPlatform.ts` (`PlatformServices` with `capabilities.kind: 'desktop'`), `ClockBridge` RTT-minimized epoch alignment (canceling IPC latency identically in `errorMs`), `IOPMAssertion` wake lock, WKWebView IndexedDB/`localStorage`, and `WebAudioDrumSynth` for Take Simulation.
 
-### Desktop M2 — Configurable Audio Output & Channel Routing for Click
+### Desktop M2 — Configurable Audio Output & Channel Routing for Click ✅
 
-- Enumerate CoreAudio output devices natively, including full physical playback channel counts (e.g., all 16 channels on Focusrite Scarlett 16i16 while macOS system audio stays Stereo) and live device connect/disconnect notifications.
-- Add persistent per-device routing for the `click` bus in `drums-engine` (`AudioBusRouter` foundation): select output device + target channel(s) (stereo pair such as `Playback 3–4` or mono channel such as `Ch 3`), plus a per-bus **Test Tone** trigger to confirm meters in Focusrite Control 2.
-- Expose a capability-gated Audio Output & Click Routing UI (e.g., `capabilities.multiChannelAudio`) so the web app stays clean while macOS gets native device + channel selection.
+- Native CoreAudio HAL enumeration (`kAudioHardwarePropertyDevices`, `kAudioDevicePropertyStreamConfiguration`, `kAudioObjectPropertyElementName`, `kAudioDevicePropertyNominalSampleRate`) exposing full physical playback channel counts (e.g., all 16 channels on Focusrite Scarlett 16i16 while macOS system audio stays Stereo) and live hotplug notifications (`audio-outputs-changed`).
+- `AudioBusRouter` (`crates/drums-engine/src/router.rs`) with `AudioBusId::Click` active (and `BackingTrack`, `Cue`, `Stems` reserved for M3): per-device stereo pair or mono channel assignment, graceful fallback to default stereo/mono when a device or channel disappears (while preserving saved mappings), wait-free SPSC live channel switching, and a 600 ms **Test Tone** (opening a transient stream if stopped).
+- Capability-gated UI (`capabilities.multiChannelAudio`) in `OptionsDrawer` and `DebugDrawer` exposing device selector with channel counts, `Stereo pair | Mono` toggle, channel dropdown, fallback warning banner, and Test Tone button; persisted in `drums.clockPrefs.v1` under optional `clickChannelMappings` while leaving the web app UI untouched.
 
 ### Desktop M3 (Later) — Backing Tracks, Home-Server Plex, Drumless Stems & Optional Remote Tablet UI
 

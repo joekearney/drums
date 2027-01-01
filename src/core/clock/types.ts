@@ -39,10 +39,17 @@ export interface BeatSnapshot {
   readonly timeSignature: TimeSignature;
 }
 
+export type ClickChannelAssignment =
+  | { readonly mode: 'stereo'; readonly left: number; readonly right: number }
+  | { readonly mode: 'mono'; readonly channel: number };
+
 export interface AudioOutputDeviceInfo {
   readonly deviceId: string;
   readonly label: string;
   readonly isDefault: boolean;
+  readonly channelCount?: number;
+  readonly channelNames?: readonly string[];
+  readonly sampleRate?: number;
 }
 
 export interface ClockState {
@@ -64,6 +71,12 @@ export interface ClockState {
   readonly detectedBpm: number | null;
   readonly currentBar: number;
   readonly currentBeatInBar: number;
+  readonly clickChannelAssignment?: ClickChannelAssignment;
+  readonly resolvedClickChannelAssignment?: ClickChannelAssignment;
+  readonly resolvedAudioDeviceName?: string | null;
+  readonly resolvedAudioDeviceChannelCount?: number | null;
+  readonly audioRoutingFallbackReason?: string | null;
+  readonly testTonePlaying?: boolean;
 }
 
 export interface ClockDiagnostics {
@@ -101,6 +114,7 @@ export interface AudioClockOptions {
   readonly muted?: boolean;
   readonly manualOffsetMs?: number;
   readonly sinkId?: string;
+  readonly clickChannelMappings?: Readonly<Record<string, ClickChannelAssignment>>;
 }
 
 export interface AudioOutputProvider {
@@ -120,6 +134,8 @@ export interface ClockSource {
   setMuted(muted: boolean): void;
   setManualOffsetMs(offsetMs: number): void;
   setSinkId?(sinkId: string): Promise<void>;
+  setClickChannelAssignment?(deviceId: string, assignment: ClickChannelAssignment): Promise<void>;
+  playTestTone?(): Promise<void>;
   getBeatAtTimestamp(tsMs: number): BeatSnapshot;
   getState(): ClockState;
   getDiagnostics?(): ClockDiagnostics;

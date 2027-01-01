@@ -14,8 +14,8 @@ pub mod macos;
 pub mod macos;
 
 pub use engine::{
-    AudioOutputsChangedDto, ClockDiagnosticsDto, ClockIpcEvent, DrumsEngine, MidiIpcEvent,
-    MidiPortDto,
+    AudioOutputsChangedDto, ClockDiagnosticsDto, ClockIpcEvent, ClockStartResult, DrumsEngine,
+    MidiIpcEvent, MidiPortDto,
 };
 pub use router::{AudioBusId, AudioBusRouter, AudioOutputDevice, BusRouteResolution, ChannelAssignment};
 pub use timebase::MachTimebase;

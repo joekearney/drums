@@ -260,6 +260,9 @@ export function DebugDrawer({
                   {clock.audioOutputs.map((out) => (
                     <option key={out.deviceId} value={out.deviceId}>
                       {out.label}
+                      {clock.multiChannelAudio && out.channelCount
+                        ? ` (${out.channelCount} ch)`
+                        : ''}
                       {isPreferredAudioOutput(out.label) ? ' ★' : ''}
                     </option>
                   ))}
@@ -278,9 +281,30 @@ export function DebugDrawer({
               {clock.sinkError && <p className={styles.hintError}>{clock.sinkError}</p>}
 
               <div className={styles.latencyRow}>
-                <span className={styles.monoMuted}>Auto (base + output):</span>
+                <span className={styles.monoMuted}>
+                  {clock.multiChannelAudio ? 'Hardware latency:' : 'Auto (base + output):'}
+                </span>
                 <span className={styles.latencyValue}>{clock.autoLatencyMs.toFixed(1)} ms</span>
               </div>
+              {clock.multiChannelAudio && (
+                <div className={styles.latencyRow}>
+                  <span className={styles.monoMuted}>
+                    Click bus:{' '}
+                    {clock.resolvedClickChannelAssignment?.mode === 'mono'
+                      ? `Mono Ch ${clock.resolvedClickChannelAssignment.channel + 1}`
+                      : `Stereo ${(clock.resolvedClickChannelAssignment?.left ?? 0) + 1}–${(clock.resolvedClickChannelAssignment?.right ?? 1) + 1}`}
+                    {clock.resolvedAudioDeviceName ? ` · ${clock.resolvedAudioDeviceName}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void clock.playTestTone()}
+                    disabled={Boolean(clock.testTonePlaying)}
+                    className={styles.btn}
+                  >
+                    {clock.testTonePlaying ? 'Playing…' : 'Test Tone'}
+                  </button>
+                </div>
+              )}
             </>
           ) : clock.mode === 'midi-clock-out' ? (
             <>
@@ -346,7 +370,9 @@ export function DebugDrawer({
 
           <p className={styles.hint}>
             {clock.mode === 'web-audio'
-              ? 'Clock aligns live via AudioContext.getOutputTimestamp(); use manual offset only for fine-tuning hardware delay.'
+              ? clock.multiChannelAudio
+                ? 'CoreAudio and CoreMIDI share mach_absolute_time inside drums-engine; use manual offset only for external hardware delay.'
+                : 'Clock aligns live via AudioContext.getOutputTimestamp(); use manual offset only for fine-tuning hardware delay.'
               : 'Use manual offset only for fine-tuning USB/hardware latency.'}
           </p>
         </div>

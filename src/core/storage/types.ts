@@ -1,4 +1,4 @@
-import type { ClickSubdivision, ClockMode, TimeSignature } from '../clock';
+import type { ClickChannelAssignment, ClickSubdivision, ClockMode, TimeSignature } from '../clock';
 import type { GroupInclusionOverrides, KitOverrideMap, KitProfile } from '../kit';
 import type {
   NoteTerminology,
@@ -107,6 +107,7 @@ export interface StoredClockPreferences {
   readonly muted: boolean;
   readonly manualOffsetMs: number;
   readonly sinkId: string;
+  readonly clickChannelMappings?: Readonly<Record<string, ClickChannelAssignment>>;
 }
 
 export interface StoredKitPreferences {

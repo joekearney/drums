@@ -2,6 +2,7 @@ import {
   DEFAULT_BPM,
   DEFAULT_TIME_SIGNATURE,
   clampBpm,
+  type ClickChannelAssignment,
   type ClickSubdivision,
   type ClockMode,
   type TimeSignature,
@@ -84,6 +85,43 @@ function isValidSubdivision(value: unknown): value is ClickSubdivision {
   return value === 1 || value === 2 || value === 3 || value === 4;
 }
 
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 256;
+}
+
+function parseClickChannelMappings(
+  raw: unknown,
+): Readonly<Record<string, ClickChannelAssignment>> | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const out: Record<string, ClickChannelAssignment> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!key || typeof value !== 'object' || value === null || Array.isArray(value)) {
+      continue;
+    }
+    const candidate = value as {
+      mode?: unknown;
+      left?: unknown;
+      right?: unknown;
+      channel?: unknown;
+    };
+    if (
+      candidate.mode === 'stereo' &&
+      isNonNegativeInt(candidate.left) &&
+      isNonNegativeInt(candidate.right)
+    ) {
+      out[key] = { mode: 'stereo', left: candidate.left, right: candidate.right };
+      count += 1;
+    } else if (candidate.mode === 'mono' && isNonNegativeInt(candidate.channel)) {
+      out[key] = { mode: 'mono', channel: candidate.channel };
+      count += 1;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
 function isValidSubdivisionMode(value: unknown): value is SubdivisionMode {
   return (
     value === 'auto' || value === 1 || value === 2 || value === 3 || value === 4 || value === 6
@@ -156,6 +194,7 @@ export class LocalStorageSettingsStore implements SettingsStore {
     if (!obj) {
       return DEFAULT_CLOCK_PREFERENCES;
     }
+    const clickChannelMappings = parseClickChannelMappings(obj.clickChannelMappings);
     return {
       schemaVersion: 1,
       clockMode: isValidClockMode(obj.clockMode)
@@ -186,6 +225,7 @@ export class LocalStorageSettingsStore implements SettingsStore {
           ? Math.max(-250, Math.min(250, obj.manualOffsetMs))
           : DEFAULT_CLOCK_PREFERENCES.manualOffsetMs,
       sinkId: typeof obj.sinkId === 'string' ? obj.sinkId : DEFAULT_CLOCK_PREFERENCES.sinkId,
+      ...(clickChannelMappings ? { clickChannelMappings } : {}),
     };
   }
 

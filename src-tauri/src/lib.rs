@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use drums_engine::{
     AudioOutputDevice, BusRouteResolution, ChannelAssignment, ClockDiagnosticsDto, ClockIpcEvent,
-    DrumsEngine, MidiIpcEvent, MidiPortDto, TimeSignature,
+    ClockStartResult, DrumsEngine, MidiIpcEvent, MidiPortDto, TimeSignature,
 };
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -96,7 +96,7 @@ fn clock_subscribe(
 }
 
 #[tauri::command]
-fn clock_start(engine: State<'_, Arc<DrumsEngine>>) -> Result<BusRouteResolution, String> {
+fn clock_start(engine: State<'_, Arc<DrumsEngine>>) -> Result<ClockStartResult, String> {
     engine.clock_start()
 }
 

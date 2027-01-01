@@ -629,4 +629,34 @@ describe('LocalStorageSettingsStore', () => {
     expect(cleared?.beatOffset).toBeUndefined();
     expect((await repo.getTake('align-take'))?.beatOffset).toBeUndefined();
   });
+
+  it('persists valid clickChannelMappings and keeps legacy clock prefs compatible', () => {
+    const kv = createMemoryKv();
+    const store = new LocalStorageSettingsStore(kv);
+
+    // Legacy prefs without clickChannelMappings load cleanly with no extra key.
+    kv.setItem(CLOCK_PREFS_STORAGE_KEY, JSON.stringify({ schemaVersion: 1, bpm: 108 }));
+    const legacy = store.loadClockPreferences();
+    expect(legacy.bpm).toBe(108);
+    expect(legacy.clickChannelMappings).toBeUndefined();
+
+    // Valid stereo/mono entries persist; invalid entries are dropped.
+    kv.setItem(
+      CLOCK_PREFS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: 1,
+        bpm: 120,
+        clickChannelMappings: {
+          'scarlett-16i16': { mode: 'stereo', left: 2, right: 3 },
+          'mono-dev': { mode: 'mono', channel: 4 },
+          bad: { mode: 'stereo', left: -1, right: 2 },
+        },
+      }),
+    );
+    const loaded = store.loadClockPreferences();
+    expect(loaded.clickChannelMappings).toEqual({
+      'scarlett-16i16': { mode: 'stereo', left: 2, right: 3 },
+      'mono-dev': { mode: 'mono', channel: 4 },
+    });
+  });
 });
