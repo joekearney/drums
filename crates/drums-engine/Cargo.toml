@@ -1,0 +1,11 @@
+[package]
+name = "drums-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Transport-agnostic CoreMIDI + CoreAudio hardware timing engine for Drums — Timing Coach"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"

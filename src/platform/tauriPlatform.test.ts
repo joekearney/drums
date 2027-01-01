@@ -1,0 +1,249 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { MidiEvent } from '../core/midi';
+import type { TauriIpcChannel, TauriIpcClient } from './tauriIpc';
+import {
+  ClockBridge,
+  TauriCoreAudioClock,
+  TauriCoreMidiTransport,
+  createTauriPlatform,
+  type NativeClockIpcEvent,
+  type NativeMidiIpcEvent,
+} from './tauriPlatform';
+
+function createMockIpc(handlers?: {
+  invoke?: (cmd: string, args?: Record<string, unknown>) => unknown;
+}) {
+  const channels = new Map<string, TauriIpcChannel<unknown>>();
+  const listeners = new Map<string, Array<(payload: unknown) => void>>();
+  const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+
+  const invokeImpl = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
+    calls.push({ cmd, args });
+    if (args?.onEvent && typeof args.onEvent === 'object') {
+      channels.set(cmd, args.onEvent as TauriIpcChannel<unknown>);
+    }
+    if (handlers?.invoke) {
+      return (await handlers.invoke(cmd, args)) as T;
+    }
+    if (cmd === 'engine_ping') {
+      return 1000 as T;
+    }
+    if (cmd === 'midi_connect') {
+      return {
+        inputs: [
+          {
+            id: '100',
+            name: 'V51',
+            manufacturer: 'Roland',
+            state: 'connected',
+            type: 'input',
+          },
+        ],
+        outputs: [
+          {
+            id: '101',
+            name: 'V51',
+            manufacturer: 'Roland',
+            state: 'connected',
+            type: 'output',
+          },
+        ],
+      } as T;
+    }
+    if (cmd === 'wake_lock_acquire') {
+      return 42 as T;
+    }
+    if (cmd === 'audio_list_outputs') {
+      return [] as T;
+    }
+    return undefined as T;
+  };
+
+  const ipc: TauriIpcClient = {
+    invoke: invokeImpl,
+    createChannel: <T>(onMessage: (message: T) => void): TauriIpcChannel<T> => ({
+      onmessage: onMessage,
+    }),
+    listen: vi.fn(async <T>(event: string, handler: (payload: T) => void) => {
+      const list = listeners.get(event) ?? [];
+      list.push(handler as (payload: unknown) => void);
+      listeners.set(event, list);
+      return () => {
+        const cur = listeners.get(event) ?? [];
+        listeners.set(
+          event,
+          cur.filter((fn) => fn !== (handler as (payload: unknown) => void)),
+        );
+      };
+    }),
+  };
+
+  return {
+    ipc,
+    calls,
+    emitChannel<T>(cmd: string, message: T) {
+      const ch = channels.get(cmd);
+      if (!ch) throw new Error(`No channel registered for ${cmd}`);
+      ch.onmessage(message);
+    },
+    emitEvent<T>(event: string, payload: T) {
+      for (const fn of listeners.get(event) ?? []) {
+        fn(payload);
+      }
+    },
+  };
+}
+
+describe('tauriPlatform (M1 mock IPC)', () => {
+  it('cancels engine-to-perf offset identically in errorMs independent of IPC delay', async () => {
+    const mock = createMockIpc();
+    const bridge = new ClockBridge(5000); // Simulate huge 5 s clock offset
+
+    const midi = new TauriCoreMidiTransport(mock.ipc, bridge);
+    const clock = new TauriCoreAudioClock(mock.ipc, bridge, {
+      bpm: 120,
+      timeSignature: { numerator: 4, denominator: 4 },
+    });
+
+    const received: MidiEvent[] = [];
+    midi.subscribeEvents((ev) => received.push(ev));
+    await midi.connect();
+    await clock.start();
+
+    // CoreAudio Beat 0 starts at engineMs = 2000.0
+    mock.emitChannel<NativeClockIpcEvent>('clock_subscribe', {
+      kind: 'started',
+      startEngineMs: 2000,
+      bpm: 120,
+      timeSignature: { numerator: 4, denominator: 4 },
+      sampleRate: 48000,
+      hardwareLatencyMs: 6.4,
+    });
+
+    // CoreMIDI hit lands at Beat 1 + 12.5 ms (engineMs = 2512.5)
+    mock.emitChannel<NativeMidiIpcEvent>('midi_connect', {
+      kind: 'frame',
+      portId: '100',
+      portName: 'V51',
+      timestampMs: 2512.5,
+      data: [0x99, 38, 100],
+    });
+
+    expect(received).toHaveLength(1);
+    const hit = received[0]!;
+    expect(hit.type).toBe('note-hit');
+    const snap = clock.getBeatAtTimestamp(hit.timestampMs);
+    expect(snap.isRunning).toBe(true);
+    // 1.0 beat + 12.5 ms / 500 ms = 1.025
+    expect(snap.beatPosition).toBeCloseTo(1.025, 6);
+    const errorMs = (snap.beatPosition - 1.0) * snap.beatDurationMs;
+    expect(errorMs).toBeCloseTo(12.5, 4);
+
+    clock.dispose();
+    midi.disconnect();
+  });
+
+  it('filters MIDI inputs, forwards SysEx, converts send timestamps, and guards stale connects', async () => {
+    let resolveFirst!: (val: unknown) => void;
+    let firstConnect = true;
+    const mock = createMockIpc({
+      invoke: (cmd) => {
+        if (cmd === 'midi_connect' && firstConnect) {
+          firstConnect = false;
+          return new Promise((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return cmd === 'midi_connect' ? { inputs: [], outputs: [] } : undefined;
+      },
+    });
+    const bridge = new ClockBridge(100);
+    const midi = new TauriCoreMidiTransport(mock.ipc, bridge);
+
+    const p1 = midi.connect();
+    midi.disconnect();
+    resolveFirst({
+      inputs: [{ id: 'stale', name: 'Stale', manufacturer: '', state: 'connected', type: 'input' }],
+      outputs: [],
+    });
+    await p1;
+    expect(midi.getState()).toBe('idle');
+    expect(midi.getInputs()).toHaveLength(0);
+
+    await midi.connect();
+    expect(midi.isSysexEnabled()).toBe(true);
+    const events: MidiEvent[] = [];
+    midi.subscribeEvents((ev) => events.push(ev));
+
+    midi.setEnabledInputIds(new Set(['v51']));
+    mock.emitChannel<NativeMidiIpcEvent>('midi_connect', {
+      kind: 'frame',
+      portId: 'other',
+      portName: 'Other',
+      timestampMs: 50,
+      data: [0x99, 36, 90],
+    });
+    mock.emitChannel<NativeMidiIpcEvent>('midi_connect', {
+      kind: 'frame',
+      portId: 'v51',
+      portName: 'V51',
+      timestampMs: 60,
+      data: [0xf0, 0x41, 0x10, 0x01, 0x06, 0x01, 0x12, 0xf7],
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]?.type).toBe('sysex');
+
+    midi.send('v51-out', [0xfa], 1250);
+    const sendCall = mock.calls.find((c) => c.cmd === 'midi_send');
+    expect(sendCall?.args).toEqual({
+      outputId: 'v51-out',
+      bytes: [0xfa],
+      timestampEngineMs: 1150,
+    });
+  });
+
+  it('tracks live BPM segments, diagnostics, and wake lock idempotency', async () => {
+    const mock = createMockIpc();
+    const platform = await createTauriPlatform(mock.ipc);
+
+    expect(platform.capabilities).toEqual({
+      kind: 'desktop',
+      supportsAudioOutputSelection: true,
+      supportsWakeLock: true,
+    });
+
+    const release = await platform.wakeLock.acquire();
+    await release();
+    await release();
+    const releaseCalls = mock.calls.filter((c) => c.cmd === 'wake_lock_release');
+    expect(releaseCalls).toHaveLength(1);
+    expect(releaseCalls[0]?.args).toEqual({ token: 42 });
+
+    const clock = platform.createAudioClock({ bpm: 120 });
+    await clock.start();
+    mock.emitChannel<NativeClockIpcEvent>('clock_subscribe', {
+      kind: 'started',
+      startEngineMs: 1000,
+      bpm: 120,
+      timeSignature: { numerator: 4, denominator: 4 },
+      sampleRate: 48000,
+      hardwareLatencyMs: 5.2,
+    });
+    mock.emitChannel<NativeClockIpcEvent>('clock_subscribe', {
+      kind: 'segmentAdded',
+      segment: { startEngineMs: 2000, startBeat: 2, bpm: 60 },
+      bpm: 60,
+    });
+    const pingOffset = clock.getDiagnostics?.().timelineStartPerfMs;
+    expect(pingOffset).not.toBeNull();
+    // 2000 ms after Beat 0 (1000 -> 2000 at 120 BPM = 2 beats, 2000 -> 3000 at 60 BPM = 1 beat -> beat 3.0)
+    const snap = clock.getBeatAtTimestamp((pingOffset ?? 0) + 2000);
+    expect(snap.beatPosition).toBeCloseTo(3.0, 5);
+    expect(snap.bpm).toBe(60);
+    await clock.setSinkId?.('scarlett-16i16');
+    expect(clock.getDiagnostics?.().sinkId).toBe('scarlett-16i16');
+    expect(clock.getDiagnostics?.().autoLatencyMs).toBeCloseTo(5.2, 1);
+
+    clock.dispose?.();
+  });
+});

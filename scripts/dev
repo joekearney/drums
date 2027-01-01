@@ -11,4 +11,12 @@ if [[ ! -x "${NODE_BIN}/node" ]]; then
 fi
 
 export PATH="${NODE_BIN}:${PATH}"
+
+RUST_DIR="${REPO_ROOT}/.tools/rust"
+if [[ -x "${RUST_DIR}/cargo/bin/cargo" ]]; then
+  export RUSTUP_HOME="${RUST_DIR}/rustup"
+  export CARGO_HOME="${RUST_DIR}/cargo"
+  export PATH="${CARGO_HOME}/bin:${PATH}"
+fi
+
 exec "$@"
