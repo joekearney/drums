@@ -33,11 +33,24 @@ export interface DrumSynthVoiceParams {
   readonly openness: number;
 }
 
-export interface WebAudioDrumSynthOptions {
+export interface DrumSynthOptions {
   readonly volume?: number;
   readonly muted?: boolean;
   readonly sinkId?: string;
+}
+
+export interface WebAudioDrumSynthOptions extends DrumSynthOptions {
   readonly createContext?: () => AudioContext;
+}
+
+export interface DrumSynth {
+  isMuted(): boolean;
+  setMuted(muted: boolean): void;
+  setVolume(volume: number): void;
+  setSinkId(sinkId: string): Promise<void>;
+  prepare(): Promise<void>;
+  trigger(input: DrumSynthTrigger): void;
+  dispose(): void;
 }
 
 interface AudioContextWithSink extends AudioContext {
@@ -180,7 +193,7 @@ export function resolveDrumSynthVoice(trigger: DrumSynthTrigger): DrumSynthVoice
   return { voice: 'other', openness: 0 };
 }
 
-export class WebAudioDrumSynth {
+export class WebAudioDrumSynth implements DrumSynth {
   private readonly createContextFn: (() => AudioContext) | null;
   private ctx: AudioContextWithSink | null = null;
   private masterGain: GainNode | null = null;

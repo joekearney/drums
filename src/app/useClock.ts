@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MidiClockIn,
   MidiClockOut,
-  WebAudioClock,
   bpmToBeatDurationMs,
   clampBpm,
   type AudioOutputDeviceInfo,
@@ -16,7 +15,7 @@ import {
   type TimeSignature,
 } from '../core/clock';
 import type { MidiTransport } from '../core/midi';
-import { loadClockPreferences, saveClockPreferences } from '../core/storage';
+import { usePlatform } from '../platform';
 
 const PREFERRED_AUDIO_OUTPUT_PATTERN = /v51|roland/i;
 
@@ -59,23 +58,17 @@ export function isPreferredAudioOutput(label: string): boolean {
   return PREFERRED_AUDIO_OUTPUT_PATTERN.test(label);
 }
 
-function detectSupportsSetSinkId(): boolean {
-  if (typeof AudioContext === 'undefined') {
-    return false;
-  }
-  return 'setSinkId' in AudioContext.prototype;
-}
-
 export interface UseClockOptions {
   readonly transport?: MidiTransport;
   readonly spacebarEnabled?: boolean;
 }
 
 export function useClock(options?: UseClockOptions): ClockControllerState {
+  const platform = usePlatform();
   const spacebarEnabledRef = useRef(options?.spacebarEnabled ?? true);
   spacebarEnabledRef.current = options?.spacebarEnabled ?? true;
 
-  const initialPrefs = useMemo(() => loadClockPreferences(), []);
+  const initialPrefs = useMemo(() => platform.settings.loadClockPreferences(), [platform.settings]);
   const [clockMode, setClockModeState] = useState<ClockMode>(initialPrefs.clockMode);
   const [midiOutputId, setMidiOutputIdState] = useState<string>(initialPrefs.midiOutputId);
   const [savedBpm, setSavedBpm] = useState<number>(initialPrefs.bpm);
@@ -107,7 +100,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     manualOffsetMs: initialPrefs.manualOffsetMs,
     autoLatencyMs: 0,
     sinkId: initialPrefs.sinkId,
-    supportsSetSinkId: detectSupportsSetSinkId(),
+    supportsSetSinkId: platform.capabilities.supportsAudioOutputSelection,
     midiOutputId: initialPrefs.midiOutputId,
     resolvedMidiOutputName: null,
     externalSyncStatus: 'idle',
@@ -147,7 +140,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
         manualOffsetMs: s.manualOffsetMs,
       });
     } else {
-      clock = new WebAudioClock({
+      clock = platform.createAudioClock({
         bpm: s.bpm,
         timeSignature: s.timeSignature,
         subdivision: s.subdivision,
@@ -180,10 +173,10 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
         clockRef.current = null;
       }
     };
-  }, [clockMode, transport]);
+  }, [clockMode, platform, transport]);
 
   useEffect(() => {
-    saveClockPreferences({
+    platform.settings.saveClockPreferences({
       schemaVersion: 1,
       clockMode,
       midiOutputId,
@@ -197,6 +190,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
       sinkId: state.sinkId,
     });
   }, [
+    platform.settings,
     clockMode,
     midiOutputId,
     savedBpm,
@@ -210,44 +204,16 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
   ]);
 
   const refreshAudioOutputs = useCallback(async () => {
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices ||
-      typeof navigator.mediaDevices.enumerateDevices !== 'function'
-    ) {
-      setAudioOutputs([]);
-      return;
-    }
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      // Hide redacted entries (empty deviceId) and duplicate 'default' rows; System Default is always offered via ''.
-      const outputs: AudioOutputDeviceInfo[] = devices
-        .filter((d) => d.kind === 'audiooutput' && d.deviceId !== '' && d.deviceId !== 'default')
-        .map((d) => ({
-          deviceId: d.deviceId,
-          label: d.label || d.deviceId,
-          isDefault: false,
-        }));
-      setAudioOutputs(outputs);
-    } catch {
-      setAudioOutputs([]);
-    }
-  }, []);
+    const outputs = await platform.audioOutputs.listOutputs();
+    setAudioOutputs(outputs);
+  }, [platform.audioOutputs]);
 
   useEffect(() => {
     void refreshAudioOutputs();
-    const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
-    if (!mediaDevices || typeof mediaDevices.addEventListener !== 'function') {
-      return;
-    }
-    const handleChange = () => {
+    return platform.audioOutputs.subscribeDeviceChange(() => {
       void refreshAudioOutputs();
-    };
-    mediaDevices.addEventListener('devicechange', handleChange);
-    return () => {
-      mediaDevices.removeEventListener('devicechange', handleChange);
-    };
-  }, [refreshAudioOutputs]);
+    });
+  }, [platform.audioOutputs, refreshAudioOutputs]);
 
   const start = useCallback(async () => {
     const clock = clockRef.current;
@@ -386,7 +352,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
   const setSinkId = useCallback(async (sinkId: string) => {
     settingsRef.current.sinkId = sinkId;
     const clock = clockRef.current;
-    if (!(clock instanceof WebAudioClock)) {
+    if (!clock?.setSinkId) {
       return;
     }
     setSinkError(null);

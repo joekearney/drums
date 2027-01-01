@@ -47,6 +47,7 @@ export {
   SESSION_SCHEMA_VERSION,
   type KeyValueStorage,
   type RollingWindowSec,
+  type SettingsStore,
   type StorageRepository,
   type StoredClockPreferences,
   type StoredKitPreferences,

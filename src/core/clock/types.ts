@@ -92,6 +92,23 @@ export type BeatListener = (event: BeatEvent) => void;
 export type BpmChangeListener = (bpm: number) => void;
 export type ClockStateListener = () => void;
 
+export interface AudioClockOptions {
+  readonly bpm?: number;
+  readonly timeSignature?: TimeSignature;
+  readonly subdivision?: ClickSubdivision;
+  readonly accentDownbeat?: boolean;
+  readonly volume?: number;
+  readonly muted?: boolean;
+  readonly manualOffsetMs?: number;
+  readonly sinkId?: string;
+}
+
+export interface AudioOutputProvider {
+  supportsOutputSelection(): boolean;
+  listOutputs(): Promise<readonly AudioOutputDeviceInfo[]>;
+  subscribeDeviceChange(listener: () => void): () => void;
+}
+
 export interface ClockSource {
   start(): Promise<void> | void;
   stop(): void;
@@ -102,6 +119,7 @@ export interface ClockSource {
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;
   setManualOffsetMs(offsetMs: number): void;
+  setSinkId?(sinkId: string): Promise<void>;
   getBeatAtTimestamp(tsMs: number): BeatSnapshot;
   getState(): ClockState;
   getDiagnostics?(): ClockDiagnostics;

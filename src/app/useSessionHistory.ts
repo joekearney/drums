@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   InMemorySessionStore,
-  IndexedDbSessionStore,
-  defaultSettingsStore,
   ensureDemoTakeSeeded,
   exportTakeToJson,
   exportTakesBundleToJson,
@@ -12,6 +10,7 @@ import {
   type TakeSummary,
   type UpdateTakeMetaPatch,
 } from '../core/storage';
+import { usePlatform, type TakeStorageHandle } from '../platform';
 
 export type SessionStorageMode = 'indexeddb' | 'memory';
 
@@ -38,29 +37,24 @@ export interface SessionHistoryState {
 }
 
 export function useSessionHistory(): SessionHistoryState {
-  const idbRef = useRef<IndexedDbSessionStore | null>(null);
+  const platform = usePlatform();
+  const initialStorageRef = useRef<TakeStorageHandle | null>(null);
   const memoryRef = useRef<InMemorySessionStore>(new InMemorySessionStore());
   const repoRef = useRef<StorageRepository | null>(null);
 
-  if (!repoRef.current) {
-    if (typeof globalThis.indexedDB !== 'undefined') {
-      const idb = new IndexedDbSessionStore();
-      idbRef.current = idb;
-      repoRef.current = idb;
-    } else {
-      repoRef.current = memoryRef.current;
-    }
+  if (!initialStorageRef.current) {
+    const handle = platform.createTakeStorage();
+    initialStorageRef.current = handle;
+    repoRef.current = handle.repo;
   }
 
   const [takes, setTakes] = useState<readonly TakeSummary[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [storageMode, setStorageMode] = useState<SessionStorageMode>(
-    typeof globalThis.indexedDB !== 'undefined' ? 'indexeddb' : 'memory',
+    () => initialStorageRef.current?.mode ?? 'memory',
   );
   const [storageError, setStorageError] = useState<string | null>(
-    typeof globalThis.indexedDB !== 'undefined'
-      ? null
-      : 'IndexedDB is unavailable; takes are kept in memory for this tab only.',
+    () => initialStorageRef.current?.unavailableReason ?? null,
   );
   const [selectedTakeId, setSelectedTakeId] = useState<string | null>(null);
   const [selectedTake, setSelectedTake] = useState<StoredTake | null>(null);
@@ -97,7 +91,7 @@ export function useSessionHistory(): SessionHistoryState {
     let cancelled = false;
     setIsLoading(true);
     void withRepo(async (repo) => {
-      await ensureDemoTakeSeeded(repo, defaultSettingsStore);
+      await ensureDemoTakeSeeded(repo, platform.settings);
       return repo.listTakes();
     })
       .then((list) => {
@@ -115,9 +109,9 @@ export function useSessionHistory(): SessionHistoryState {
 
     return () => {
       cancelled = true;
-      idbRef.current?.close();
+      initialStorageRef.current?.repo.close?.();
     };
-  }, [withRepo]);
+  }, [platform.settings, withRepo]);
 
   const refreshList = useCallback(async (): Promise<TakeSummary[]> => {
     const next = await withRepo((repo) => repo.listTakes());

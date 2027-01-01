@@ -16,6 +16,7 @@ import {
 import type {
   KeyValueStorage,
   RollingWindowSec,
+  SettingsStore,
   StoredClockPreferences,
   StoredKitPreferences,
   StoredPracticePreferences,
@@ -109,7 +110,7 @@ function getDefaultStorage(): KeyValueStorage | null {
   }
 }
 
-export class LocalStorageSettingsStore {
+export class LocalStorageSettingsStore implements SettingsStore {
   private readonly storage: KeyValueStorage | null;
 
   constructor(storage?: KeyValueStorage) {

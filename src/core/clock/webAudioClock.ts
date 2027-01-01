@@ -7,6 +7,7 @@ import {
   computeAutoLatencyMs,
 } from './beatTimeline';
 import type {
+  AudioClockOptions,
   BeatAccent,
   BeatEvent,
   BeatListener,
@@ -29,16 +30,7 @@ interface AudioContextWithExtensions extends AudioContext {
   setSinkId?: (sinkId: string) => Promise<void>;
 }
 
-export interface WebAudioClockOptions {
-  readonly bpm?: number;
-  readonly timeSignature?: TimeSignature;
-  readonly subdivision?: ClickSubdivision;
-  readonly accentDownbeat?: boolean;
-  readonly volume?: number;
-  readonly muted?: boolean;
-  readonly manualOffsetMs?: number;
-  readonly sinkId?: string;
-}
+export type WebAudioClockOptions = AudioClockOptions;
 
 function detectSupportsSetSinkId(): boolean {
   if (typeof AudioContext === 'undefined') {

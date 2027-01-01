@@ -73,6 +73,18 @@ export interface StorageRepository {
   updateTakeMeta(id: string, patch: UpdateTakeMetaPatch): Promise<StoredTake | null>;
   deleteTake(id: string): Promise<void>;
   clearAllTakes(): Promise<void>;
+  close?(): void;
+}
+
+export interface SettingsStore {
+  loadClockPreferences(): StoredClockPreferences;
+  saveClockPreferences(prefs: StoredClockPreferences): void;
+  loadKitPreferences(): StoredKitPreferences;
+  saveKitPreferences(prefs: StoredKitPreferences): void;
+  loadPracticePreferences(): StoredPracticePreferences;
+  savePracticePreferences(prefs: StoredPracticePreferences): void;
+  hasSeededDemoTake(): boolean;
+  markDemoTakeSeeded(): void;
 }
 
 export interface KeyValueStorage {

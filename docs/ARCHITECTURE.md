@@ -9,6 +9,7 @@ flowchart TD
     UI["src/ui (React + CSS Modules + Canvas/SVG Charts)"]
     Tokens["src/styles/tokens.css (Semantic data-theme CSS Tokens)"]
     App["src/app (Session Controller & State Hooks)"]
+    Platform["src/platform (PlatformServices & Web Composition Root)"]
     MIDI["src/core/midi (Web MIDI Adapter & Parser)"]
     Audio["src/core/audio (Web Audio Simulation Drum Synth)"]
     Kit["src/core/kit (Profiles, V51 Preset, MIDI Learn)"]
@@ -19,12 +20,17 @@ flowchart TD
 
     UI --> App
     UI --> Notation
+    App --> Platform
     App --> MIDI
     App --> Audio
     App --> Kit
     App --> Clock
     App --> Timing
     App --> Storage
+    Platform --> MIDI
+    Platform --> Audio
+    Platform --> Clock
+    Platform --> Storage
     Kit -.->|types only| MIDI
     Audio -.->|types only| Kit
     Clock -.->|MIDI I/O| MIDI
@@ -34,18 +40,25 @@ flowchart TD
 
 ## Enforced ESLint Boundaries
 
-| Layer                  | May Import                                                                                       | Forbidden                                                                                                                                                                                                     |
-| :--------------------- | :----------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/core/timing/**`   | Pure TS utilities, `src/core/kit` types                                                          | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/midi/**`, `core/clock/**`, `core/storage/**`, browser globals (`window`, `document`, `navigator`, `AudioContext`, `indexedDB`, `localStorage`)         |
-| `src/core/notation/**` | Pure TS utilities, `src/core/kit`, `src/core/timing`, `TimeSignature` type from `src/core/clock` | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/midi/**`, `core/storage/**`, runtime `core/clock/**`, browser globals (`window`, `document`, `navigator`, `AudioContext`, `indexedDB`, `localStorage`) |
-| `src/core/kit/**`      | Pure TS utilities, `src/core/midi` types                                                         | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `core/clock/**`, `core/timing/**`, `core/storage/**`                                                                                                         |
-| `src/core/midi/**`     | Browser Web MIDI types (isolated in `webMidiTransport.ts`)                                       | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                               |
-| `src/core/clock/**`    | `core/midi` interfaces, Web Audio API (isolated in `webAudioClock.ts`)                           | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                               |
-| `src/core/storage/**`  | Pure schemas, IndexedDB/`localStorage` (isolated in adapter files)                               | `react`, `react-dom`, `src/ui/**`, `src/app/**`                                                                                                                                                               |
-| `src/app/**`           | All `src/core/*` modules, React hooks                                                            | Direct DOM rendering                                                                                                                                                                                          |
-| `src/ui/**`            | `src/app/` hooks, public types/constants from `src/core/*/index.ts`                              | Concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`, `midiClock*`, `core/audio/drumSynth*`)                                                                                              |
+| Layer                  | May Import                                                                                       | Forbidden                                                                                                                                                                                                                        |
+| :--------------------- | :----------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/core/timing/**`   | Pure TS utilities, `src/core/kit` types                                                          | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `src/platform/**`, `core/midi/**`, `core/clock/**`, `core/storage/**`, browser globals (`window`, `document`, `navigator`, `AudioContext`, `indexedDB`, `localStorage`)         |
+| `src/core/notation/**` | Pure TS utilities, `src/core/kit`, `src/core/timing`, `TimeSignature` type from `src/core/clock` | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `src/platform/**`, `core/midi/**`, `core/storage/**`, runtime `core/clock/**`, browser globals (`window`, `document`, `navigator`, `AudioContext`, `indexedDB`, `localStorage`) |
+| `src/core/kit/**`      | Pure TS utilities, `src/core/midi` types                                                         | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `src/platform/**`, `core/clock/**`, `core/timing/**`, `core/storage/**`                                                                                                         |
+| `src/core/midi/**`     | Browser Web MIDI types (isolated in `webMidiTransport.ts`)                                       | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `src/platform/**`                                                                                                                                                               |
+| `src/core/clock/**`    | `core/midi` interfaces, Web Audio API (isolated in `webAudioClock.ts`)                           | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `src/platform/**`                                                                                                                                                               |
+| `src/core/storage/**`  | Pure schemas, IndexedDB/`localStorage` (isolated in adapter files)                               | `react`, `react-dom`, `src/ui/**`, `src/app/**`, `src/platform/**`                                                                                                                                                               |
+| `src/platform/**`      | All `src/core/*` modules (including concrete browser adapters), React context                    | `src/ui/**`, `src/app/**`                                                                                                                                                                                                        |
+| `src/app/**`           | `src/platform` (`usePlatform`), `src/core/*` interfaces/pure helpers, React hooks                | Direct concrete browser adapters (`WebMidiTransport`, `WebAudioClock`, `WebAudioDrumSynth`, `IndexedDbSessionStore`, `LocalStorageSettingsStore`, `defaultSettingsStore`, `load*Preferences`, `save*Preferences`)                |
+| `src/ui/**`            | `src/app/` hooks, public types/constants from `src/core/*/index.ts`                              | `src/platform/**`, concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`, `midiClock*`, `core/audio/drumSynth*`)                                                                                              |
 
 ## Module Contracts
+
+### `src/platform` Runtime Composition Root
+
+- `PlatformServices` (`src/platform/types.ts`): runtime-agnostic seam supplying `capabilities` (`kind: 'web' | 'desktop'`, `supportsAudioOutputSelection`, `supportsWakeLock`), fresh-instance factories (`createMidiTransport`, `createAudioClock`, `createDrumSynth`, `createTakeStorage`), `audioOutputs` (`AudioOutputProvider`), `settings` (`SettingsStore`), and `wakeLock` (`WakeLockAdapter`).
+- `createWebPlatform()` (`src/platform/webPlatform.ts`): sole runtime composition root wiring `WebMidiTransport`, `WebAudioClock`, `WebAudioDrumSynth`, `navigator.mediaDevices`, `IndexedDbSessionStore` (falling back to `InMemorySessionStore` when `indexedDB` is absent), `LocalStorageSettingsStore`, and `navigator.wakeLock`.
+- `PlatformProvider` / `usePlatform()` (`PlatformProvider.tsx`, `platformContext.ts`): React context injecting `PlatformServices` from `src/main.tsx` (with a lazy web fallback if a hook/component mounts standalone).
 
 ### `src/app` Routing & Session Coordination
 

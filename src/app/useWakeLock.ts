@@ -1,16 +1,9 @@
 import { useEffect, useState } from 'react';
+import { usePlatform } from '../platform';
 
 export interface WakeLockState {
   readonly supported: boolean;
   readonly active: boolean;
-}
-
-function isWakeLockSupported(): boolean {
-  return (
-    typeof navigator !== 'undefined' &&
-    'wakeLock' in navigator &&
-    typeof navigator.wakeLock?.request === 'function'
-  );
 }
 
 /**
@@ -18,7 +11,8 @@ function isWakeLockSupported(): boolean {
  * Re-acquires automatically when the document becomes visible again.
  */
 export function useWakeLock(shouldLock: boolean): WakeLockState {
-  const [supported] = useState<boolean>(isWakeLockSupported);
+  const { wakeLock } = usePlatform();
+  const supported = wakeLock.supported;
   const [active, setActive] = useState<boolean>(false);
 
   useEffect(() => {
@@ -28,27 +22,26 @@ export function useWakeLock(shouldLock: boolean): WakeLockState {
     }
 
     let cancelled = false;
-    let sentinel: WakeLockSentinel | null = null;
+    let releaseFn: (() => Promise<void>) | null = null;
 
     const handleRelease = () => {
-      sentinel = null;
+      releaseFn = null;
       if (!cancelled) {
         setActive(false);
       }
     };
 
     const requestLock = async () => {
-      if (cancelled || sentinel !== null || document.visibilityState !== 'visible') {
+      if (cancelled || releaseFn !== null || document.visibilityState !== 'visible') {
         return;
       }
       try {
-        const next = await navigator.wakeLock.request('screen');
+        const nextRelease = await wakeLock.acquire(handleRelease);
         if (cancelled) {
-          void next.release().catch(() => {});
+          void nextRelease().catch(() => {});
           return;
         }
-        sentinel = next;
-        sentinel.addEventListener('release', handleRelease);
+        releaseFn = nextRelease;
         setActive(true);
       } catch {
         // Browsers may reject wake lock under battery saver or non-active tabs.
@@ -70,14 +63,14 @@ export function useWakeLock(shouldLock: boolean): WakeLockState {
     return () => {
       cancelled = true;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      if (sentinel) {
-        sentinel.removeEventListener('release', handleRelease);
-        void sentinel.release().catch(() => {});
-        sentinel = null;
+      if (releaseFn) {
+        const toRelease = releaseFn;
+        releaseFn = null;
+        void toRelease().catch(() => {});
       }
       setActive(false);
     };
-  }, [shouldLock, supported]);
+  }, [shouldLock, supported, wakeLock]);
 
   return { supported, active };
 }

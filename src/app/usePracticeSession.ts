@@ -37,12 +37,11 @@ import {
   createTakeId,
   encodeRawHitsToColumns,
   generateTakeTitle,
-  loadPracticePreferences,
-  savePracticePreferences,
   type RollingWindowSec,
   type StoredTake,
   type TimeSignatureTuple,
 } from '../core/storage';
+import { usePlatform } from '../platform';
 import { useWakeLock, type WakeLockState } from './useWakeLock';
 
 const AUTO_SAVE_MIN_HITS = 4;
@@ -167,7 +166,11 @@ export function usePracticeSession(
   clock: ClockControllerState,
   options?: UsePracticeSessionOptions,
 ): PracticeSessionState {
-  const initialPrefs = useMemo(() => loadPracticePreferences(), []);
+  const platform = usePlatform();
+  const initialPrefs = useMemo(
+    () => platform.settings.loadPracticePreferences(),
+    [platform.settings],
+  );
   const [targetPreset, setTargetPreset] = useState<TimingTargetPresetId>(initialPrefs.targetPreset);
   const targetPresetConfig = useMemo(() => getTimingTargetPreset(targetPreset), [targetPreset]);
   const [subdivisionMode, setSubdivisionMode] = useState<SubdivisionMode>(
@@ -314,7 +317,7 @@ export function usePracticeSession(
   }, []);
 
   useEffect(() => {
-    savePracticePreferences({
+    platform.settings.savePracticePreferences({
       schemaVersion: 1,
       targetPreset,
       subdivisionMode,
@@ -329,6 +332,7 @@ export function usePracticeSession(
       rollingWindowSec,
     });
   }, [
+    platform.settings,
     targetPreset,
     subdivisionMode,
     adaptivePlacement,

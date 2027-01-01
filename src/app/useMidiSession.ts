@@ -17,7 +17,6 @@ import {
 import {
   MidiMessageParser,
   SIMULATED_MIDI_PORT_ID,
-  WebMidiTransport,
   findPreferredDrumPort,
   formatHexBytes,
   midiNoteName,
@@ -27,7 +26,7 @@ import {
   type MidiTransport,
   type NoteHitEvent,
 } from '../core/midi';
-import { loadKitPreferences, saveKitPreferences } from '../core/storage';
+import { usePlatform } from '../platform';
 
 const MAX_RECENT_EVENTS = 60;
 const MAX_RECENT_HITS = 200;
@@ -205,10 +204,11 @@ function summarizeEvent(
 }
 
 export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionState {
-  const initialPrefs = useMemo(() => loadKitPreferences(), []);
+  const platform = usePlatform();
+  const initialPrefs = useMemo(() => platform.settings.loadKitPreferences(), [platform.settings]);
   const transportRef = useRef<MidiTransport | null>(null);
   if (!transportRef.current) {
-    transportRef.current = injectedTransport ?? new WebMidiTransport();
+    transportRef.current = injectedTransport ?? platform.createMidiTransport();
   }
   const ownedTransport = injectedTransport === undefined;
   const learnRef = useRef(new MidiLearnController());
@@ -289,8 +289,8 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
   groupOverridesRef.current = prefs.groupInclusionOverrides;
 
   useEffect(() => {
-    saveKitPreferences(prefs);
-  }, [prefs]);
+    platform.settings.saveKitPreferences(prefs);
+  }, [platform.settings, prefs]);
 
   useEffect(() => {
     const controller = learnRef.current;
@@ -454,7 +454,7 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
 
   useEffect(() => {
     if (!transportRef.current) {
-      transportRef.current = new WebMidiTransport();
+      transportRef.current = platform.createMidiTransport();
     }
     const transport = transportRef.current;
 
@@ -511,7 +511,7 @@ export function useMidiSession(injectedTransport?: MidiTransport): MidiSessionSt
         transport.disconnect();
       }
     };
-  }, [applySelectedInput, handleMidiEvent, ownedTransport]);
+  }, [applySelectedInput, handleMidiEvent, ownedTransport, platform]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {

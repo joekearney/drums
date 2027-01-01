@@ -17,7 +17,9 @@ export { MIDI_CLOCK_PPQN, MidiClockOut, type MidiClockOutOptions } from './midiC
 export { MockClock, type MockClockOptions } from './mockClock';
 export { WebAudioClock, type WebAudioClockOptions } from './webAudioClock';
 export type {
+  AudioClockOptions,
   AudioOutputDeviceInfo,
+  AudioOutputProvider,
   BeatAccent,
   BeatEvent,
   BeatListener,

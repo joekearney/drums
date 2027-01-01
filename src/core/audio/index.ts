@@ -4,6 +4,8 @@ export {
   WebAudioDrumSynth,
   resolveDrumSynthVoice,
   velocityToGain,
+  type DrumSynth,
+  type DrumSynthOptions,
   type DrumSynthTrigger,
   type DrumSynthVoice,
   type DrumSynthVoiceParams,

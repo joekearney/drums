@@ -23,7 +23,7 @@ export default tseslint.config(
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
     },
   },
-  // Core modules must never depend on React, UI, or app layers.
+  // Core modules must never depend on React, UI, app, or platform layers.
   {
     files: ['src/core/**/*.ts'],
     rules: {
@@ -39,12 +39,15 @@ export default tseslint.config(
               group: [
                 '**/ui/**',
                 '**/app/**',
+                '**/platform/**',
                 '../ui/**',
                 '../app/**',
+                '../platform/**',
                 '../../ui/**',
                 '../../app/**',
+                '../../platform/**',
               ],
-              message: 'src/core modules must not import from src/ui or src/app.',
+              message: 'src/core modules must not import from src/ui, src/app, or src/platform.',
             },
           ],
         },
@@ -67,12 +70,15 @@ export default tseslint.config(
               group: [
                 '**/ui/**',
                 '**/app/**',
+                '**/platform/**',
                 '../ui/**',
                 '../app/**',
+                '../platform/**',
                 '../../ui/**',
                 '../../app/**',
+                '../../platform/**',
               ],
-              message: 'src/core/timing must not import from src/ui or src/app.',
+              message: 'src/core/timing must not import from src/ui, src/app, or src/platform.',
             },
             {
               group: [
@@ -117,12 +123,15 @@ export default tseslint.config(
               group: [
                 '**/ui/**',
                 '**/app/**',
+                '**/platform/**',
                 '../ui/**',
                 '../app/**',
+                '../platform/**',
                 '../../ui/**',
                 '../../app/**',
+                '../../platform/**',
               ],
-              message: 'src/core/notation must not import from src/ui or src/app.',
+              message: 'src/core/notation must not import from src/ui, src/app, or src/platform.',
             },
             {
               group: [
@@ -173,12 +182,15 @@ export default tseslint.config(
               group: [
                 '**/ui/**',
                 '**/app/**',
+                '**/platform/**',
                 '../ui/**',
                 '../app/**',
+                '../platform/**',
                 '../../ui/**',
                 '../../app/**',
+                '../../platform/**',
               ],
-              message: 'src/core/kit must not import from src/ui or src/app.',
+              message: 'src/core/kit must not import from src/ui, src/app, or src/platform.',
             },
             {
               group: [
@@ -196,7 +208,91 @@ export default tseslint.config(
       ],
     },
   },
-  // UI components must consume src/app hooks/controllers rather than concrete I/O adapters.
+  // Platform composition root sits below src/app and src/ui.
+  {
+    files: ['src/platform/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '**/ui/**',
+                '**/app/**',
+                '../ui/**',
+                '../app/**',
+                '../../ui/**',
+                '../../app/**',
+              ],
+              message: 'src/platform must not import from src/ui or src/app.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // App hooks must obtain concrete browser adapters through usePlatform(), never instantiate them directly.
+  {
+    files: ['src/app/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '**/core/midi/webMidiTransport*',
+                '**/core/clock/webAudioClock*',
+                '**/core/storage/indexedDb*',
+                '**/core/storage/localStorageSettingsStore*',
+                '**/core/audio/drumSynth*',
+              ],
+              message:
+                'src/app must not import concrete browser adapter files directly; obtain services via usePlatform().',
+            },
+          ],
+          paths: [
+            {
+              name: '../core/midi',
+              importNames: ['WebMidiTransport'],
+              message:
+                'Use platform.createMidiTransport() from usePlatform() instead of WebMidiTransport.',
+            },
+            {
+              name: '../core/clock',
+              importNames: ['WebAudioClock'],
+              message:
+                'Use platform.createAudioClock() from usePlatform() instead of WebAudioClock.',
+            },
+            {
+              name: '../core/audio',
+              importNames: ['WebAudioDrumSynth'],
+              message:
+                'Use platform.createDrumSynth() from usePlatform() instead of WebAudioDrumSynth.',
+            },
+            {
+              name: '../core/storage',
+              importNames: [
+                'IndexedDbSessionStore',
+                'LocalStorageSettingsStore',
+                'defaultSettingsStore',
+                'loadClockPreferences',
+                'saveClockPreferences',
+                'loadKitPreferences',
+                'saveKitPreferences',
+                'loadPracticePreferences',
+                'savePracticePreferences',
+              ],
+              message:
+                'Use platform.createTakeStorage() and platform.settings from usePlatform() instead of concrete browser storage adapters or global preference helpers.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // UI components must consume src/app hooks/controllers rather than concrete I/O adapters or src/platform.
   {
     files: ['src/ui/**/*.{ts,tsx}'],
     rules: {
@@ -206,6 +302,9 @@ export default tseslint.config(
           patterns: [
             {
               group: [
+                '**/platform/**',
+                '../platform/**',
+                '../../platform/**',
                 '**/core/midi/webMidiTransport*',
                 '**/core/storage/indexedDb*',
                 '**/core/clock/webAudioClock*',
@@ -213,7 +312,7 @@ export default tseslint.config(
                 '**/core/audio/drumSynth*',
               ],
               message:
-                'src/ui must not import concrete I/O adapters directly; go through src/app/ hooks and public type exports.',
+                'src/ui must not import src/platform or concrete I/O adapters directly; go through src/app/ hooks and public type exports.',
             },
           ],
         },

@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { WebAudioDrumSynth } from '../core/audio';
+import type { DrumSynth } from '../core/audio';
 import type { TimeSignature } from '../core/clock';
 import { resolveKitNote } from '../core/kit';
 import {
   CompositeMidiTransport,
   TakeReplayMidiTransport,
-  WebMidiTransport,
   type MidiReplaySequence,
   type MidiTransport,
   type TakeReplayStatus,
 } from '../core/midi';
 import { DEMO_TAKE, decodeColumnsToRawHits, summarizeTake, type StoredTake } from '../core/storage';
+import { usePlatform } from '../platform';
 import type { ClockControllerState } from './useClock';
 import type { MidiSessionState } from './useMidiSession';
 import type { PracticeSessionState } from './usePracticeSession';
@@ -21,15 +21,16 @@ export interface AppMidiTransportBundle {
 }
 
 export function useAppMidiTransport(): AppMidiTransportBundle {
+  const platform = usePlatform();
   const bundleRef = useRef<{
     readonly transport: CompositeMidiTransport;
     readonly replayTransport: TakeReplayMidiTransport;
   } | null>(null);
 
   if (!bundleRef.current) {
-    const webMidi = new WebMidiTransport();
+    const primaryTransport = platform.createMidiTransport();
     const replayTransport = new TakeReplayMidiTransport({ portVisibility: 'while-playing' });
-    const transport = new CompositeMidiTransport(webMidi, [replayTransport]);
+    const transport = new CompositeMidiTransport(primaryTransport, [replayTransport]);
     bundleRef.current = { transport, replayTransport };
   }
 
@@ -133,6 +134,7 @@ export function useTakeSimulation({
   armedTakeNotFoundId = null,
   onExitSimulation,
 }: UseTakeSimulationOptions): TakeSimulationState {
+  const platform = usePlatform();
   const [status, setStatus] = useState<TakeReplayStatus>(() => replayTransport.getReplayStatus());
   const [synthMuted, setSynthMutedState] = useState(false);
   const [hasRunCurrentArmedTake, setHasRunCurrentArmedTake] = useState(false);
@@ -150,20 +152,20 @@ export function useTakeSimulation({
   armedTakeRef.current = armedTake;
   const onExitSimulationRef = useRef(onExitSimulation);
   onExitSimulationRef.current = onExitSimulation;
-  const synthRef = useRef<WebAudioDrumSynth | null>(null);
+  const synthRef = useRef<DrumSynth | null>(null);
   const synthMutedRef = useRef(synthMuted);
   synthMutedRef.current = synthMuted;
 
-  const ensureSynth = useCallback((): WebAudioDrumSynth => {
+  const ensureSynth = useCallback((): DrumSynth => {
     if (!synthRef.current) {
-      synthRef.current = new WebAudioDrumSynth({
+      synthRef.current = platform.createDrumSynth({
         muted: synthMutedRef.current,
         volume: 0.75,
         sinkId: clockRef.current.sinkId,
       });
     }
     return synthRef.current;
-  }, []);
+  }, [platform]);
 
   const setSynthMuted = useCallback(
     (muted: boolean) => {

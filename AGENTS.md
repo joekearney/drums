@@ -45,11 +45,13 @@ Node.js LTS (`v26.15.1`) lives locally inside `.tools/node/` (gitignored). Alway
 
 ## Module Boundary Summary (Enforced by ESLint)
 
-- `src/core/**` must never import `react`, `react-dom`, `src/ui/**`, or `src/app/**`.
+- `src/core/**` must never import `react`, `react-dom`, `src/ui/**`, `src/app/**`, or `src/platform/**`.
 - `src/core/timing/**` is 100% pure TypeScript (no DOM/Web API globals, no `midi`/`clock`/`storage` imports).
 - `src/core/notation/**` is 100% pure TypeScript (no DOM/Web API globals, no `midi`/`storage` imports; type-only `TimeSignature` from `src/core/clock`).
 - `src/core/kit/**` must not import `clock`, `timing`, or `storage`.
-- `src/ui/**` must consume `src/app/` hooks/controllers and public types — never concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`, `midiClock*`).
+- `src/platform/**` is the runtime composition root wiring concrete I/O adapters; it must not import `src/ui/**` or `src/app/**`.
+- `src/app/**` must obtain concrete browser adapters (`WebMidiTransport`, `WebAudioClock`, `WebAudioDrumSynth`, `IndexedDbSessionStore`, `LocalStorageSettingsStore`, `defaultSettingsStore`, `load*`/`save*Preferences`) via `usePlatform()`, never import or instantiate them directly.
+- `src/ui/**` must consume `src/app/` hooks/controllers and public types — never `src/platform/**` or concrete I/O adapters (`webMidiTransport`, `indexedDb*`, `webAudioClock`, `midiClock*`, `drumSynth*`).
 
 ## Verification Gate
 
