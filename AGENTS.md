@@ -10,7 +10,7 @@ Before planning or editing code, read these living documents:
 2. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Module dependency graph, ESLint-enforced boundaries, TypeScript interface contracts, and storage schemas.
 3. [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md) — TypeScript strictness, pure-core testing rules, CSS Modules + semantic theme token conventions, chart isolation, and git commit conventions.
 4. [docs/HARDWARE_V51.md](docs/HARDWARE_V51.md) — Empirical Roland TD516 / V51 MIDI note map, CC table, `Poly Aftertouch` behavior, and verified Clock Sync findings.
-5. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Deferred GitHub Pages deployment plan (`drums.joekearney.co.uk` canonical + `.ch` redirect).
+5. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — GitHub Pages deployment setup (`drums.joekearney.ch` canonical + `.co.uk` 301 redirect, `.github/workflows/deploy.yml`, `public/CNAME`).
 6. [docs/STANDALONE_DESKTOP.md](docs/STANDALONE_DESKTOP.md) — Deferred standalone desktop (Tauri + native CoreAudio) & multi-channel Scarlett 16i16 routing plan.
 7. [docs/NOTATION.md](docs/NOTATION.md) — Played-rhythm drum notation design (VexFlow v5 + Leland SMuFL, pure bitmask speller, `[unknown]` fallbacks; Post-Take M10a & Live-ish M10b implemented, MusicXML M10c planned).
 8. [docs/ADAPTIVE_PLACEMENT.md](docs/ADAPTIVE_PLACEMENT.md) — Adaptive phase-continuous beat placement (3-state Viterbi DP), drift-tolerant notation gating, tempo-drift segment detection & drift-compensated pocket analysis, bug fixes, and `DEMO_TAKE` empirical results.

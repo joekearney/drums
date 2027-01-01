@@ -41,5 +41,5 @@ No global Node.js install is required. Everything runs from `.tools/node/` (giti
 - [docs/HARDWARE_V51.md](docs/HARDWARE_V51.md) — Verified Roland TD516 / V51 MIDI & Clock reference
 - [docs/NOTATION.md](docs/NOTATION.md) — Played-rhythm drum notation (VexFlow v5 + Leland SMuFL, pure bitmask speller, M10a/M10b)
 - [docs/ADAPTIVE_PLACEMENT.md](docs/ADAPTIVE_PLACEMENT.md) — Adaptive beat placement (3-state Viterbi DP), drift-tolerant notation, target presets & pocket reference mode
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Deferred GitHub Pages deployment guide (`drums.joekearney.co.uk` / `.ch`)
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — GitHub Pages deployment guide (`drums.joekearney.ch` canonical + `.co.uk` 301 redirect)
 - [docs/STANDALONE_DESKTOP.md](docs/STANDALONE_DESKTOP.md) — Deferred Tauri + native CoreAudio & multi-channel Scarlett 16i16 routing plan
