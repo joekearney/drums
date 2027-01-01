@@ -90,17 +90,17 @@ GitHub Pages supports **one custom domain per repository**. The cleanest setup i
      build:
        runs-on: ubuntu-latest
        steps:
-         - uses: actions/checkout@v4
-         - uses: actions/setup-node@v4
+         - uses: actions/checkout@v6
+         - uses: actions/setup-node@v6
            with:
-             node-version: '22.14.0'
+             node-version: '26.15.1'
              cache: npm
          - run: npm ci
          - run: npm run lint
          - run: npm run typecheck
          - run: npm test
          - run: npm run build
-         - uses: actions/upload-pages-artifact@v3
+         - uses: actions/upload-pages-artifact@v5
            with:
              path: dist
 
@@ -112,7 +112,7 @@ GitHub Pages supports **one custom domain per repository**. The cleanest setup i
          url: ${{ steps.deployment.outputs.page_url }}
        steps:
          - id: deployment
-           uses: actions/deploy-pages@v4
+           uses: actions/deploy-pages@v5
    ```
 
 4. **SPA routing note:** The app uses zero-dependency path-based routing (`/` · `/simulate/:takeId` · `/history` · `/history/:takeId` · `/history/:takeId/dynamics` · `?bar=N`). `vite.config.ts` sets `base: '/'` and automatically copies `dist/index.html` to `dist/404.html` on build so GitHub Pages serves the SPA shell for deep links and refreshes.

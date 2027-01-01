@@ -5,7 +5,7 @@ This document is the living source of truth for milestones, progress, and design
 ## Milestones (v1: M0–M6)
 
 - [x] **M0 — Repo Foundation, Project-Local Toolchain & Living Docs**
-  - Project-local Node.js `v22.14.0` (`scripts/setup-node.sh`, `scripts/dev`).
+  - Project-local Node.js `v26.15.1` (`scripts/setup-node.sh`, `scripts/dev`; upgraded from `v22.14.0`).
   - Vite + React 19 + TypeScript (strict) + Vitest + ESLint 9 boundary rules + Prettier _(initially scaffolded with Tailwind CSS v4, migrated to Vite CSS Modules + semantic theme tokens under ADR-009)_.
   - Living repo docs: `AGENTS.md`, `docs/PLAN.md`, `docs/ARCHITECTURE.md`, `docs/STYLE_GUIDE.md`, `docs/HARDWARE_V51.md`.
 - [x] **M1 — Minimal MIDI Connection & Live Raw Monitor**
@@ -72,7 +72,7 @@ This document is the living source of truth for milestones, progress, and design
 
 ### ADR-002: Project-Local Node.js Toolchain (`.tools/node/`)
 
-- **Decision:** Install pinned Node.js LTS (`v22.14.0`) inside `.tools/node/` via `scripts/setup-node.sh` and run commands through `./scripts/dev`.
+- **Decision:** Install pinned Node.js LTS (`v26.15.1`, upgraded from `v22.14.0`) inside `.tools/node/` via `scripts/setup-node.sh` and run commands through `./scripts/dev`.
 - **Rationale:** Keeps the developer machine clean with zero global Node/npm installs and guarantees reproducible builds across sessions.
 
 ### ADR-003: Pluggable `ClockSource` — `WebAudioClock` Default (M3), `MidiClockOut` & `MidiClockIn` (M6)

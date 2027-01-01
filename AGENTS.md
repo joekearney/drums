@@ -26,7 +26,7 @@ Every session that finishes a milestone, changes a module contract, makes a new 
 
 ## Project-Local Toolchain (Zero Global Installs)
 
-Node.js LTS (`v22.14.0`) lives locally inside `.tools/node/` (gitignored). Always invoke node/npm/npx through `./scripts/dev`:
+Node.js LTS (`v26.15.1`) lives locally inside `.tools/node/` (gitignored). Always invoke node/npm/npx through `./scripts/dev`:
 
 ```bash
 # One-time setup (downloads pinned Node.js LTS + verifies SHA-256)

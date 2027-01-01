@@ -13,7 +13,7 @@ A local-first, zero-backend webapp for practicing drumming timing accuracy with 
 No global Node.js install is required. Everything runs from `.tools/node/` (gitignored):
 
 ```bash
-# 1. Install pinned project-local Node.js LTS (v22.14.0)
+# 1. Install pinned project-local Node.js LTS (v26.15.1)
 ./scripts/setup-node.sh
 
 # 2. Install dependencies
