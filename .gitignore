@@ -20,5 +20,11 @@ coverage/
 .DS_Store
 *.local
 
+# Python extraction worker
+tools/drums-extract/.venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+
 # Vendor manuals (keep local; do not redistribute)
 docs/*.pdf

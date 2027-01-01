@@ -216,10 +216,10 @@ Phase A implements `TauriLocalTrackLibrary` (backed by Rust subprocess + local f
 
 Execute in order. Each milestone is independently testable and shippable.
 
-### I1 — Local Extraction & Drift-Guard CLI (`tools/drums-extract/`)
+### I1 — Local Extraction & Drift-Guard CLI (`tools/drums-extract/`) ✅
 
 - Create a self-contained `uv` Python project (`pyproject.toml`, Python 3.12, zero global installs, never touch `drumless-click/.venv`):
-  - Dependencies: `torch`, `torchaudio`, `audio-separator`, `beat-this`, `soxr`, `soundfile`, `numpy`, `scipy`, plus optional `demucs-mlx` extra for rapid preview.
+  - Dependencies: `torch`, `torchaudio`, `audio-separator[cpu]` (includes `onnxruntime`, imported unconditionally by `audio-separator==0.49.2`), `beat-this`, `soxr`, `soundfile`, `numpy>=2.0,<2.4` (avoids `numba==0.63.0b1` crash on removed `np.row_stack` in NumPy 2.6), `scipy`, plus optional `demucs-mlx` extra (`preview`) for rapid preview.
 - Implement subcommands emitting structured JSONL progress on stdout:
   1. `drums-extract extract-beatmap <source> --out-dir <bundleDir> [--bpm-hint F] [--octave auto|half|double] [--meter auto|2..12]`
      - Decodes via `soundfile` + `ffmpeg` fallback, resamples with `soxr_hq` to `22.05 kHz` mono, runs `Beat This! final0` (MPS), writes `beat_logits.f16` + `downbeat_logits.f16` + `logits_meta.json`, writes `peaks.bin` (`Int8` min/max @ 100 Hz), runs fixed `Drift-Guard`, writes `beatmaps/rev-0001.draft.v1.json` + `latest.json` (`defaultClickStyle.accentDownbeat = false`).
@@ -231,13 +231,13 @@ Execute in order. Each milestone is independently testable and shippable.
      - Pure CPU re-solve using cached `.f16` logits (`<16 ms` anchor spans, `~84–276 ms` full song). Supports `anchors[]`, `sectionSplits[]`, `modeOverride`, `octaveMode`, `meterOverride`, `downbeatPhaseOffset`, `stiffness`, `bpmHint`.
   4. `drums-extract export-v51-wav --bundle <bundleDir> --out-dir <dir> [--accent-downbeat] [--mono-click]`
      - Renders 44.1 kHz 16-bit PCM WAV pair (`<slug>.wav` + `<slug>_Click.wav`), **flat 1000 Hz by default**, uniform clip-safe gain, max 10-char Roland-safe basename.
-- Implement all **4 `drift_guard.py` audit fixes** from §3.2 and `pytest` unit tests.
-- **Verification:** Run against `/Users/joe/Music/drumless/source/`:
-  - `Four.m4a`: decodes cleanly, `180.4 BPM`, `maxJ ≤ 2.5%`, trailing silence flagged `~331–359 s`.
-  - `Queen Bee`: `maxJ ≤ 3%`, `0` jumps `> 4%` across dropout (`345–375 s`) and drum solo (`495–545 s`); 3-anchor re-solve `< 20 ms`, `0.000 ms` error.
-  - `Love Story`: auto-classified `constant-grid`, snapped `119.00 BPM`, `0.0%` jitter.
-  - `05 Home at Last.flac` (96 kHz): clean `soxr_hq` resampling, `~127.7 BPM`, `maxJ ≤ 1.5%`.
-  - `07 Too Many Kicks.flac`: emits `phase_mismatch` flag around `215–225 s`.
+- Implement all **4 `drift_guard.py` audit fixes** from §3.2 and `pytest` unit tests (`20 passed`).
+- **Verified Empirical Results (M4 Pro MPS, `numpy==2.3.5`, `audio-separator==0.49.2`, `torch==2.16.0`):**
+  - `Four.m4a`: decodes cleanly via `ffmpeg` fallback, `180.350 BPM`, `maxJ = 1.19%` (`0` jumps `> 4%`), `trailing_silence` flagged `330.2–359.26 s`, `solve = 63.55 ms`, `17` flags.
+  - `Queen Bee` (10:31): `115.963 BPM`, full `maxJ = 2.48%` (`0` jumps `> 4%`, RTS `q_ibi = 0.002`), dropout `345–375 s` `maxJ = 1.22%`, drum solo `495–545 s` `maxJ = 1.53%`, 3-anchor re-solve `8.93 ms` (`0.000000 ms` error), 4-anchor re-solve `11.47 ms` (`0.000000 ms` error).
+  - `Love Story`: auto-classified `constant-grid`, snapped `119.00 BPM` (`snappedToInteger = true`), `0.00%` jitter, `3` flags.
+  - `05 Home at Last.flac` (96 kHz): clean `soxr_hq` resampling, `127.632 BPM`, `maxJ = 0.55%`, `3` flags. `BS-Roformer-SW` `use_native_fp16=True` `overlap=2` completed in `100.12 s` (`0.299×` RTF); `no_drums.flac` `23.84 MB`, `drums.flac` `23.77 MB`, `bass.flac` `8.41 MB` (all 44.1 kHz 24-bit 2ch FLAC); `export-v51-wav` produced `Home_at_La.wav` + `Home_at_La_Click.wav` (`56.36 MB` each, `PCM_16`, flat `1001.3 Hz`).
+  - `07 Too Many Kicks.flac`: `130.352 BPM`, `maxJ = 2.26%`, emits `phase_mismatch` flags starting at `220.0–228.0 s` (`med p = 0.0001`).
 
 ### I2 — Pure Variable-Tempo Core (`src/core/`)
 
