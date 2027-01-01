@@ -14,7 +14,7 @@ Consistent conventions across all sessions and milestones.
 ## Architecture & Module Purity
 
 - Keep `src/core/timing/**` and `src/core/notation/**` 100% pure: deterministic functions over plain data, zero browser globals, zero I/O, zero clocks (`Date.now()` / `performance.now()`). Pass timestamps explicitly as arguments (`src/core/notation/**` may import types only from `src/core/clock`).
-- Keep all hardware/browser APIs inside thin adapter files (`webMidiTransport.ts`, `webAudioClock.ts`, `midiClockOut.ts`, `midiClockIn.ts`, `indexedDbSessionStore.ts`, `localStorageSettingsStore.ts`).
+- Keep all hardware/browser APIs inside thin adapter files (`webMidiTransport.ts`, `webAudioClock.ts`, `midiClockOut.ts`, `midiClockIn.ts`, `drumSynth.ts`, `indexedDbSessionStore.ts`, `localStorageSettingsStore.ts`).
 - UI components in `src/ui/**` receive typed view-models and callbacks from `src/app/` hooks; they never talk to Web MIDI, Web Audio, or IndexedDB directly.
 - Chart and notation components in `src/ui/charts/` and `src/ui/notation/` accept pure pre-computed data (`HistogramData`, `DriftPoint[]`, `DrumBar`) so visual libraries remain swappable.
 

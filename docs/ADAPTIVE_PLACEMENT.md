@@ -78,22 +78,23 @@ $$U_i(s) = 1.2 \cdot \left(\frac{e_i(s)}{100}\right)^2 + \mathbb{1}[s \neq 0] \c
 2. **Cross-limb chord cohesion (`+1.6` penalty):**
    - Different pads within `≤ 32 ms` strongly prefer sharing the exact same `gridIndex`.
 3. **Same-pad non-flam collision avoidance (`+1.8` penalty):**
-   - Identical pads spaced `> 35 ms` apart strongly penalize sharing the same `gridIndex`.
+   - Identical pads spaced `> flamMaxGapMs` (default `45 ms`) apart strongly penalize sharing the same `gridIndex`.
 
-| Constant                     |  Value | Purpose                                            |
-| :--------------------------- | -----: | :------------------------------------------------- |
-| `UNWRAP_MAX_PCT`             |   `90` | Hard cap on inferred error magnitude (`%` of grid) |
-| `UNWRAP_ANCHOR_WEIGHT`       |  `1.2` | Keeps phase anchored toward metronome grid         |
-| `UNWRAP_SHIFT_PENALTY`       | `0.08` | Mild tie-breaking prior for unshifted `s = 0`      |
-| `UNWRAP_DENSE_SUBDIV_MS`     |   `95` | Tightens prior `1.5×` on fast / sextuplet grids    |
-| `UNWRAP_MAX_GAP_BEATS`       |  `2.5` | Resets phase continuity across longer rests        |
-| `UNWRAP_PROX_WEIGHT`         |  `2.6` | Strength of pairwise smoothness term               |
-| `UNWRAP_PROX_DECAY_BEATS`    | `0.85` | Exponential decay length for neighbor influence    |
-| `UNWRAP_CHORD_GAP_MS`        |   `32` | Max gap for cross-limb unison cohesion             |
-| `UNWRAP_CHORD_SPLIT_PENALTY` |  `1.6` | Cost of splitting a tight cross-limb chord         |
-| `UNWRAP_COLLISION_MIN_MS`    |   `35` | Min gap to classify same-pad hit as non-flam       |
-| `UNWRAP_COLLISION_PENALTY`   |  `1.8` | Cost of colliding two non-flam same-pad hits       |
-| `UNWRAP_MAX_ACTIVE_TAIL`     |  `128` | Hard cap on unfrozen live tail length              |
+| Constant                      |  Value | Purpose                                            |
+| :---------------------------- | -----: | :------------------------------------------------- |
+| `UNWRAP_MAX_PCT`              |   `90` | Hard cap on inferred error magnitude (`%` of grid) |
+| `UNWRAP_ANCHOR_WEIGHT`        |  `1.2` | Keeps phase anchored toward metronome grid         |
+| `UNWRAP_SHIFT_PENALTY`        | `0.08` | Mild tie-breaking prior for unshifted `s = 0`      |
+| `UNWRAP_DENSE_SUBDIV_MS`      |   `95` | Tightens prior `1.5×` on fast / sextuplet grids    |
+| `UNWRAP_MAX_GAP_BEATS`        |  `2.5` | Resets phase continuity across longer rests        |
+| `UNWRAP_PROX_WEIGHT`          |  `2.6` | Strength of pairwise smoothness term               |
+| `UNWRAP_PROX_DECAY_BEATS`     | `0.85` | Exponential decay length for neighbor influence    |
+| `UNWRAP_CHORD_GAP_MS`         |   `32` | Max gap for cross-limb unison cohesion             |
+| `UNWRAP_CHORD_SPLIT_PENALTY`  |  `1.6` | Cost of splitting a tight cross-limb chord         |
+| `UNWRAP_COLLISION_MIN_MS`     |   `45` | Default min gap (`flamMaxGapMs`) for non-flam hits |
+| `UNWRAP_COLLISION_PENALTY`    |  `1.8` | Cost of colliding two non-flam same-pad hits       |
+| `UNWRAP_MAX_ACTIVE_TAIL`      |  `128` | Hard cap on unfrozen live tail length              |
+| `DEFAULT_MIN_UNWRAP_VELOCITY` |    `8` | Default crosstalk velocity bypass threshold        |
 
 ## 4. Drift-Tolerant Notation Transcription (`src/core/notation/transcriber.ts`)
 

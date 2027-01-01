@@ -10,6 +10,7 @@ flowchart TD
     Tokens["src/styles/tokens.css (Semantic data-theme CSS Tokens)"]
     App["src/app (Session Controller & State Hooks)"]
     MIDI["src/core/midi (Web MIDI Adapter & Parser)"]
+    Audio["src/core/audio (Web Audio Simulation Drum Synth)"]
     Kit["src/core/kit (Profiles, V51 Preset, MIDI Learn)"]
     Clock["src/core/clock (ClockSource: WebAudio / MidiOut / MidiIn)"]
     Timing["src/core/timing (Pure Quantizer, Auto-Subdiv, Histograms & Stats)"]
@@ -19,11 +20,13 @@ flowchart TD
     UI --> App
     UI --> Notation
     App --> MIDI
+    App --> Audio
     App --> Kit
     App --> Clock
     App --> Timing
     App --> Storage
     Kit -.->|types only| MIDI
+    Audio -.->|types only| Kit
     Clock -.->|MIDI I/O| MIDI
     Timing -.->|pure TS, zero browser APIs| Kit
     Notation -.->|pure TS, types only from clock| Timing
@@ -102,7 +105,7 @@ flowchart TD
 - 100% pure TypeScript (zero DOM/Web API globals, zero `midi`/`clock`/`storage` imports, enforced by ESLint).
 - Input: `RawBeatHit` (`timestampMs`, `beatPosition`, `bpmAtHit`, `midiNote`, `velocity7`, `velocity14`, `hiHatCc4`, plus optional `groupId`, `padLabel`, `articulationId`).
 - Quantizer (`quantizer.ts`): `quantizeHit` / `quantizeHits` snap to nearest slot on `SubdivisionGrid` (`1 | 2 | 3 | 4 | 6`), emitting signed `errorMs`, `errorPctOfSubdivision`, `subdivisionDurationMs`, snapped `barIndex` (early Beat 1 pickups stay in bar `0`), and `isOutlier`.
-- Adaptive phase unwrapping (`phaseUnwrap.ts`): default-on 3-state Viterbi DP (`unwrapQuantizedHits` for batch post-take and `IncrementalPhaseUnwrapper` with exact Viterbi path coalescence + `UNWRAP_MAX_ACTIVE_TAIL = 128` cap for $O(1)$ amortized live DP work per hit, `s ∈ {-1, 0, +1}`) combining proximity-weighted error smoothness, `≤ 32 ms` cross-limb chord cohesion, and `> 35 ms` same-pad non-flam collision avoidance (`±90%` hard cap, rest reset `> 2.5` beats). Shifted hits attach `unwrapShift`, `rawGridIndex`, and `rawErrorMs` without modifying raw takes. Invoked by `analyzeTimingHits` when `adaptivePlacement !== false` (`quantizeHits` remains purely nearest-slot).
+- Adaptive phase unwrapping (`phaseUnwrap.ts`): default-on 3-state Viterbi DP (`unwrapQuantizedHits` for batch post-take and `IncrementalPhaseUnwrapper` with exact Viterbi path coalescence + `UNWRAP_MAX_ACTIVE_TAIL = 128` cap for $O(1)$ amortized live DP work per hit, `s ∈ {-1, 0, +1}`) combining proximity-weighted error smoothness, `≤ 32 ms` cross-limb chord cohesion, `> flamMaxGapMs` (`UNWRAP_COLLISION_MIN_MS = 45 ms` default) same-pad non-flam collision avoidance, and `minVelocity = 8` crosstalk bypass (`±90%` hard cap, rest reset `> 2.5` beats). Shifted hits attach `unwrapShift`, `rawGridIndex`, and `rawErrorMs` without modifying raw takes. Invoked by `analyzeTimingHits` when `adaptivePlacement !== false` (`quantizeHits` remains purely nearest-slot).
 - Target presets (`targetPresets.ts`): pure `TimingTargetPreset` configs (`beginner | standard | studio`, default `standard`) parameterizing green pocket bands (`onTimeHalfWidthMs`/`Pct`), headline `pocketTargetMs`, outlier limits, live drift `Steady` thresholds, and simplified Beginner cockpit formatting without modifying raw takes.
 - Drift-compensated & live drift analysis (`driftAnalysis.ts`): `detectDriftSegments` finds sustained monotonic-ish rushing/dragging bar runs with implied effective BPM; `computeDriftCompensation` subtracts piecewise-linear bar-median phase to compare clock-relative vs. internal pocket stats and histograms (`compensatedHistogramMs` / `compensatedHistogramPct`); `computeLiveDrift` computes a robust Theil-Sen drift rate over half-bar buckets for the cockpit `Drift` tile (`Steady` when `< 5 ms/bar` and `< 0.25 bpm`, else `±bpm` `fast`/`slow`).
 - Auto-subdivision (`subdivisionDetector.ts`): `detectSubdivision` compares Straight (`4`/beat) vs. Triplet (`3` or `6`/beat) using RMS error with a mild Straight prior (and `SEXTUPLET_MAX_PCT_RMS` guard so high-jitter straight fills stay on `4`), plus manual override (`1 | 2 | 3 | 4 | 6`).
@@ -173,5 +176,5 @@ flowchart TD
 - `src/ui/notation/`:
   - `vexflowLoader.ts`: cached dynamic `import('vexflow/core')` + bundled `@vexflow-fonts/leland/leland.woff2?url` loader.
   - `DrumBarSvg`: memoized per-bar SVG renderer on a seamless continuous white paper surface (`--color-notation-*` tokens; `Stave(0, 18, width)`, `BarlineType.NONE` on the right edge, cleared VexFlow inline SVG `width`/`height`; optional uniform `svgWidth` for dense 16th-note bars detected via `isDenseNotationBar`; on-time notes rendered in black ink so color flags only early/late notes). Collapses completely empty bars via `isWholeBarRest()` into a single-voice whole-bar rest (whole rest anchored on `D5`, half/dotted-half on `B4` to avoid double-stacked rests). Exposes `BarMeasureGeometry` (note start/end X + per-beat anchors) and an optional GPU-composited playhead slot.
-  - `NotationStrip`: expandable responsive 1–4 bars/row multi-bar view inside `PostTakeAnalysisPanel` (uniformly widening to `380 px` at `1–3` bars/row when any bar is dense), synced with `OutlierInspector` bar zoom.
+  - `NotationStrip`: **Transcription** multi-bar view inside `PostTakeAnalysisPanel`, expanded by default (`1–4` bars/row, uniformly widening to `380 px` at `1–3` bars/row when any bar is dense) and synced with `OutlierInspector` bar zoom.
   - `LiveNotationStrip` (M10b): optional toggleable (default off via `showLiveNotation` in `drums.practicePrefs.v1`) rolling 2–4 bar strip in `LivePracticePanel` with memoized frozen bars (cache keyed on `minVelocity`/`flamMaxGapMs`), uniform `350 px` widening when dense, ~50 ms throttled active-bar updates, count-in Beat 1 parking, 60 fps `requestAnimationFrame` `translate3d` beat playhead, `1 s` idle pause after the last hit, live scroll-back (`startBarOverride` / `maxStartBarIndex` / `isFollowingLive` backed by untrimmed `liveNotationHits`), and an inline clickable raw-hit drawer for `unknown-bar` / `unknown-beat` bars.
