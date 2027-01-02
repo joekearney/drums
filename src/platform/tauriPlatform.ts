@@ -38,6 +38,7 @@ import {
 } from '../core/storage';
 import { TauriBackingTrackClock } from './tauriBackingTrackClock';
 import { createRealTauriIpc, type TauriIpcClient } from './tauriIpc';
+import { TauriPlexCatalog } from './tauriPlexCatalog';
 import { TauriLocalTrackLibrary } from './tauriTrackLibrary';
 import type { PlatformServices, TakeStorageHandle, WakeLockAdapter } from './types';
 
@@ -975,6 +976,7 @@ export async function createTauriPlatform(customIpc?: TauriIpcClient): Promise<P
 
   const audioOutputs = createTauriAudioOutputProvider(ipc);
   const trackLibrary = new TauriLocalTrackLibrary(ipc);
+  const plexCatalog = new TauriPlexCatalog(ipc);
   const wakeLock = createTauriWakeLockAdapter(ipc);
   const settings = new LocalStorageSettingsStore();
 
@@ -986,6 +988,7 @@ export async function createTauriPlatform(customIpc?: TauriIpcClient): Promise<P
       multiChannelAudio: true,
       supportsBackingTrack: true,
       supportsLocalStemCache: true,
+      supportsPlexCatalog: true,
     },
     createMidiTransport: () => new TauriCoreMidiTransport(ipc, clockBridge),
     createAudioClock: (options) => new TauriCoreAudioClock(ipc, clockBridge, options),
@@ -994,6 +997,7 @@ export async function createTauriPlatform(customIpc?: TauriIpcClient): Promise<P
     audioOutputs,
     createTakeStorage: createDesktopTakeStorage,
     trackLibrary,
+    plexCatalog,
     settings,
     wakeLock,
   };

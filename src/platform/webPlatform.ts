@@ -12,6 +12,7 @@ import {
   LocalStorageSettingsStore,
 } from '../core/storage';
 import type { PlatformServices, TakeStorageHandle, WakeLockAdapter } from './types';
+import { WebPlexCatalog } from './webPlexCatalog';
 import { WebLocalTrackLibrary } from './webTrackLibrary';
 
 function detectSupportsAudioOutputSelection(): boolean {
@@ -124,6 +125,7 @@ export function createWebPlatform(): PlatformServices {
   const wakeLock = createWebWakeLockAdapter();
   const audioOutputs = createWebAudioOutputProvider();
   const trackLibrary = new WebLocalTrackLibrary();
+  const plexCatalog = new WebPlexCatalog();
   const settings = new LocalStorageSettingsStore();
 
   return {
@@ -134,6 +136,7 @@ export function createWebPlatform(): PlatformServices {
       multiChannelAudio: false,
       supportsBackingTrack: true,
       supportsLocalStemCache: false,
+      supportsPlexCatalog: false,
     },
     createMidiTransport: () => new WebMidiTransport(),
     createAudioClock: (options) => new WebAudioClock(options),
@@ -142,6 +145,7 @@ export function createWebPlatform(): PlatformServices {
     audioOutputs,
     createTakeStorage: createWebTakeStorage,
     trackLibrary,
+    plexCatalog,
     settings,
     wakeLock,
   };

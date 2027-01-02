@@ -136,4 +136,8 @@ export class TauriLocalTrackLibrary implements TrackLibraryService {
     const u8 = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
     return new Int8Array(u8.buffer, u8.byteOffset, u8.byteLength);
   }
+
+  async clearCachedSource(trackId: string): Promise<void> {
+    await this.ipc.invoke('library_clear_cached_source', { trackId });
+  }
 }

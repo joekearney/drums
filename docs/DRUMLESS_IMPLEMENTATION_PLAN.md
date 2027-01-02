@@ -300,7 +300,7 @@ Add/modify with zero React/DOM/I/O dependencies:
 ## 7. Deferred Phase B Roadmap (Do Not Build Yet)
 
 1. **Gen10 `DrumsHub` (Docker Compose + SQLite WAL):** Upload the exact `tracks/<trackId>/{manifest.json,beatmaps/,logits/,stems/}` bundles over HTTP (`HEAD`/`PUT` content-addressed); add Opus 160k transcoding (`~11 MB`/5-min) for browser/tablet streaming; add M8-aligned `/api/v1/sync/{takes,profiles,export}`.
-2. **Plex Integration:** Read-only Plex library search & raw download endpoint on Gen10 (or direct `*.plex.direct` HTTPS).
+2. **Plex Integration (Phase B1 — planned):** See [docs/PLEX_IMPLEMENTATION_PLAN.md](PLEX_IMPLEMENTATION_PLAN.md) for the handoff-ready Direct Desktop → Plex plan (`P0`–`P3`, Rust/Tauri only, no Gen10 proxy or browser Plex reads required). Gen10 `/api/v1/plex/*` proxy moves to optional Phase B2.
 3. **Browser/Tablet Remote Access:** HTTPS via Tailscale Serve / Cloudflare Tunnel + CORS/PNA for `drums.joekearney.ch`, or optional `axum` WS around `crates/drums-engine/`.
 
 ---

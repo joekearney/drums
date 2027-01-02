@@ -1,3 +1,4 @@
+mod plex;
 mod track_library;
 
 use std::sync::Arc;
@@ -7,6 +8,11 @@ use drums_engine::{
     BackingLoopRange, BackingStartResult, BackingStemMix, BusRouteResolution, ChannelAssignment,
     ClockDiagnosticsDto, ClockIpcEvent, ClockStartResult, DrumsEngine, MidiIpcEvent, MidiPortDto,
     TimeSignature,
+};
+use plex::{
+    PlexAlbumItemDto, PlexConnectionStateDto, PlexLibrarySectionDto, PlexManager,
+    PlexPagedArtistsDto, PlexPinAuthChallengeDto, PlexSearchResultsDto, PlexServerSummaryDto,
+    PlexTrackItemDto,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -356,6 +362,150 @@ async fn library_export_v51_wav(
     .map_err(|e| format!("library_export_v51_wav task failed: {e}"))?
 }
 
+#[tauri::command]
+async fn library_clear_cached_source(track_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || track_library::clear_cached_source(&track_id))
+        .await
+        .map_err(|e| format!("library_clear_cached_source task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn plex_get_connection_state(
+    plex: State<'_, Arc<PlexManager>>,
+) -> Result<PlexConnectionStateDto, String> {
+    plex.get_connection_state().await
+}
+
+#[tauri::command]
+async fn plex_auth_start(
+    plex: State<'_, Arc<PlexManager>>,
+) -> Result<PlexPinAuthChallengeDto, String> {
+    plex.start_pin_auth().await
+}
+
+#[tauri::command]
+async fn plex_auth_poll(
+    plex: State<'_, Arc<PlexManager>>,
+    pin_id: u64,
+) -> Result<PlexConnectionStateDto, String> {
+    plex.poll_pin_auth(pin_id).await
+}
+
+#[tauri::command]
+async fn plex_connect_manual(
+    plex: State<'_, Arc<PlexManager>>,
+    server_url: String,
+    token: String,
+) -> Result<PlexConnectionStateDto, String> {
+    plex.connect_manual(&server_url, &token).await
+}
+
+#[tauri::command]
+async fn plex_disconnect(plex: State<'_, Arc<PlexManager>>) -> Result<(), String> {
+    let plex = Arc::clone(plex.inner());
+    tauri::async_runtime::spawn_blocking(move || plex.disconnect())
+        .await
+        .map_err(|e| format!("plex_disconnect task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn plex_list_servers(
+    plex: State<'_, Arc<PlexManager>>,
+) -> Result<Vec<PlexServerSummaryDto>, String> {
+    plex.list_servers().await
+}
+
+#[tauri::command]
+async fn plex_select_server(
+    plex: State<'_, Arc<PlexManager>>,
+    server_id: String,
+) -> Result<PlexConnectionStateDto, String> {
+    plex.select_server(&server_id).await
+}
+
+#[tauri::command]
+async fn plex_set_custom_server_url(
+    plex: State<'_, Arc<PlexManager>>,
+    url: Option<String>,
+) -> Result<PlexConnectionStateDto, String> {
+    plex.set_custom_server_url(url.as_deref()).await
+}
+
+#[tauri::command]
+async fn plex_set_allow_relay(
+    plex: State<'_, Arc<PlexManager>>,
+    allow: bool,
+) -> Result<PlexConnectionStateDto, String> {
+    plex.set_allow_relay(allow).await
+}
+
+#[tauri::command]
+async fn plex_list_music_libraries(
+    plex: State<'_, Arc<PlexManager>>,
+) -> Result<Vec<PlexLibrarySectionDto>, String> {
+    plex.list_music_libraries().await
+}
+
+#[tauri::command]
+async fn plex_select_library(
+    plex: State<'_, Arc<PlexManager>>,
+    section_id: String,
+) -> Result<PlexConnectionStateDto, String> {
+    plex.select_library(&section_id).await
+}
+
+#[tauri::command]
+async fn plex_search(
+    plex: State<'_, Arc<PlexManager>>,
+    query: String,
+) -> Result<PlexSearchResultsDto, String> {
+    plex.search(&query).await
+}
+
+#[tauri::command]
+async fn plex_list_artists(
+    plex: State<'_, Arc<PlexManager>>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+    filter: Option<String>,
+) -> Result<PlexPagedArtistsDto, String> {
+    plex.list_artists(offset.unwrap_or(0), limit.unwrap_or(50), filter.as_deref())
+        .await
+}
+
+#[tauri::command]
+async fn plex_list_artist_albums(
+    plex: State<'_, Arc<PlexManager>>,
+    artist_rating_key: String,
+) -> Result<Vec<PlexAlbumItemDto>, String> {
+    plex.list_artist_albums(&artist_rating_key).await
+}
+
+#[tauri::command]
+async fn plex_list_album_tracks(
+    plex: State<'_, Arc<PlexManager>>,
+    album_rating_key: String,
+) -> Result<Vec<PlexTrackItemDto>, String> {
+    plex.list_album_tracks(&album_rating_key).await
+}
+
+#[tauri::command]
+async fn plex_import_track(
+    app: AppHandle,
+    plex: State<'_, Arc<PlexManager>>,
+    rating_key: String,
+) -> Result<Value, String> {
+    plex.import_track(&app, &rating_key).await
+}
+
+#[tauri::command]
+async fn plex_get_thumb_data_url(
+    plex: State<'_, Arc<PlexManager>>,
+    thumb_path: String,
+) -> Result<Option<String>, String> {
+    plex.get_thumb_data_url(&thumb_path).await
+}
+
 fn wire_device_listener(app: AppHandle, engine: Arc<DrumsEngine>) {
     engine.set_audio_devices_listener(Arc::new(move |payload| {
         let _ = app.emit("audio-outputs-changed", payload);
@@ -366,9 +516,11 @@ fn wire_device_listener(app: AppHandle, engine: Arc<DrumsEngine>) {
 pub fn run() {
     let engine = DrumsEngine::new();
     let engine_for_setup = Arc::clone(&engine);
+    let plex = Arc::new(PlexManager::new());
 
     tauri::Builder::default()
         .manage(engine)
+        .manage(plex)
         .setup(move |app| {
             wire_device_listener(app.handle().clone(), Arc::clone(&engine_for_setup));
             Ok(())
@@ -420,6 +572,24 @@ pub fn run() {
             library_get_local_stem_paths,
             library_read_peaks,
             library_export_v51_wav,
+            library_clear_cached_source,
+            plex_get_connection_state,
+            plex_auth_start,
+            plex_auth_poll,
+            plex_connect_manual,
+            plex_disconnect,
+            plex_list_servers,
+            plex_select_server,
+            plex_set_custom_server_url,
+            plex_set_allow_relay,
+            plex_list_music_libraries,
+            plex_select_library,
+            plex_search,
+            plex_list_artists,
+            plex_list_artist_albums,
+            plex_list_album_tracks,
+            plex_import_track,
+            plex_get_thumb_data_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Drums — Timing Coach desktop app");

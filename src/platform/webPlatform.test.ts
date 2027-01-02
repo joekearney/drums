@@ -17,6 +17,7 @@ describe('createWebPlatform (Node/headless environment)', () => {
       multiChannelAudio: false,
       supportsBackingTrack: true,
       supportsLocalStemCache: false,
+      supportsPlexCatalog: false,
     });
     expect(platform.wakeLock.supported).toBe(false);
     expect(platform.audioOutputs.supportsOutputSelection()).toBe(false);
@@ -92,5 +93,27 @@ describe('createWebPlatform (Node/headless environment)', () => {
     ).rejects.toThrow(/macOS desktop app/);
     const unsub = platform.trackLibrary.subscribeJobs(() => {});
     expect(() => unsub()).not.toThrow();
+  });
+
+  it('provides a non-connected PlexCatalogService stub on web', async () => {
+    const platform = createWebPlatform();
+    expect(platform.plexCatalog.supported).toBe(false);
+    const state = await platform.plexCatalog.getConnectionState();
+    expect(state.authStatus).toBe('signed-out');
+    await expect(platform.plexCatalog.listServers()).resolves.toEqual([]);
+    await expect(platform.plexCatalog.listMusicLibraries()).resolves.toEqual([]);
+    await expect(platform.plexCatalog.search('miles')).resolves.toEqual({
+      artists: [],
+      albums: [],
+      tracks: [],
+    });
+    await expect(platform.plexCatalog.listArtists()).resolves.toEqual({
+      items: [],
+      totalSize: 0,
+      offset: 0,
+    });
+    await expect(platform.plexCatalog.disconnect()).resolves.toBeUndefined();
+    await expect(platform.plexCatalog.startPinAuth()).rejects.toThrow(/macOS desktop app/);
+    await expect(platform.plexCatalog.importTrack('42')).rejects.toThrow(/macOS desktop app/);
   });
 });

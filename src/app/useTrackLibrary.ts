@@ -47,6 +47,7 @@ export interface TrackLibraryControllerState {
   ) => Promise<string[]>;
   readonly getLocalStemPaths: (trackId: string) => Promise<LocalStemPaths>;
   readonly readPeaks: (trackId: string) => Promise<Int8Array | null>;
+  readonly clearCachedSource: (trackId: string) => Promise<void>;
 }
 
 function errorMessage(err: unknown): string {
@@ -221,6 +222,25 @@ export function useTrackLibrary(): TrackLibraryControllerState {
     [trackLibrary],
   );
 
+  const clearCachedSource = useCallback(
+    async (trackId: string): Promise<void> => {
+      if (!trackLibrary.clearCachedSource) {
+        return;
+      }
+      setError(null);
+      setTrackBusy(trackId, true);
+      try {
+        await trackLibrary.clearCachedSource(trackId);
+        await refresh();
+      } catch (err) {
+        setError(errorMessage(err));
+      } finally {
+        setTrackBusy(trackId, false);
+      }
+    },
+    [refresh, setTrackBusy, trackLibrary],
+  );
+
   return {
     supportsLocalExtraction: trackLibrary.supportsLocalExtraction,
     tracks,
@@ -243,5 +263,6 @@ export function useTrackLibrary(): TrackLibraryControllerState {
     exportV51Wav,
     getLocalStemPaths,
     readPeaks,
+    clearCachedSource,
   };
 }

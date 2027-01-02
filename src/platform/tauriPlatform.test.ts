@@ -234,6 +234,7 @@ describe('tauriPlatform (M1 mock IPC)', () => {
       multiChannelAudio: true,
       supportsBackingTrack: true,
       supportsLocalStemCache: true,
+      supportsPlexCatalog: true,
     });
 
     const release = await platform.wakeLock.acquire();
@@ -638,5 +639,126 @@ describe('tauriPlatform (M1 mock IPC)', () => {
     });
     expect(seenJobs).toEqual(['Separating…']);
     unsub();
+
+    await platform.trackLibrary.clearCachedSource?.('trk-0123456789abcdef');
+    expect(
+      mock.calls.some(
+        (c) =>
+          c.cmd === 'library_clear_cached_source' && c.args?.trackId === 'trk-0123456789abcdef',
+      ),
+    ).toBe(true);
+  });
+
+  it('delegates PlexCatalogService calls to plex_* IPC commands', async () => {
+    const mock = createMockIpc({
+      invoke: (cmd) => {
+        if (cmd === 'plex_get_connection_state') {
+          return {
+            authStatus: 'signed-in',
+            accountName: 'joe',
+            selectedServerId: 'srv-1',
+            selectedServerName: 'Home',
+            selectedLibraryId: '10',
+            customServerUrl: 'http://100.87.53.20:32400',
+            activeBaseUrl: 'http://100.87.53.20:32400',
+            connectionKind: 'custom',
+            allowRelay: false,
+            relayApprovalRequired: false,
+            lastError: null,
+          };
+        }
+        if (cmd === 'plex_auth_start') {
+          return {
+            pinId: 123,
+            code: 'ABCD',
+            authUrl: 'https://app.plex.tv/auth#?code=ABCD',
+          };
+        }
+        if (cmd === 'plex_list_servers') {
+          return [
+            {
+              clientIdentifier: 'srv-1',
+              name: 'Home',
+              owned: true,
+              hasDirectConnection: true,
+              hasRelayConnection: false,
+            },
+          ];
+        }
+        if (cmd === 'plex_list_music_libraries') {
+          return [{ sectionId: '10', title: 'Music' }];
+        }
+        if (cmd === 'plex_search') {
+          return {
+            artists: [{ ratingKey: '1', title: 'Miles Davis' }],
+            albums: [],
+            tracks: [],
+          };
+        }
+        if (cmd === 'plex_list_artists') {
+          return {
+            items: [{ ratingKey: '1', title: 'Miles Davis' }],
+            totalSize: 1,
+            offset: 0,
+          };
+        }
+        if (cmd === 'plex_list_artist_albums') {
+          return [{ ratingKey: '2', title: 'Kind of Blue', artistTitle: 'Miles Davis', year: 1959 }];
+        }
+        if (cmd === 'plex_list_album_tracks') {
+          return [];
+        }
+        if (cmd === 'plex_import_track') {
+          return {
+            schemaVersion: 1,
+            trackId: 'trk-0123456789abcdef',
+            title: 'So What',
+            durationSec: 562,
+            sourceHash: '0123456789abcdef',
+            activeBeatMapRevision: 1,
+            activeBeatMapStatus: 'draft',
+          };
+        }
+        if (cmd === 'plex_get_thumb_data_url') {
+          return 'data:image/jpeg;base64,abcd';
+        }
+        return undefined;
+      },
+    });
+
+    const platform = await createTauriPlatform(mock.ipc);
+    expect(platform.plexCatalog.supported).toBe(true);
+
+    const state = await platform.plexCatalog.getConnectionState();
+    expect(state.connectionKind).toBe('custom');
+    const pin = await platform.plexCatalog.startPinAuth();
+    expect(pin.pinId).toBe(123);
+    await platform.plexCatalog.pollPinAuth(123);
+    await platform.plexCatalog.setCustomServerUrl('http://100.87.53.20:32400');
+    await platform.plexCatalog.setAllowRelay(true);
+    await platform.plexCatalog.selectServer('srv-1');
+    await platform.plexCatalog.selectLibrary('10');
+
+    const servers = await platform.plexCatalog.listServers();
+    expect(servers).toHaveLength(1);
+    const libs = await platform.plexCatalog.listMusicLibraries();
+    expect(libs[0]?.sectionId).toBe('10');
+    const search = await platform.plexCatalog.search('miles');
+    expect(search.artists[0]?.title).toBe('Miles Davis');
+    const artists = await platform.plexCatalog.listArtists({ offset: 0, limit: 25, filter: 'mi' });
+    expect(artists.totalSize).toBe(1);
+    const albums = await platform.plexCatalog.listArtistAlbums('1');
+    expect(albums[0]?.title).toBe('Kind of Blue');
+    await expect(platform.plexCatalog.listAlbumTracks('2')).resolves.toEqual([]);
+    const imported = await platform.plexCatalog.importTrack('30');
+    expect(imported.trackId).toBe('trk-0123456789abcdef');
+    const thumb = await platform.plexCatalog.getThumbDataUrl?.('/library/metadata/2/thumb/1');
+    expect(thumb).toBe('data:image/jpeg;base64,abcd');
+    await platform.plexCatalog.disconnect();
+
+    expect(mock.calls.some((c) => c.cmd === 'plex_set_allow_relay' && c.args?.allow === true)).toBe(
+      true,
+    );
+    expect(mock.calls.some((c) => c.cmd === 'plex_disconnect')).toBe(true);
   });
 });

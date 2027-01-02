@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppRoute } from './app/useAppRoute';
 import { useClock } from './app/useClock';
 import { useMidiSession } from './app/useMidiSession';
+import { usePlexCatalog } from './app/usePlexCatalog';
 import { usePracticeSession } from './app/usePracticeSession';
 import { useSessionHistory } from './app/useSessionHistory';
 import { useAppMidiTransport, useTakeSimulation } from './app/useTakeSimulation';
@@ -35,6 +36,10 @@ export function App() {
   });
   const history = useSessionHistory();
   const trackLibrary = useTrackLibrary();
+  const plexCatalog = usePlexCatalog({
+    enabled: tracksOpen,
+    onTrackImported: trackLibrary.refresh,
+  });
 
   const [armedTake, setArmedTake] = useState<StoredTake | null>(null);
   const [armedTakeLoading, setArmedTakeLoading] = useState(false);
@@ -288,6 +293,7 @@ export function App() {
         ) : (
           <TrackLibraryView
             library={trackLibrary}
+            plex={plexCatalog}
             onBackToLive={() => navigate({ kind: 'live' })}
             onPracticeTrack={(trackId) => void handlePracticeTrack(trackId)}
             onVerifyClick={(trackId) => navigate({ kind: 'track-click', trackId })}

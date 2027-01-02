@@ -14,8 +14,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "tauri": "tauri",
-    "desktop:dev": "tauri dev",
-    "desktop:build": "tauri build"
+    "desktop:dev": "./scripts/desktop-dev.sh",
+    "desktop:build": "./scripts/desktop-build.sh"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

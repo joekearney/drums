@@ -45,6 +45,8 @@ pub struct TrackSummaryDto {
     pub has_no_drums_stem: bool,
     pub has_drums_stem: bool,
     pub has_source_audio: bool,
+    pub source_managed_by_app: bool,
+    pub plex_source: Option<Value>,
     pub stem_tier: Option<String>,
     pub stem_separator: Option<String>,
     pub active_content_hash: Option<String>,
@@ -71,12 +73,12 @@ pub struct ExtractionJobEventDto {
     pub error: Option<String>,
 }
 
-fn next_job_id(track_id: &str, stage: &str) -> String {
+pub(crate) fn next_job_id(track_id: &str, stage: &str) -> String {
     let seq = JOB_COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("{track_id}-{stage}-{seq}")
 }
 
-fn next_temp_suffix() -> String {
+pub(crate) fn next_temp_suffix() -> String {
     let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let nanos = SystemTime::now()
@@ -87,7 +89,7 @@ fn next_temp_suffix() -> String {
 }
 
 /// Convert Unix epoch seconds to UTC ISO-8601 (`YYYY-MM-DDTHH:MM:SS.mmmZ`).
-fn utc_now_iso() -> String {
+pub(crate) fn utc_now_iso() -> String {
     let dur = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
@@ -131,7 +133,7 @@ const SHA256_K: [u32; 64] = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-struct Sha256 {
+pub(crate) struct Sha256 {
     state: [u32; 8],
     bit_len: u64,
     buf: [u8; 64],
@@ -139,7 +141,7 @@ struct Sha256 {
 }
 
 impl Sha256 {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             state: [
                 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
@@ -203,7 +205,7 @@ impl Sha256 {
         state[7] = state[7].wrapping_add(h);
     }
 
-    fn update(&mut self, mut data: &[u8]) {
+    pub(crate) fn update(&mut self, mut data: &[u8]) {
         self.bit_len = self.bit_len.wrapping_add((data.len() as u64) * 8);
         if self.buf_len > 0 {
             let need = 64 - self.buf_len;
@@ -228,7 +230,7 @@ impl Sha256 {
         }
     }
 
-    fn finalize_hex(mut self) -> String {
+    pub(crate) fn finalize_hex(mut self) -> String {
         self.buf[self.buf_len] = 0x80;
         self.buf_len += 1;
         if self.buf_len > 56 {
@@ -300,6 +302,35 @@ pub fn validate_track_id(track_id: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn resolve_app_data_root() -> PathBuf {
+    if let Ok(override_dir) = std::env::var("DRUMS_APP_DATA_DIR") {
+        let trimmed = override_dir.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    if let Ok(tracks_override) = std::env::var("DRUMS_TRACKS_DIR") {
+        let trimmed = tracks_override.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            return p.parent().map(Path::to_path_buf).unwrap_or(p);
+        }
+    }
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    #[cfg(target_os = "macos")]
+    {
+        home.join("Library")
+            .join("Application Support")
+            .join("Drums")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        home.join(".local").join("share").join("drums")
+    }
+}
+
 pub fn resolve_tracks_root() -> PathBuf {
     if let Ok(override_dir) = std::env::var("DRUMS_TRACKS_DIR") {
         let trimmed = override_dir.trim();
@@ -369,7 +400,7 @@ pub fn resolve_extract_binary() -> PathBuf {
 // Atomic file helpers
 // ---------------------------------------------------------------------------
 
-fn atomic_write_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
+pub(crate) fn atomic_write_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create directory {}: {e}", parent.display()))?;
@@ -398,14 +429,14 @@ fn atomic_write_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
     })
 }
 
-fn atomic_write_json(path: &Path, value: &Value) -> Result<(), String> {
+pub(crate) fn atomic_write_json(path: &Path, value: &Value) -> Result<(), String> {
     let mut text = serde_json::to_string_pretty(value)
         .map_err(|e| format!("Failed to serialize JSON for {}: {e}", path.display()))?;
     text.push('\n');
     atomic_write_bytes(path, text.as_bytes())
 }
 
-fn read_json_file(path: &Path) -> Result<Option<Value>, String> {
+pub(crate) fn read_json_file(path: &Path) -> Result<Option<Value>, String> {
     if !path.exists() {
         return Ok(None);
     }
@@ -490,19 +521,27 @@ fn extract_bpm_range(beatmap: &Value) -> (Option<f64>, Option<f64>) {
     (None, None)
 }
 
-fn read_source_ref_local_path(bundle_dir: &Path) -> Option<String> {
-    let source_ref = read_json_file(&bundle_dir.join("source_ref.json")).ok()??;
-    let raw = source_ref
+fn read_source_ref_info(bundle_dir: &Path) -> (Option<String>, bool) {
+    let Ok(Some(source_ref)) = read_json_file(&bundle_dir.join("source_ref.json")) else {
+        return (None, false);
+    };
+    let managed = source_ref
+        .get("managedByApp")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let local_path = source_ref
         .get("localPath")
         .and_then(|v| v.as_str())
         .map(str::trim)
-        .filter(|s| !s.is_empty())?;
-    let p = Path::new(raw);
-    if p.exists() {
-        Some(raw.to_string())
-    } else {
-        None
-    }
+        .filter(|s| !s.is_empty())
+        .filter(|raw| Path::new(raw).exists())
+        .map(ToOwned::to_owned);
+    let managed_existing = managed && local_path.is_some();
+    (local_path, managed_existing)
+}
+
+fn read_source_ref_local_path(bundle_dir: &Path) -> Option<String> {
+    read_source_ref_info(bundle_dir).0
 }
 
 fn resolve_stem_file(bundle_dir: &Path, manifest: &Value, key: &str) -> Option<String> {
@@ -620,7 +659,9 @@ pub fn list_tracks_in_dir(tracks_root: &Path) -> Result<Vec<TrackSummaryDto>, St
 
         let has_no_drums_stem = resolve_stem_file(&bundle_dir, &manifest, "noDrums").is_some();
         let has_drums_stem = resolve_stem_file(&bundle_dir, &manifest, "drums").is_some();
-        let has_source_audio = read_source_ref_local_path(&bundle_dir).is_some();
+        let (local_source_path, source_managed_by_app) = read_source_ref_info(&bundle_dir);
+        let has_source_audio = local_source_path.is_some();
+        let plex_source = manifest.get("plexSource").cloned();
         let stem_tier = manifest
             .get("stems")
             .and_then(|s| s.get("tier"))
@@ -648,6 +689,8 @@ pub fn list_tracks_in_dir(tracks_root: &Path) -> Result<Vec<TrackSummaryDto>, St
             has_no_drums_stem,
             has_drums_stem,
             has_source_audio,
+            source_managed_by_app,
+            plex_source,
             stem_tier,
             stem_separator,
             active_content_hash,
@@ -827,7 +870,7 @@ pub fn pick_local_audio_file() -> Result<Option<String>, String> {
     }
 }
 
-fn emit_job(app: Option<&AppHandle>, event: &ExtractionJobEventDto) {
+pub(crate) fn emit_job(app: Option<&AppHandle>, event: &ExtractionJobEventDto) {
     if let Some(handle) = app {
         let _ = handle.emit(EXTRACTION_JOB_EVENT, event);
     }
@@ -1084,6 +1127,177 @@ pub fn import_local_file(app: &AppHandle, source_path: &str) -> Result<Value, St
     }
 
     Ok(manifest)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn import_plex_downloaded_file(
+    app: &AppHandle,
+    track_id: &str,
+    cached_source_path: &Path,
+    source_hash: &str,
+    plex_title: &str,
+    plex_artist: &str,
+    plex_album: &str,
+    plex_source_meta: Value,
+) -> Result<Value, String> {
+    validate_track_id(track_id)?;
+    if !cached_source_path.exists() || !cached_source_path.is_file() {
+        return Err(format!(
+            "Cached Plex source audio not found: {}",
+            cached_source_path.display()
+        ));
+    }
+    let tracks_root = resolve_tracks_root();
+    let bundle_dir = tracks_root.join(track_id);
+    fs::create_dir_all(&bundle_dir)
+        .map_err(|e| format!("Failed to create bundle dir {}: {e}", bundle_dir.display()))?;
+
+    let needs_extract = !bundle_dir.join("beatmaps").join("latest.json").exists()
+        || !bundle_dir.join("manifest.json").exists();
+    if needs_extract {
+        let job_id = next_job_id(track_id, "extract-beatmap");
+        emit_job(
+            Some(app),
+            &ExtractionJobEventDto {
+                job_id: job_id.clone(),
+                track_id: track_id.to_string(),
+                stage: "extract-beatmap".to_string(),
+                status: "running".to_string(),
+                progress01: 0.02,
+                message: "Extracting BeatMap…".to_string(),
+                error: None,
+            },
+        );
+        let args = vec![
+            "extract-beatmap".to_string(),
+            cached_source_path.to_string_lossy().into_owned(),
+            "--out-dir".to_string(),
+            bundle_dir.to_string_lossy().into_owned(),
+            "--track-id".to_string(),
+            track_id.to_string(),
+        ];
+        let _ = run_extract_command_streaming(
+            Some(app),
+            &job_id,
+            track_id,
+            "extract-beatmap",
+            &args,
+        )?;
+    }
+
+    let manifest_path = bundle_dir.join("manifest.json");
+    let mut manifest = get_track_in_dir(&tracks_root, track_id)?.ok_or_else(|| {
+        format!("extract-beatmap completed without writing manifest.json for {track_id}")
+    })?;
+    if let Some(m_obj) = manifest.as_object_mut() {
+        if !plex_title.trim().is_empty() {
+            m_obj.insert("title".to_string(), json!(plex_title.trim()));
+        }
+        if !plex_artist.trim().is_empty() {
+            m_obj.insert("artist".to_string(), json!(plex_artist.trim()));
+        }
+        if !plex_album.trim().is_empty() {
+            m_obj.insert("album".to_string(), json!(plex_album.trim()));
+        }
+        m_obj.insert("plexSource".to_string(), plex_source_meta);
+        m_obj.insert("updatedAt".to_string(), json!(utc_now_iso()));
+    }
+    atomic_write_json(&manifest_path, &manifest)?;
+
+    let size_bytes = fs::metadata(cached_source_path)
+        .map(|m| m.len())
+        .unwrap_or(0);
+    let file_name = cached_source_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("source")
+        .to_string();
+    let source_ref = json!({
+        "schemaVersion": 1,
+        "origin": "plex",
+        "managedByApp": true,
+        "localPath": cached_source_path.to_string_lossy(),
+        "fileName": file_name,
+        "sha256": source_hash,
+        "sizeBytes": size_bytes,
+        "updatedAt": utc_now_iso(),
+    });
+    atomic_write_json(&bundle_dir.join("source_ref.json"), &source_ref)?;
+
+    let has_no_drums = resolve_stem_file(&bundle_dir, &manifest, "noDrums").is_some();
+    if !has_no_drums {
+        let _ = spawn_background_separation(
+            app.clone(),
+            track_id.to_string(),
+            cached_source_path.to_string_lossy().into_owned(),
+            bundle_dir,
+            "preview".to_string(),
+        );
+    }
+
+    Ok(manifest)
+}
+
+pub fn clear_cached_source_in_dir(tracks_root: &Path, track_id: &str) -> Result<(), String> {
+    validate_track_id(track_id)?;
+    let bundle_dir = tracks_root.join(track_id);
+    let source_ref_path = bundle_dir.join("source_ref.json");
+    let Some(mut source_ref) = read_json_file(&source_ref_path)? else {
+        return Ok(());
+    };
+    let managed = source_ref
+        .get("managedByApp")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if !managed {
+        return Err("Cannot clear source audio that is not managed by Drums".to_string());
+    }
+
+    if let Some(raw_path) = source_ref
+        .get("localPath")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let target = PathBuf::from(raw_path);
+        if target.exists() {
+            let canon_bundle = fs::canonicalize(&bundle_dir).map_err(|e| {
+                format!(
+                    "Failed to canonicalize bundle dir {}: {e}",
+                    bundle_dir.display()
+                )
+            })?;
+            let canon_target = fs::canonicalize(&target).map_err(|e| {
+                format!(
+                    "Failed to canonicalize source file {}: {e}",
+                    target.display()
+                )
+            })?;
+            if !canon_target.starts_with(&canon_bundle) {
+                return Err(format!(
+                    "Refusing to delete source audio outside bundle directory: {}",
+                    target.display()
+                ));
+            }
+            fs::remove_file(&canon_target).map_err(|e| {
+                format!(
+                    "Failed to delete cached source {}: {e}",
+                    canon_target.display()
+                )
+            })?;
+        }
+    }
+
+    if let Some(obj) = source_ref.as_object_mut() {
+        obj.insert("localPath".to_string(), Value::Null);
+        obj.insert("clearedAt".to_string(), json!(utc_now_iso()));
+    }
+    atomic_write_json(&source_ref_path, &source_ref)?;
+    Ok(())
+}
+
+pub fn clear_cached_source(track_id: &str) -> Result<(), String> {
+    clear_cached_source_in_dir(&resolve_tracks_root(), track_id)
 }
 
 pub fn start_stem_separation(app: &AppHandle, track_id: &str, tier: &str) -> Result<String, String> {
@@ -1368,6 +1582,136 @@ mod tests {
             .expect("peaks")
             .expect("some peaks");
         assert_eq!(peaks, vec![10u8, 246u8, 20u8, 236u8]);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clear_cached_source_deletes_only_managed_in_bundle_file() {
+        let root = make_temp_dir("clear-source");
+        let track_id = "trk-aaaaaaaaaaaaaaaa";
+        let bundle = root.join(track_id);
+        let stem_dir = bundle.join("stems").join("abcd1234");
+        fs::create_dir_all(&stem_dir).expect("stem dir");
+        fs::create_dir_all(bundle.join("beatmaps")).expect("beatmaps dir");
+
+        let cached_source = bundle.join("source.flac");
+        fs::write(&cached_source, b"cached-plex-flac").expect("write cached source");
+        fs::write(stem_dir.join("no_drums.flac"), b"stem-bytes").expect("write stem");
+
+        let manifest = json!({
+            "schemaVersion": 1,
+            "trackId": track_id,
+            "title": "Plex Song",
+            "artist": "Plex Artist",
+            "durationSec": 200.0,
+            "sourceHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "activeBeatMapRevision": 1,
+            "activeBeatMapStatus": "approved",
+            "plexSource": {
+                "serverMachineId": "srv-1",
+                "ratingKey": "42",
+                "partId": "99",
+                "audioCodec": "flac",
+                "container": "flac",
+                "importedAt": "2027-01-02T00:00:00Z"
+            },
+            "stems": {
+                "contentHash": "abcd1234",
+                "separator": "demucs-mlx-htdemucs",
+                "tier": "preview",
+                "method": "direct_sum",
+                "resampler": "soxr_hq",
+                "sampleRate": 44100,
+                "format": "flac-24-l8",
+                "uniformGainScale": 1.0,
+                "files": { "noDrums": "stems/abcd1234/no_drums.flac" }
+            }
+        });
+        atomic_write_json(&bundle.join("manifest.json"), &manifest).expect("manifest");
+        atomic_write_json(
+            &bundle.join("source_ref.json"),
+            &json!({
+                "schemaVersion": 1,
+                "origin": "plex",
+                "managedByApp": true,
+                "localPath": cached_source.to_string_lossy(),
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }),
+        )
+        .expect("source_ref");
+
+        let before = list_tracks_in_dir(&root).expect("list before");
+        assert!(before[0].has_source_audio);
+        assert!(before[0].source_managed_by_app);
+        assert_eq!(
+            before[0]
+                .plex_source
+                .as_ref()
+                .and_then(|v| v.get("ratingKey"))
+                .and_then(|v| v.as_str()),
+            Some("42")
+        );
+
+        clear_cached_source_in_dir(&root, track_id).expect("clear managed source");
+        assert!(!cached_source.exists());
+        assert!(stem_dir.join("no_drums.flac").exists());
+        assert!(bundle.join("manifest.json").exists());
+
+        let after = list_tracks_in_dir(&root).expect("list after");
+        assert!(!after[0].has_source_audio);
+        assert!(!after[0].source_managed_by_app);
+        assert!(after[0].has_no_drums_stem);
+        assert!(after[0].plex_source.is_some());
+
+        let sr = read_json_file(&bundle.join("source_ref.json"))
+            .expect("read sr")
+            .expect("some sr");
+        assert!(sr.get("localPath").expect("localPath key").is_null());
+        assert!(sr.get("clearedAt").is_some());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clear_cached_source_refuses_unmanaged_and_external_paths() {
+        let root = make_temp_dir("clear-guards");
+        let external_file = root.join("external.flac");
+        fs::write(&external_file, b"user-original-file").expect("external");
+
+        // Case 1: Finder import (managedByApp missing / false)
+        let t1 = "trk-1111111111111111";
+        let b1 = root.join(t1);
+        fs::create_dir_all(&b1).expect("b1");
+        atomic_write_json(
+            &b1.join("source_ref.json"),
+            &json!({
+                "schemaVersion": 1,
+                "origin": "local",
+                "managedByApp": false,
+                "localPath": external_file.to_string_lossy()
+            }),
+        )
+        .expect("sr1");
+        assert!(clear_cached_source_in_dir(&root, t1).is_err());
+        assert!(external_file.exists());
+
+        // Case 2: managedByApp true, but localPath points outside bundle_dir
+        let t2 = "trk-2222222222222222";
+        let b2 = root.join(t2);
+        fs::create_dir_all(&b2).expect("b2");
+        atomic_write_json(
+            &b2.join("source_ref.json"),
+            &json!({
+                "schemaVersion": 1,
+                "origin": "plex",
+                "managedByApp": true,
+                "localPath": external_file.to_string_lossy()
+            }),
+        )
+        .expect("sr2");
+        assert!(clear_cached_source_in_dir(&root, t2).is_err());
+        assert!(external_file.exists());
 
         let _ = fs::remove_dir_all(&root);
     }

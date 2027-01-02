@@ -1,8 +1,12 @@
+import { useState } from 'react';
+import { isPlexConnected, type PlexCatalogControllerState } from '../../app/usePlexCatalog';
 import type {
   ExtractionJobEvent,
   TrackLibraryControllerState,
   TrackSummary,
 } from '../../app/useTrackLibrary';
+import { PlexBrowserPanel } from './PlexBrowserPanel';
+import { PlexConnectionPanel } from './PlexConnectionPanel';
 import styles from './TrackLibraryView.module.css';
 
 function formatDuration(sec: number): string {
@@ -26,6 +30,8 @@ function formatBpmSummary(track: TrackSummary): string | null {
 
 function stageLabel(job: ExtractionJobEvent): string {
   switch (job.stage) {
+    case 'download-source':
+      return 'Downloading from Plex';
     case 'extract-beatmap':
       return 'Extracting BeatMap';
     case 'separate-stems':
@@ -50,6 +56,7 @@ function stemTierLabel(track: TrackSummary): string {
 
 export interface TrackLibraryViewProps {
   readonly library: TrackLibraryControllerState;
+  readonly plex?: PlexCatalogControllerState;
   readonly onBackToLive: () => void;
   readonly onPracticeTrack: (trackId: string) => void;
   readonly onVerifyClick: (trackId: string) => void;
@@ -57,10 +64,15 @@ export interface TrackLibraryViewProps {
 
 export function TrackLibraryView({
   library,
+  plex,
   onBackToLive,
   onPracticeTrack,
   onVerifyClick,
 }: TrackLibraryViewProps) {
+  const [activeTab, setActiveTab] = useState<'prepared' | 'plex'>('prepared');
+  const showPlexTab = Boolean(plex?.supported);
+  const currentTab = showPlexTab ? activeTab : 'prepared';
+
   const {
     supportsLocalExtraction,
     tracks,
@@ -88,6 +100,28 @@ export function TrackLibraryView({
         </div>
 
         <div className={styles.headerActions}>
+          {showPlexTab && (
+            <div className={styles.tabGroup} role="tablist" aria-label="Track library source">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={currentTab === 'prepared'}
+                className={`${styles.tabBtn} ${currentTab === 'prepared' ? styles.tabBtnActive : ''}`}
+                onClick={() => setActiveTab('prepared')}
+              >
+                Prepared ({tracks.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={currentTab === 'plex'}
+                className={`${styles.tabBtn} ${currentTab === 'plex' ? styles.tabBtnActive : ''}`}
+                onClick={() => setActiveTab('plex')}
+              >
+                Plex
+              </button>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => void library.refresh()}
@@ -146,7 +180,19 @@ export function TrackLibraryView({
         </div>
       )}
 
-      {isLoading ? (
+      {currentTab === 'plex' && plex?.supported ? (
+        <>
+          <PlexConnectionPanel plex={plex} />
+          {isPlexConnected(plex.connectionState) && plex.connectionState?.selectedLibraryId && (
+            <PlexBrowserPanel
+              plex={plex}
+              library={library}
+              onPracticeTrack={onPracticeTrack}
+              onVerifyClick={onVerifyClick}
+            />
+          )}
+        </>
+      ) : isLoading ? (
         <div className={styles.emptyState}>
           <p className={styles.emptyTitle}>Scanning local track bundles…</p>
         </div>
@@ -214,6 +260,12 @@ export function TrackLibraryView({
                     <span className={`${styles.pill} ${styles.pillWarning}`}>
                       {track.flagCount} {track.flagCount === 1 ? 'flag' : 'flags'}
                     </span>
+                  )}
+                  {track.plexSource && (
+                    <span className={`${styles.pill} ${styles.pillPlex}`}>Plex</span>
+                  )}
+                  {track.plexSource && !track.hasSourceAudio && (
+                    <span className={`${styles.pill} ${styles.pillMuted}`}>Source cleared</span>
                   )}
                 </div>
 
@@ -305,6 +357,17 @@ export function TrackLibraryView({
                   >
                     Export V51 WAV
                   </button>
+                  {track.sourceManagedByApp && track.hasSourceAudio && supportsLocalExtraction && (
+                    <button
+                      type="button"
+                      onClick={() => void library.clearCachedSource(track.trackId)}
+                      className={styles.btn}
+                      disabled={isBusy || isJobRunning}
+                      title="Delete cached Plex download; drumless stems and BeatMap remain playable"
+                    >
+                      Clear cached source
+                    </button>
+                  )}
                 </div>
               </article>
             );
