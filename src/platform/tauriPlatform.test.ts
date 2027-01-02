@@ -709,6 +709,14 @@ describe('tauriPlatform (M1 mock IPC)', () => {
           c.cmd === 'library_clear_cached_source' && c.args?.trackId === 'trk-0123456789abcdef',
       ),
     ).toBe(true);
+
+    await platform.trackLibrary.revealSourceInFinder?.('trk-0123456789abcdef');
+    expect(
+      mock.calls.some(
+        (c) =>
+          c.cmd === 'library_reveal_source_in_finder' && c.args?.trackId === 'trk-0123456789abcdef',
+      ),
+    ).toBe(true);
   });
 
   it('delegates PlexCatalogService calls to plex_* IPC commands', async () => {

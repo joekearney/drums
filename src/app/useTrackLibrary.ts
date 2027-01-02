@@ -11,12 +11,21 @@ import {
 import {
   filterTracks,
   formatTrackBpm,
+  formatTrackBpmTooltip,
   formatTrackDuration,
   formatTrackStemLabel,
+  formatTrackStemTooltip,
   type TrackLibraryViewMode,
 } from './trackLibraryHelpers';
 
-export { filterTracks, formatTrackBpm, formatTrackDuration, formatTrackStemLabel };
+export {
+  filterTracks,
+  formatTrackBpm,
+  formatTrackBpmTooltip,
+  formatTrackDuration,
+  formatTrackStemLabel,
+  formatTrackStemTooltip,
+};
 export type {
   ExtractionJobEvent,
   LocalStemPaths,
@@ -64,6 +73,7 @@ export interface TrackLibraryControllerState {
   readonly getLocalStemPaths: (trackId: string) => Promise<LocalStemPaths>;
   readonly readPeaks: (trackId: string) => Promise<Int8Array | null>;
   readonly clearCachedSource: (trackId: string) => Promise<void>;
+  readonly revealSourceInFinder: (trackId: string) => Promise<void>;
 }
 
 function errorMessage(err: unknown): string {
@@ -256,6 +266,21 @@ export function useTrackLibrary(): TrackLibraryControllerState {
     [refresh, setTrackBusy, trackLibrary],
   );
 
+  const revealSourceInFinder = useCallback(
+    async (trackId: string): Promise<void> => {
+      if (!trackLibrary.revealSourceInFinder) {
+        return;
+      }
+      setError(null);
+      try {
+        await trackLibrary.revealSourceInFinder(trackId);
+      } catch (err) {
+        setError(errorMessage(err));
+      }
+    },
+    [trackLibrary],
+  );
+
   return {
     supportsLocalExtraction: trackLibrary.supportsLocalExtraction,
     tracks,
@@ -283,5 +308,6 @@ export function useTrackLibrary(): TrackLibraryControllerState {
     getLocalStemPaths,
     readPeaks,
     clearCachedSource,
+    revealSourceInFinder,
   };
 }

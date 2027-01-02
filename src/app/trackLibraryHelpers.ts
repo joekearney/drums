@@ -12,13 +12,23 @@ export function formatTrackDuration(sec: number): string {
 
 export function formatTrackBpm(track: TrackSummary): string | null {
   if (track.medianBpm === null) return null;
+  const bpm = Math.round(track.medianBpm);
+  if (track.chosenMode === 'constant-grid') {
+    return `${bpm} BPM · grid`;
+  }
+  return `~${bpm} BPM · adaptive`;
+}
+
+export function formatTrackBpmTooltip(track: TrackSummary): string | undefined {
+  if (track.medianBpm === null || track.chosenMode === 'constant-grid') {
+    return undefined;
+  }
   const min = track.bpmMin ?? track.medianBpm;
   const max = track.bpmMax ?? track.medianBpm;
-  const modeLabel = track.chosenMode === 'constant-grid' ? 'grid' : 'adaptive';
   if (Math.round(max) - Math.round(min) >= 2) {
-    return `${Math.round(min)}–${Math.round(max)} BPM · ${modeLabel}`;
+    return `Adaptive tempo · ${Math.round(min)}–${Math.round(max)} BPM range (median ${Math.round(track.medianBpm)} BPM)`;
   }
-  return `${track.medianBpm.toFixed(1)} BPM · ${modeLabel}`;
+  return undefined;
 }
 
 export function formatTrackStemLabel(track: TrackSummary): string {
@@ -35,6 +45,22 @@ export function formatTrackStemLabel(track: TrackSummary): string {
     return 'Demucs MLX';
   }
   return track.hasDrumsStem ? 'No Drums + Drums' : 'No Drums';
+}
+
+export function formatTrackStemTooltip(track: TrackSummary): string {
+  if (!track.hasNoDrumsStem) {
+    return 'Stems have not been separated yet; only the original mix is available.';
+  }
+  if (track.stemTier === 'quality' || track.stemSeparator === 'bs-roformer-sw') {
+    return 'High-quality drum separation via BS-Roformer-SW (6-stem neural separator). Cleaner cymbal and bleed isolation than the fast Demucs MLX preview.';
+  }
+  if (track.stemSeparator === 'htdemucs-pytorch') {
+    return 'Drum separation via Demucs (htdemucs_ft on PyTorch).';
+  }
+  if (track.stemTier === 'preview' || track.stemSeparator === 'demucs-mlx-htdemucs') {
+    return 'Fast preview drum separation via Demucs (htdemucs running on Apple Silicon MLX, ~6 s). Great for quick practice; use Upgrade to HQ for cleaner BS-Roformer separation.';
+  }
+  return 'Separated drumless backing stems are ready for playback.';
 }
 
 export function buildTrackSearchText(track: TrackSummary): string {
@@ -85,6 +111,10 @@ export function buildTrackSearchText(track: TrackSummary): string {
     parts.push(track.plexSource.serverMachineId);
   } else {
     parts.push('local');
+  }
+
+  if (track.localSourcePath) {
+    parts.push(track.localSourcePath);
   }
 
   if (track.plexSource && !track.hasSourceAudio) {

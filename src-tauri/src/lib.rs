@@ -370,6 +370,11 @@ async fn library_clear_cached_source(track_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn library_reveal_source_in_finder(track_id: String) -> Result<(), String> {
+    track_library::reveal_source_in_finder(&track_id)
+}
+
+#[tauri::command]
 async fn plex_get_connection_state(
     plex: State<'_, Arc<PlexManager>>,
 ) -> Result<PlexConnectionStateDto, String> {
@@ -590,6 +595,7 @@ pub fn run() {
             library_read_peaks,
             library_export_v51_wav,
             library_clear_cached_source,
+            library_reveal_source_in_finder,
             plex_get_connection_state,
             plex_auth_start,
             plex_auth_poll,

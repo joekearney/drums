@@ -140,4 +140,8 @@ export class TauriLocalTrackLibrary implements TrackLibraryService {
   async clearCachedSource(trackId: string): Promise<void> {
     await this.ipc.invoke('library_clear_cached_source', { trackId });
   }
+
+  async revealSourceInFinder(trackId: string): Promise<void> {
+    await this.ipc.invoke('library_reveal_source_in_finder', { trackId });
+  }
 }

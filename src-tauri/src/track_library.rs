@@ -45,6 +45,7 @@ pub struct TrackSummaryDto {
     pub has_no_drums_stem: bool,
     pub has_drums_stem: bool,
     pub has_source_audio: bool,
+    pub local_source_path: Option<String>,
     pub source_managed_by_app: bool,
     pub plex_source: Option<Value>,
     pub stem_tier: Option<String>,
@@ -668,8 +669,13 @@ pub fn list_tracks_in_dir(tracks_root: &Path) -> Result<Vec<TrackSummaryDto>, St
 
         let has_no_drums_stem = resolve_stem_file(&bundle_dir, &manifest, "noDrums").is_some();
         let has_drums_stem = resolve_stem_file(&bundle_dir, &manifest, "drums").is_some();
-        let (local_source_path, source_managed_by_app) = read_source_ref_info(&bundle_dir);
-        let has_source_audio = local_source_path.is_some();
+        let (raw_local_source_path, source_managed_by_app) = read_source_ref_info(&bundle_dir);
+        let has_source_audio = raw_local_source_path.is_some();
+        let local_source_path = if source_managed_by_app {
+            None
+        } else {
+            raw_local_source_path
+        };
         let plex_source = manifest.get("plexSource").cloned();
         let stem_tier = manifest
             .get("stems")
@@ -698,6 +704,7 @@ pub fn list_tracks_in_dir(tracks_root: &Path) -> Result<Vec<TrackSummaryDto>, St
             has_no_drums_stem,
             has_drums_stem,
             has_source_audio,
+            local_source_path,
             source_managed_by_app,
             plex_source,
             stem_tier,
@@ -1429,6 +1436,53 @@ pub fn export_v51_wav(
     Ok(files)
 }
 
+fn resolve_reveal_target_in_dir(tracks_root: &Path, track_id: &str) -> Result<(PathBuf, bool), String> {
+    validate_track_id(track_id)?;
+    let bundle_dir = tracks_root.join(track_id);
+    let source_ref = read_json_file(&bundle_dir.join("source_ref.json"))?
+        .ok_or_else(|| "No local source reference found for this track.".to_string())?;
+    if source_ref
+        .get("managedByApp")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        return Err("App-managed cached downloads cannot be revealed as local files.".to_string());
+    }
+    let raw_path = source_ref
+        .get("localPath")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "No local file path recorded for this track.".to_string())?;
+    let path = PathBuf::from(raw_path);
+    if path.exists() {
+        return Ok((path, true));
+    }
+    if let Some(parent) = path.parent().filter(|p| p.exists()) {
+        return Ok((parent.to_path_buf(), false));
+    }
+    Err("Local source file or folder no longer exists on disk.".to_string())
+}
+
+pub fn reveal_source_in_finder(track_id: &str) -> Result<(), String> {
+    let (target, is_file) = resolve_reveal_target_in_dir(&resolve_tracks_root(), track_id)?;
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = Command::new("/usr/bin/open");
+        if is_file {
+            cmd.arg("-R");
+        }
+        cmd.arg(&target)
+            .spawn()
+            .map_err(|e| format!("Failed to open Finder: {e}"))?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (target, is_file);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1726,6 +1780,112 @@ mod tests {
         .expect("sr2");
         assert!(clear_cached_source_in_dir(&root, t2).is_err());
         assert!(external_file.exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reveal_target_resolves_local_file_or_parent_and_rejects_managed() {
+        let root = make_temp_dir("reveal-source");
+        let music_dir = root.join("music");
+        fs::create_dir_all(&music_dir).expect("music dir");
+        let local_file = music_dir.join("song.flac");
+        fs::write(&local_file, b"audio").expect("local file");
+        let missing_file = music_dir.join("moved.flac");
+
+        // 1. Existing local file -> reveals file (`is_file == true`) and appears in list_tracks_in_dir
+        let t_local = "trk-3333333333333333";
+        let b_local = root.join(t_local);
+        fs::create_dir_all(&b_local).expect("b_local");
+        atomic_write_json(
+            &b_local.join("manifest.json"),
+            &json!({
+                "schemaVersion": 1,
+                "trackId": t_local,
+                "title": "Local Track",
+                "durationSec": 120.0,
+                "sourceHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "activeBeatMapRevision": 1,
+                "activeBeatMapStatus": "approved"
+            }),
+        )
+        .expect("manifest local");
+        atomic_write_json(
+            &b_local.join("source_ref.json"),
+            &json!({
+                "schemaVersion": 1,
+                "origin": "local",
+                "managedByApp": false,
+                "localPath": local_file.to_string_lossy()
+            }),
+        )
+        .expect("sr local");
+
+        let (target, is_file) = resolve_reveal_target_in_dir(&root, t_local).expect("reveal file");
+        assert_eq!(target, local_file);
+        assert!(is_file);
+
+        // 2. Missing file with existing parent dir -> opens parent folder (`is_file == false`)
+        let t_missing = "trk-4444444444444444";
+        let b_missing = root.join(t_missing);
+        fs::create_dir_all(&b_missing).expect("b_missing");
+        atomic_write_json(
+            &b_missing.join("source_ref.json"),
+            &json!({
+                "schemaVersion": 1,
+                "origin": "local",
+                "managedByApp": false,
+                "localPath": missing_file.to_string_lossy()
+            }),
+        )
+        .expect("sr missing");
+
+        let (parent_target, is_parent_file) =
+            resolve_reveal_target_in_dir(&root, t_missing).expect("reveal parent");
+        assert_eq!(parent_target, music_dir);
+        assert!(!is_parent_file);
+
+        // 3. App-managed Plex cached source -> rejected & hidden from list_tracks_in_dir
+        let t_managed = "trk-5555555555555555";
+        let b_managed = root.join(t_managed);
+        fs::create_dir_all(&b_managed).expect("b_managed");
+        let cached_file = b_managed.join("source.flac");
+        fs::write(&cached_file, b"plex").expect("cached");
+        atomic_write_json(
+            &b_managed.join("manifest.json"),
+            &json!({
+                "schemaVersion": 1,
+                "trackId": t_managed,
+                "title": "Plex Track",
+                "durationSec": 180.0,
+                "sourceHash": "cccccccccccccccccccccccccccccccc",
+                "activeBeatMapRevision": 1,
+                "activeBeatMapStatus": "draft"
+            }),
+        )
+        .expect("manifest managed");
+        atomic_write_json(
+            &b_managed.join("source_ref.json"),
+            &json!({
+                "schemaVersion": 1,
+                "origin": "plex",
+                "managedByApp": true,
+                "localPath": cached_file.to_string_lossy()
+            }),
+        )
+        .expect("sr managed");
+
+        assert!(resolve_reveal_target_in_dir(&root, t_managed).is_err());
+        assert!(resolve_reveal_target_in_dir(&root, "../etc").is_err());
+
+        let summaries = list_tracks_in_dir(&root).expect("summaries");
+        let local_sum = summaries.iter().find(|s| s.track_id == t_local).unwrap();
+        let managed_sum = summaries.iter().find(|s| s.track_id == t_managed).unwrap();
+        assert_eq!(
+            local_sum.local_source_path.as_deref(),
+            Some(local_file.to_string_lossy().as_ref())
+        );
+        assert_eq!(managed_sum.local_source_path, None);
 
         let _ = fs::remove_dir_all(&root);
     }

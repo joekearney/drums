@@ -363,7 +363,7 @@ Verified on 2027-01-02 using a read-only Python stdlib PIN OAuth probe against `
 - **Created `src-tauri/src/plex.rs`:**
   - Non-secret config persistence at `~/Library/Application Support/Drums/plex_config.json` (`clientIdentifier`, `authMode`, `accountName`, `selectedServerId`, `selectedServerName`, `selectedLibraryId`, `customServerUrl`, `allowRelay`).
   - `SecretStore` trait backed by `FileSecretStore` writing `~/Library/Application Support/Drums/plex_secrets.json` atomically with `0o600` permissions at temp-file creation time (single JSON bundle `plex_secrets_v1` cached in memory, removed on `Disconnect`; trait retained so Apple Developer ID signed releases can plug in macOS Keychain later) in production and `InMemorySecretStore` in unit tests; zero tokens in config, manifests, URLs, or logs.
-  - Optional local self-signed code signing scripts (`./scripts/setup-local-codesign.sh`, `scripts/tauri-cargo-runner.sh`, `scripts/desktop-dev.sh`, `scripts/desktop-build.sh`) remain available for signing `.app` bundles.
+  - Optional local self-signed code signing scripts (`./scripts/setup-local-codesign.sh`, `scripts/desktop-build.sh`) remain available for signing `.app` bundles.
   - PIN OAuth flow (`plex_auth_start` launching `/usr/bin/open`, `plex_auth_poll`, `plex_disconnect`) + manual URL/token fallback (`plex_connect_manual`).
   - `/api/v2/resources` discovery + concurrent `/identity` connection prober honoring §1 priority (Custom/Tailscale → Local direct with `*.plex.direct` HTTP fallback → Remote direct → Relay **only when `allowRelay === true`**; otherwise `relayApprovalRequired: true`).
   - Bounded retry on PMS `503 Service Unavailable` + `Retry-After`.

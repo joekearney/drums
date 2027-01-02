@@ -7,8 +7,10 @@ import {
 import {
   filterTracks,
   formatTrackBpm,
+  formatTrackBpmTooltip,
   formatTrackDuration,
   formatTrackStemLabel,
+  formatTrackStemTooltip,
   type ExtractionJobEvent,
   type TrackLibraryControllerState,
   type TrackSummary,
@@ -76,6 +78,26 @@ function LocalFileIcon({ className }: { readonly className?: string }) {
         strokeLinejoin="round"
       />
       <path d="M6.25 9.25h3.5M6.25 11.25h2.25" stroke="currentColor" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
+function FolderIcon({ className }: { readonly className?: string }) {
+  return (
+    <svg
+      className={className}
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M2 4.25a1 1 0 0 1 1-1h3.1l1.4 1.5H13a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7.5Z"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -173,29 +195,57 @@ export function TrackLibraryView({
   const filteredTracks = useMemo(() => filterTracks(tracks, filterQuery), [tracks, filterQuery]);
   const isFiltering = filterQuery.trim().length > 0;
 
-  const renderPlexAlbumLink = (track: TrackSummary) => {
+  const renderSourceBadge = (
+    track: TrackSummary,
+    opts: { readonly showStaticFallback: boolean },
+  ) => {
     const plexSource = track.plexSource;
-    if (!plexSource) return null;
-    const href = buildPlexWebAlbumUrl(plexSource, plex?.connectionState);
-    const label = track.album ? `Open “${track.album}” in Plex` : 'Open album in Plex';
-    return (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={styles.plexBadge}
-        title={label}
-        aria-label={label}
-        onClick={(e) => {
-          if (plex?.supported) {
-            e.preventDefault();
-            void plex.openAlbumInWeb(plexSource, track.trackId);
-          }
-        }}
-      >
-        <PlexIcon />
-      </a>
-    );
+    if (plexSource) {
+      const href = buildPlexWebAlbumUrl(plexSource, plex?.connectionState);
+      const label = track.album ? `Open “${track.album}” in Plex` : 'Open album in Plex';
+      return (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={styles.plexBadge}
+          title={label}
+          aria-label={label}
+          onClick={(e) => {
+            if (plex?.supported) {
+              e.preventDefault();
+              void plex.openAlbumInWeb(plexSource, track.trackId);
+            }
+          }}
+        >
+          <PlexIcon />
+        </a>
+      );
+    }
+
+    if (track.localSourcePath && supportsLocalExtraction) {
+      return (
+        <button
+          type="button"
+          className={styles.finderBadge}
+          title={`Open in Finder: ${track.localSourcePath}`}
+          aria-label="Reveal source folder in Finder"
+          onClick={() => void library.revealSourceInFinder(track.trackId)}
+        >
+          <FolderIcon />
+        </button>
+      );
+    }
+
+    if (opts.showStaticFallback) {
+      return (
+        <span className={styles.localBadge} title="Local file" aria-label="Local file">
+          <LocalFileIcon />
+        </span>
+      );
+    }
+
+    return null;
   };
 
   const renderTrackActions = (track: TrackSummary, compact: boolean) => {
@@ -477,7 +527,7 @@ export function TrackLibraryView({
                         )}
                       </div>
                       <div className={styles.cardMetaRight}>
-                        {renderPlexAlbumLink(track)}
+                        {renderSourceBadge(track, { showStaticFallback: false })}
                         <span className={styles.duration}>
                           {formatTrackDuration(track.durationSec)}
                         </span>
@@ -485,25 +535,28 @@ export function TrackLibraryView({
                     </div>
 
                     <div className={styles.pillRow}>
-                      <span
-                        className={`${styles.pill} ${styles.pillStatus} ${
-                          track.activeBeatMapStatus === 'approved'
-                            ? styles.pillApproved
-                            : styles.pillDraft
-                        }`}
-                        title={`BeatMap revision ${track.activeBeatMapRevision}`}
-                      >
-                        {track.activeBeatMapStatus === 'approved' ? 'Approved' : 'Draft'}
-                      </span>
+                      {track.activeBeatMapStatus !== 'approved' && (
+                        <span
+                          className={`${styles.pill} ${styles.pillStatus} ${styles.pillDraft}`}
+                          title={`BeatMap revision ${track.activeBeatMapRevision}`}
+                        >
+                          Draft
+                        </span>
+                      )}
                       {bpmSummary && (
-                        <span className={`${styles.pill} ${styles.pillMono}`}>{bpmSummary}</span>
+                        <span
+                          className={`${styles.pill} ${styles.pillMono}`}
+                          title={formatTrackBpmTooltip(track)}
+                        >
+                          {bpmSummary}
+                        </span>
                       )}
                       {!isJobRunning && (
                         <span
                           className={`${styles.pill} ${
                             track.hasNoDrumsStem ? styles.pillReady : styles.pillWarning
                           }`}
-                          title={track.stemSeparator ?? undefined}
+                          title={formatTrackStemTooltip(track)}
                         >
                           {formatTrackStemLabel(track)}
                         </span>
@@ -569,17 +622,7 @@ export function TrackLibraryView({
                     return (
                       <tr key={track.trackId} className={styles.trackRow}>
                         <td className={styles.colSource}>
-                          {track.plexSource ? (
-                            renderPlexAlbumLink(track)
-                          ) : (
-                            <span
-                              className={styles.localBadge}
-                              title="Local file"
-                              aria-label="Local file"
-                            >
-                              <LocalFileIcon />
-                            </span>
-                          )}
+                          {renderSourceBadge(track, { showStaticFallback: true })}
                         </td>
                         <td className={styles.colTrack}>
                           <div className={styles.tableTitle} title={track.title}>
@@ -615,7 +658,9 @@ export function TrackLibraryView({
                         </td>
                         <td className={styles.colTempo}>
                           {bpmSummary ? (
-                            <span className={styles.tableMono}>{bpmSummary}</span>
+                            <span className={styles.tableMono} title={formatTrackBpmTooltip(track)}>
+                              {bpmSummary}
+                            </span>
                           ) : (
                             <span className={styles.tableDash}>—</span>
                           )}
@@ -640,7 +685,7 @@ export function TrackLibraryView({
                                 className={`${styles.pill} ${
                                   track.hasNoDrumsStem ? styles.pillReady : styles.pillWarning
                                 }`}
-                                title={track.stemSeparator ?? undefined}
+                                title={formatTrackStemTooltip(track)}
                               >
                                 {formatTrackStemLabel(track)}
                               </span>

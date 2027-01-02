@@ -3,8 +3,10 @@ import type { TrackSummary } from '../platform';
 import {
   filterTracks,
   formatTrackBpm,
+  formatTrackBpmTooltip,
   formatTrackDuration,
   formatTrackStemLabel,
+  formatTrackStemTooltip,
 } from './trackLibraryHelpers';
 
 function makeTrack(overrides: Partial<TrackSummary> = {}): TrackSummary {
@@ -42,34 +44,50 @@ describe('trackLibraryHelpers', () => {
     expect(formatTrackDuration(61.4)).toBe('1:01');
   });
 
-  it('formats BPM summary for constant, variable range, and null values', () => {
+  it('formats BPM summary as whole numbers with ~median for adaptive tempo', () => {
     expect(formatTrackBpm(makeTrack({ medianBpm: null }))).toBeNull();
-    expect(formatTrackBpm(makeTrack())).toBe('134.2 BPM · grid');
-    expect(
-      formatTrackBpm(
-        makeTrack({
-          medianBpm: 120.0,
-          bpmMin: 116.2,
-          bpmMax: 126.8,
-          chosenMode: 'adaptive-tempo',
-        }),
-      ),
-    ).toBe('116–127 BPM · adaptive');
+    expect(formatTrackBpm(makeTrack())).toBe('134 BPM · grid');
+    expect(formatTrackBpmTooltip(makeTrack())).toBeUndefined();
+
+    const adaptiveWide = makeTrack({
+      medianBpm: 120.4,
+      bpmMin: 116.2,
+      bpmMax: 126.8,
+      chosenMode: 'adaptive-tempo',
+    });
+    expect(formatTrackBpm(adaptiveWide)).toBe('~120 BPM · adaptive');
+    expect(formatTrackBpmTooltip(adaptiveWide)).toBe(
+      'Adaptive tempo · 116–127 BPM range (median 120 BPM)',
+    );
+
+    const adaptiveTight = makeTrack({
+      medianBpm: 98.2,
+      bpmMin: 98.0,
+      bpmMax: 98.6,
+      chosenMode: 'adaptive-tempo',
+    });
+    expect(formatTrackBpm(adaptiveTight)).toBe('~98 BPM · adaptive');
+    expect(formatTrackBpmTooltip(adaptiveTight)).toBeUndefined();
   });
 
-  it('formats stem labels across tiers and separators', () => {
-    expect(formatTrackStemLabel(makeTrack({ hasNoDrumsStem: false }))).toBe('Needs separation');
-    expect(
-      formatTrackStemLabel(makeTrack({ stemTier: 'quality', stemSeparator: 'bs-roformer-sw' })),
-    ).toBe('BS-Roformer HQ');
-    expect(
-      formatTrackStemLabel(makeTrack({ stemTier: 'preview', stemSeparator: 'htdemucs-pytorch' })),
-    ).toBe('Demucs PyTorch');
-    expect(
-      formatTrackStemLabel(
-        makeTrack({ stemTier: 'preview', stemSeparator: 'demucs-mlx-htdemucs' }),
-      ),
-    ).toBe('Demucs MLX');
+  it('formats stem labels and explanatory tooltips across tiers and separators', () => {
+    const needsSep = makeTrack({ hasNoDrumsStem: false });
+    expect(formatTrackStemLabel(needsSep)).toBe('Needs separation');
+    expect(formatTrackStemTooltip(needsSep)).toContain('not been separated yet');
+
+    const hq = makeTrack({ stemTier: 'quality', stemSeparator: 'bs-roformer-sw' });
+    expect(formatTrackStemLabel(hq)).toBe('BS-Roformer HQ');
+    expect(formatTrackStemTooltip(hq)).toContain('BS-Roformer-SW');
+
+    const pytorch = makeTrack({ stemTier: 'preview', stemSeparator: 'htdemucs-pytorch' });
+    expect(formatTrackStemLabel(pytorch)).toBe('Demucs PyTorch');
+    expect(formatTrackStemTooltip(pytorch)).toContain('PyTorch');
+
+    const mlx = makeTrack({ stemTier: 'preview', stemSeparator: 'demucs-mlx-htdemucs' });
+    expect(formatTrackStemLabel(mlx)).toBe('Demucs MLX');
+    expect(formatTrackStemTooltip(mlx)).toContain('Apple Silicon MLX');
+    expect(formatTrackStemTooltip(mlx)).toContain('Upgrade to HQ');
+
     expect(
       formatTrackStemLabel(makeTrack({ stemTier: null, stemSeparator: null, hasDrumsStem: true })),
     ).toBe('No Drums + Drums');
@@ -93,6 +111,7 @@ describe('trackLibraryHelpers', () => {
       flagCount: 0,
       stemTier: 'preview',
       stemSeparator: 'demucs-mlx-htdemucs',
+      localSourcePath: '/Users/joe/Music/Toto/Rosanna.flac',
       plexSource: null,
     });
     const plexHq = makeTrack({
@@ -140,6 +159,7 @@ describe('trackLibraryHelpers', () => {
     expect(filterTracks(all, '   ')).toBe(all);
     expect(filterTracks(all, 'rosanna')).toEqual([localApproved]);
     expect(filterTracks(all, 'toto iv')).toEqual([localApproved]);
+    expect(filterTracks(all, '/users/joe/music/toto')).toEqual([localApproved]);
     expect(filterTracks(all, 'trk-plex-2')).toEqual([plexHq]);
     expect(filterTracks(all, 'approved')).toEqual([localApproved]);
     expect(filterTracks(all, 'draft')).toEqual([plexHq, needsSep]);
@@ -154,7 +174,8 @@ describe('trackLibraryHelpers', () => {
     expect(filterTracks(all, 'needs separation')).toEqual([needsSep]);
     expect(filterTracks(all, 'plex')).toEqual([plexHq]);
     expect(filterTracks(all, 'local')).toEqual([localApproved, needsSep]);
-    expect(filterTracks(all, 'flac')).toEqual([plexHq]);
+    expect(filterTracks(all, 'flac')).toEqual([localApproved, plexHq]);
+    expect(filterTracks(all, 'plex flac')).toEqual([plexHq]);
     expect(filterTracks(all, 'source cleared')).toEqual([plexHq]);
     expect(filterTracks(all, '88421')).toEqual([plexHq]);
     expect(filterTracks(all, 'plex://track/abc123')).toEqual([plexHq]);

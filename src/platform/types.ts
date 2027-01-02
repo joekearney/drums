@@ -111,6 +111,7 @@ export interface TrackSummary {
   readonly hasNoDrumsStem: boolean;
   readonly hasDrumsStem: boolean;
   readonly hasSourceAudio: boolean;
+  readonly localSourcePath?: string | null;
   readonly sourceManagedByApp?: boolean;
   readonly plexSource?: PlexSourceProvenance | null;
   readonly stemTier?: 'preview' | 'quality' | null;
@@ -171,6 +172,7 @@ export interface TrackLibraryService {
   getLocalStemPaths(trackId: string): Promise<LocalStemPaths>;
   readPeaks(trackId: string): Promise<Int8Array | null>;
   clearCachedSource?(trackId: string): Promise<void>;
+  revealSourceInFinder?(trackId: string): Promise<void>;
 }
 
 export type PlexConnectionKind = 'custom' | 'local' | 'remote' | 'relay';
