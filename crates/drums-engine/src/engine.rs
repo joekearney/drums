@@ -2279,3 +2279,7 @@ mod tests {
         assert_eq!(click_peak, 0.0, "expected zero test tone bleed onto click ch 2/3");
     }
 }
+
+#[cfg(test)]
+#[path = "e2e_pipeline_tests.rs"]
+mod e2e_pipeline_tests;
