@@ -3,6 +3,7 @@ export {
   MAX_PLAYBACK_RATE,
   MIN_PLAYBACK_RATE,
   clampPlaybackRate,
+  computeCountInStartSec,
 } from './beatMapTimeline';
 export { DEFAULT_BEATMAP_CLICK_STYLE, validateBeatMapV1 } from './beatMapTypes';
 export {

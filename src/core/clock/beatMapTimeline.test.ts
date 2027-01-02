@@ -18,6 +18,7 @@ import {
   BeatMapTimeline,
   DEFAULT_BEATMAP_CLICK_STYLE,
   clampPlaybackRate,
+  computeCountInStartSec,
   validateBeatMapV1,
   type BeatMapBeat,
   type BeatMapTimeSignature,
@@ -456,5 +457,23 @@ describe('Variable-tempo timing, notation, replay & storage integration', () => 
       trackRef: { ...withRef.trackRef, playbackRate: -1 },
     });
     expect(badRef.ok).toBe(false);
+  });
+
+  it('computes count-in pre-roll start time in 0, 1, and 2 bar modes', () => {
+    const bm = makeQueenBeeAccelerando();
+    const tl = new BeatMapTimeline(bm);
+    const openingSec = bm.beats[1]!.timeSec - bm.beats[0]!.timeSec;
+    const firstBeat = bm.beats[0]!.timeSec;
+
+    expect(computeCountInStartSec(tl, 0, 0)).toBe(0);
+    expect(computeCountInStartSec(tl, 5, 0)).toBe(5);
+    // 1 bar (4 beats) before 0.0 s uses opening beat duration.
+    const beatAtZero = tl.getBeatAtTimeSec(0);
+    expect(computeCountInStartSec(tl, 0, 1)).toBeCloseTo(
+      firstBeat + (beatAtZero - 4) * openingSec,
+      5,
+    );
+    // 2 bars (8 beats) before beat 0.
+    expect(computeCountInStartSec(tl, firstBeat, 2)).toBeCloseTo(firstBeat - 8 * openingSec, 5);
   });
 });

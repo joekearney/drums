@@ -16,9 +16,11 @@ import {
   deleteUserFlag,
   filterVisibleFlags,
   formatFlagKindLabel,
+  formatMeterOptionLabel,
   getFlagReviewStatus,
   hasWarningFlags,
   mergeFlagAnnotations,
+  setBeatAsDownbeatAnchor,
   setFlagReviewStatus,
   toggleAnchorList,
   updateFlagBounds,
@@ -52,13 +54,15 @@ const FLAG_KIND_OPTIONS: readonly BeatMapFlagKind[] = [
 ];
 
 function formatTime(sec: number, tenths = false): string {
-  const s = Math.max(0, Number.isFinite(sec) ? sec : 0);
+  const isNeg = Number.isFinite(sec) && sec < -0.05;
+  const s = Math.max(0, Number.isFinite(sec) ? Math.abs(sec) : 0);
   const m = Math.floor(s / 60);
   const r = s % 60;
+  const sign = isNeg ? '-' : '';
   if (tenths) {
-    return `${m}:${r.toFixed(1).padStart(4, '0')}`;
+    return `${sign}${m}:${r.toFixed(1).padStart(4, '0')}`;
   }
-  return `${m}:${String(Math.floor(r)).padStart(2, '0')}`;
+  return `${sign}${m}:${String(Math.floor(r)).padStart(2, '0')}`;
 }
 
 function shouldIgnoreShortcut(target: EventTarget | null): boolean {
@@ -106,7 +110,6 @@ export function ClickApprovalView({
   const [viewWindow, setViewWindow] = useState<ViewWindow>({ startSec: 0, endSec: 60 });
   const [undoStack, setUndoStack] = useState<readonly BeatMapV1[]>([]);
   const [activePreset, setActivePreset] = useState<AuditionPreset>('drumless');
-  const [countInBars, setCountInBars] = useState<0 | 1 | 2>(1);
   const [tapTimestamps, setTapTimestamps] = useState<readonly number[]>([]);
   const [toast, setToast] = useState<{ readonly text: string; readonly isError?: boolean } | null>(
     null,
@@ -160,7 +163,7 @@ export function ClickApprovalView({
         setLastSolveMs(bm.solveTimeMs ?? null);
         setViewWindow({ startSec: 0, endSec: Math.max(1, bm.durationSec) });
         setFineTuneOpen(hasWarningFlags(bm.flaggedRegions));
-        setCountInBars(bm.solverKnobs.defaultClickStyle.countInBars);
+        clockRef.current.setCountInBars(bm.solverKnobs.defaultClickStyle.countInBars);
         setActivePreset(stemPaths.noDrumsPath ? 'drumless' : 'orig');
 
         loadedTrackIdRef.current = trackId;
@@ -350,7 +353,7 @@ export function ClickApprovalView({
             ...beatMap.solverKnobs,
             defaultClickStyle: {
               accentDownbeat: clockRef.current.accentDownbeat,
-              countInBars,
+              countInBars: clockRef.current.countInBars,
               muteInFlaggedSilence: clockRef.current.muteInFlaggedSilence,
               volume: clockRef.current.stemMix.click,
             },
@@ -374,7 +377,7 @@ export function ClickApprovalView({
         setIsSaving(false);
       }
     },
-    [beatMap, countInBars, isSaving, library, onApprovedAndPractice, showToast],
+    [beatMap, isSaving, library, onApprovedAndPractice, showToast],
   );
 
   const visibleFlags = useMemo(() => {
@@ -551,6 +554,37 @@ export function ClickApprovalView({
     [beatMap, runResolve],
   );
 
+  const handleSetBeatDownbeat = useCallback(
+    (beatIndex: number, timeSec: number, mode: 'replace' | 'add') => {
+      if (!beatMap) return;
+      const anchors = setBeatAsDownbeatAnchor(beatMap.anchors, timeSec, beatIndex, mode);
+      if (!clockRef.current.accentDownbeat) {
+        clockRef.current.setAccentDownbeat(true);
+      }
+      const label =
+        mode === 'replace'
+          ? `Set Beat 1 at ${formatTime(timeSec, true)} (propagated)`
+          : `Reset Beat 1 from ${formatTime(timeSec, true)}`;
+      void runResolve({ anchors, downbeatPhaseOffset: 0 }, label);
+    },
+    [beatMap, runResolve],
+  );
+
+  const findNearestBeatToPlayhead = useCallback(() => {
+    if (!beatMap || beatMap.beats.length === 0) return null;
+    const t = clockRef.current.trackTimeSec;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < beatMap.beats.length; i += 1) {
+      const d = Math.abs(beatMap.beats[i]!.timeSec - t);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return { beatIndex: bestIdx, timeSec: beatMap.beats[bestIdx]!.timeSec };
+  }, [beatMap]);
+
   const handleAddUserFlag = useCallback(() => {
     if (!beatMap) return;
     const startSec =
@@ -625,6 +659,12 @@ export function ClickApprovalView({
       } else if (k === 'p') {
         ev.preventDefault();
         handleToggleAnchor(clockRef.current.trackTimeSec);
+      } else if (k === '1') {
+        const nearest = findNearestBeatToPlayhead();
+        if (nearest) {
+          ev.preventDefault();
+          handleSetBeatDownbeat(nearest.beatIndex, nearest.timeSec, 'replace');
+        }
       } else if (ev.key === '[' || ev.key === ']') {
         if (visibleFlags.length === 0) return;
         ev.preventDefault();
@@ -633,7 +673,15 @@ export function ClickApprovalView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleToggleAnchor, handleToggleLoop, handleUndo, stepFlag, visibleFlags.length]);
+  }, [
+    findNearestBeatToPlayhead,
+    handleSetBeatDownbeat,
+    handleToggleAnchor,
+    handleToggleLoop,
+    handleUndo,
+    stepFlag,
+    visibleFlags.length,
+  ]);
 
   const handlePreset = (preset: AuditionPreset) => {
     setActivePreset(preset);
@@ -920,10 +968,38 @@ export function ClickApprovalView({
                     >
                       {METER_OPTIONS.map((m) => (
                         <option key={String(m)} value={String(m)}>
-                          {m === 'auto' ? `Auto (${beatMap.downbeatInfo.meter}/4)` : `${m}/4`}
+                          {formatMeterOptionLabel(m, beatMap.downbeatInfo.meter)}
                         </option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      disabled={isResolving}
+                      title="Mark nearest beat to playhead as Beat 1 and propagate across the whole song"
+                      onClick={() => {
+                        const nearest = findNearestBeatToPlayhead();
+                        if (nearest) {
+                          handleSetBeatDownbeat(nearest.beatIndex, nearest.timeSec, 'replace');
+                        }
+                      }}
+                      className={`${styles.btn} ${styles.btnSmall}`}
+                    >
+                      Set Beat 1 at Playhead
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isResolving}
+                      title="Restart bar numbering at the beat nearest playhead (keeps earlier Beat 1 markers)"
+                      onClick={() => {
+                        const nearest = findNearestBeatToPlayhead();
+                        if (nearest) {
+                          handleSetBeatDownbeat(nearest.beatIndex, nearest.timeSec, 'add');
+                        }
+                      }}
+                      className={`${styles.btn} ${styles.btnSmall}`}
+                    >
+                      Reset Beat 1 Here
+                    </button>
                     <button
                       type="button"
                       disabled={isResolving}
@@ -983,8 +1059,8 @@ export function ClickApprovalView({
                     <span className={styles.mutedLabel}>Count-in</span>
                     <select
                       aria-label="Count-in bars"
-                      value={countInBars}
-                      onChange={(e) => setCountInBars(Number(e.target.value) as 0 | 1 | 2)}
+                      value={clock.countInBars}
+                      onChange={(e) => clock.setCountInBars(Number(e.target.value) as 0 | 1 | 2)}
                       className={styles.select}
                     >
                       <option value={0}>0 bars</option>
@@ -1383,6 +1459,7 @@ export function ClickApprovalView({
             onSeek={(t) => clock.seek(t)}
             onSetLoopRange={handleSetLoopRange}
             onMoveBeat={handleMoveBeat}
+            onSetBeatDownbeat={handleSetBeatDownbeat}
             onToggleAnchor={handleToggleAnchor}
             onDeleteAnchor={handleDeleteAnchor}
             onChangeViewWindow={setViewWindow}
@@ -1417,8 +1494,10 @@ export function ClickApprovalView({
                 Loop Range mode (or Shift+Drag in Seek mode) to set a loop · Drag loop edge tabs to
                 resize (updates the selected flag&apos;s bounds too) · In Edit Beats mode, drag any
                 beat line left/right to shift &amp; recompute everything after it (or drag green
-                anchor diamonds in any mode) · Scroll or pinch to zoom · Double-click to pin/unpin ·
-                Right-click pin to delete
+                anchor diamonds in any mode) · Right-click a beat line to <strong>Set as Beat 1</strong>{' '}
+                (or press <kbd className={styles.kbd}>1</kbd> at the playhead) or{' '}
+                <strong>Reset Beat 1 from here</strong> · Scroll or pinch to zoom · Double-click to
+                pin/unpin
               </span>
             </div>
           )}
@@ -1428,8 +1507,8 @@ export function ClickApprovalView({
               {toolMode === 'loop'
                 ? 'Loop Range: drag across waveform to set a loop · Drag loop edges to resize (syncs selected flag) · Drag overview bar to pan'
                 : toolMode === 'pin'
-                  ? 'Edit Beats: drag any beat line left/right to shift everything after it · Click to pin/unpin · Scroll to zoom'
-                  : 'Seek: click to seek · Drag to pan · Shift+Drag to loop · Drag green diamonds to shift beats · Double-click to pin'}
+                  ? 'Edit Beats: drag any beat line left/right to shift everything after it · Right-click to set Beat 1 · Scroll to zoom'
+                  : 'Seek: click to seek · Drag to pan · Shift+Drag to loop · Right-click beat to set Beat 1 · Double-click to pin'}
             </span>
             <div className={styles.monoStats}>
               <span>Pins: {beatMap.anchors.length}</span>
@@ -1437,7 +1516,11 @@ export function ClickApprovalView({
               {lastSolveMs !== null && isDirty && (
                 <span>Resolved in {lastSolveMs.toFixed(1)} ms</span>
               )}
-              <span>{formatTime(clock.trackTimeSec, true)}</span>
+              <span>
+                {clock.trackTimeSec < -0.05
+                  ? `Count-in ${formatTime(clock.trackTimeSec, true)}`
+                  : formatTime(clock.trackTimeSec, true)}
+              </span>
             </div>
           </div>
         </div>

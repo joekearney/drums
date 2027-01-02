@@ -1,4 +1,4 @@
-import { BeatMapTimeline, clampPlaybackRate } from './beatMapTimeline';
+import { BeatMapTimeline, clampPlaybackRate, computeCountInStartSec } from './beatMapTimeline';
 import type { BeatMapV1 } from './beatMapTypes';
 import { DEFAULT_TIME_SIGNATURE, computeAutoLatencyMs } from './beatTimeline';
 import type {
@@ -110,6 +110,7 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
   private subdivision: ClickSubdivision;
   private accentDownbeat: boolean;
   private muteInFlaggedSilence: boolean;
+  private countInBars: 0 | 1 | 2 = 0;
   private volume: number;
   private muted: boolean;
   private manualOffsetMs: number;
@@ -154,6 +155,7 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
     this.buffers = buffers ?? {};
     this.mediaUrls = mediaUrls ?? {};
     this.anchorTrackSec = 0;
+    this.countInBars = beatMap.solverKnobs.defaultClickStyle.countInBars;
     this.lastBpm = beatMap.gridInfo.medianBpm || 120;
     this.notifyState();
   }
@@ -198,13 +200,15 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
     }
     this.refreshAutoLatency(ctx);
 
+    const startSec = computeCountInStartSec(this.timeline, this.anchorTrackSec, this.countInBars);
     const startAudioTimeSec = ctx.currentTime + START_LEAD_SEC;
+    this.anchorTrackSec = startSec;
     this.anchorAudioTimeSec = startAudioTimeSec;
     this.anchorPerfMs = this.audioTimeToAudiblePerfMs(ctx, startAudioTimeSec);
-    this.nextBeatIndex = Math.ceil(this.timeline.getBeatAtTimeSec(this.anchorTrackSec));
+    this.nextBeatIndex = Math.ceil(this.timeline.getBeatAtTimeSec(startSec) - 1e-6);
     this.isRunning = true;
 
-    this.startStemNodes(ctx, startAudioTimeSec, this.anchorTrackSec);
+    this.startStemNodes(ctx, startAudioTimeSec, startSec);
     this.scheduleAhead(ctx);
     this.schedulerTimer = setInterval(() => {
       if (!this.isRunning || !this.ctx) return;
@@ -218,7 +222,7 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
     if (!this.isRunning) {
       return;
     }
-    this.anchorTrackSec = this.getTrackTimeSec();
+    this.anchorTrackSec = Math.max(0, this.getTrackTimeSec());
     this.isRunning = false;
     if (this.schedulerTimer !== null) {
       clearInterval(this.schedulerTimer);
@@ -315,6 +319,11 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
 
   setMuteInFlaggedSilence(enabled: boolean): void {
     this.muteInFlaggedSilence = enabled;
+    this.notifyState();
+  }
+
+  setCountInBars(bars: 0 | 1 | 2): void {
+    this.countInBars = bars;
     this.notifyState();
   }
 
@@ -549,7 +558,9 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
       gain.gain.setValueAtTime(gainVal, startAudioTimeSec);
       source.connect(gain);
       gain.connect(ctx.destination);
-      const delayMs = Math.max(0, (startAudioTimeSec - ctx.currentTime) * 1000);
+      const preRollMs =
+        startTrackSec < 0 ? (Math.abs(startTrackSec) / this.playbackRate) * 1000 : 0;
+      const delayMs = Math.max(0, (startAudioTimeSec - ctx.currentTime) * 1000) + preRollMs;
       if (delayMs <= 2) {
         void el.play().catch(() => {});
       } else {
@@ -656,7 +667,8 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
       if (audioTimeSec >= ctx.currentTime - 0.01) {
         const accent = tl.getAccentForBeatIndex(bIdx, 0);
         const effVol = Math.max(0, Math.min(1, this.volume * this.stemMix.click));
-        const inSilence = this.muteInFlaggedSilence && this.isInFlaggedSilence(bTrackSec);
+        const inSilence =
+          bTrackSec >= 0 && this.muteInFlaggedSilence && this.isInFlaggedSilence(bTrackSec);
         if (!this.muted && effVol > 0 && !inSilence) {
           this.scheduleClickSound(ctx, Math.max(ctx.currentTime, audioTimeSec), accent, effVol);
         }

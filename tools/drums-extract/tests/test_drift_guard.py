@@ -361,3 +361,52 @@ def test_drag_beat_constant_grid_shifts_tail_rigidly() -> None:
     assert max_j < 0.01
     min_len = min(old_times[20:].size, new_times[20:].size)
     assert np.allclose(new_times[20 : 20 + min_len] - old_times[20 : 20 + min_len], 0.18, atol=1e-6)
+
+
+def test_downbeat_anchor_propagates_beat1_without_disturbing_timing() -> None:
+    period = 0.5  # 120 BPM
+    beat_times = [1.0 + i * period for i in range(24)]
+    beat_l, db_l = _synth_logits(beat_times, beat_times[-1] + 2.0, meter=4, downbeat_phase=0)
+    bm = solve_drift_guard(beat_l, db_l, track_id="trk-db1", meter_override=4)
+    old_times = np.array([b["timeSec"] for b in bm["beats"]])
+
+    # Mark beat 6 as Beat 1 -> should propagate downbeats to 2, 6, 10, 14, 18, 22.
+    resolved = resolve_with_anchors(
+        bm,
+        beat_l,
+        db_l,
+        [{"timeSec": float(old_times[6]), "beatIndex": 6, "isDownbeat": True}],
+        fps=DEFAULT_FPS,
+        meter_override=4,
+        downbeat_phase_offset=0,
+    )
+    new_times = np.array([b["timeSec"] for b in resolved["beats"]])
+    assert np.allclose(new_times, old_times, atol=1e-9)
+    db_indices = [i for i, b in enumerate(resolved["beats"]) if b["isDownbeat"]]
+    assert db_indices == list(range(2, len(resolved["beats"]), 4))
+
+
+def test_mid_song_downbeat_anchor_resets_bar_after_short_bar() -> None:
+    period = 0.5  # 120 BPM
+    beat_times = [1.0 + i * period for i in range(24)]
+    beat_l, db_l = _synth_logits(beat_times, beat_times[-1] + 2.0, meter=4, downbeat_phase=0)
+    bm = solve_drift_guard(beat_l, db_l, track_id="trk-db-reset", meter_override=4)
+    old_times = np.array([b["timeSec"] for b in bm["beats"]])
+
+    # Mark beat 4 AND beat 10 as Beat 1 -> beats 8-9 become a 2-beat bar, then 10, 14, 18, 22.
+    resolved = resolve_with_anchors(
+        bm,
+        beat_l,
+        db_l,
+        [
+            {"timeSec": float(old_times[4]), "beatIndex": 4, "isDownbeat": True},
+            {"timeSec": float(old_times[10]), "beatIndex": 10, "isDownbeat": True},
+        ],
+        fps=DEFAULT_FPS,
+        meter_override=4,
+        downbeat_phase_offset=0,
+    )
+    new_times = np.array([b["timeSec"] for b in resolved["beats"]])
+    assert np.allclose(new_times, old_times, atol=1e-9)
+    db_indices = [i for i, b in enumerate(resolved["beats"]) if b["isDownbeat"]]
+    assert db_indices == [0, 4, 8] + list(range(10, len(resolved["beats"]), 4))

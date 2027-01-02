@@ -5,6 +5,7 @@ import type {
   BeatMapFlagReviewStatus,
   BeatMapFlagSeverity,
   BeatMapFlaggedRegion,
+  BeatMapMeterOverride,
 } from '../core/clock';
 
 export type AuditionPreset = 'orig' | 'drumless' | 'drums';
@@ -88,6 +89,48 @@ export function formatFlagKindLabel(kind: BeatMapFlagKind): string {
     case 'user_note':
       return 'Custom flag';
   }
+}
+
+/**
+ * Format a numeric meter value using `/8` for compound/odd eighth-note meters (`6, 7, 12`).
+ */
+export function formatMeterLabel(meter: number): string {
+  const safe = Math.max(1, Math.round(meter));
+  return safe === 6 || safe === 7 || safe === 12 ? `${safe}/8` : `${safe}/4`;
+}
+
+/**
+ * Format a `BeatMapMeterOverride` option label for the Meter dropdown.
+ */
+export function formatMeterOptionLabel(
+  meter: BeatMapMeterOverride,
+  detectedMeter: number,
+): string {
+  return meter === 'auto' ? `Auto (${formatMeterLabel(detectedMeter)})` : formatMeterLabel(meter);
+}
+
+/**
+ * Mark a beat as Beat 1 (`isDownbeat: true`).
+ * - `'replace'`: clears prior downbeat markers so the new Beat 1 propagates globally.
+ * - `'add'`: keeps prior downbeat markers to introduce a mid-song Beat 1 reset.
+ */
+export function setBeatAsDownbeatAnchor(
+  anchors: readonly BeatMapAnchor[],
+  timeSec: number,
+  beatIndex: number,
+  mode: 'replace' | 'add',
+  toleranceSec = 0.2,
+): readonly BeatMapAnchor[] {
+  const rounded = Math.round(Math.max(0, timeSec) * 10000) / 10000;
+  const filtered = anchors.filter((a) => {
+    if (mode === 'replace' && a.isDownbeat === true) return false;
+    if (a.beatIndex !== undefined && a.beatIndex === beatIndex) return false;
+    if (Math.abs(a.timeSec - rounded) <= toleranceSec) return false;
+    return true;
+  });
+  return [...filtered, { timeSec: rounded, beatIndex, isDownbeat: true }].sort(
+    (a, b) => a.timeSec - b.timeSec,
+  );
 }
 
 /**

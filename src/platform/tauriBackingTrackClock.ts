@@ -2,6 +2,7 @@ import {
   BeatMapTimeline,
   DEFAULT_TIME_SIGNATURE,
   clampPlaybackRate,
+  computeCountInStartSec,
   type AudioClockOptions,
   type AudioTestToneBus,
   type BackingTrackClock,
@@ -99,6 +100,7 @@ export class TauriBackingTrackClock implements BackingTrackClock {
   private subdivision: ClickSubdivision = 1;
   private accentDownbeat = false;
   private muteInFlaggedSilence = true;
+  private countInBars: 0 | 1 | 2 = 0;
   private volume: number;
   private muted: boolean;
   private manualOffsetMs: number;
@@ -165,6 +167,7 @@ export class TauriBackingTrackClock implements BackingTrackClock {
       click: req.stemMix?.click ?? this.stemMix.click,
     };
     this.anchorTrackSec = req.startTrackSec ?? 0;
+    this.countInBars = req.beatMap.solverKnobs.defaultClickStyle.countInBars;
     this.timeline = new BeatMapTimeline(req.beatMap, this.playbackRate);
     this.lastBpm = req.beatMap.gridInfo.medianBpm || 120;
 
@@ -213,6 +216,11 @@ export class TauriBackingTrackClock implements BackingTrackClock {
     if (this.subscribedPromise) {
       await this.subscribedPromise;
     }
+    const startSec = computeCountInStartSec(this.timeline, this.anchorTrackSec, this.countInBars);
+    if (Math.abs(startSec - this.anchorTrackSec) > 1e-6) {
+      this.anchorTrackSec = startSec;
+      await this.ipc.invoke('backing_seek', { trackTimeSec: startSec }).catch(() => {});
+    }
     const res = await this.ipc.invoke<NativeBackingStartResultDto>('backing_start');
     if (this.disposed) return;
     if (res && typeof res.startEngineMs === 'number') {
@@ -231,9 +239,10 @@ export class TauriBackingTrackClock implements BackingTrackClock {
     if (!this.isRunning) {
       return;
     }
-    this.anchorTrackSec = this.getTrackTimeSec();
+    this.anchorTrackSec = Math.max(0, this.getTrackTimeSec());
     this.isRunning = false;
     void this.ipc.invoke('backing_stop').catch(() => {});
+    void this.ipc.invoke('backing_seek', { trackTimeSec: this.anchorTrackSec }).catch(() => {});
     this.notifyState();
   }
 
@@ -299,6 +308,11 @@ export class TauriBackingTrackClock implements BackingTrackClock {
   setMuteInFlaggedSilence(enabled: boolean): void {
     this.muteInFlaggedSilence = enabled;
     this.pushClickStyle();
+    this.notifyState();
+  }
+
+  setCountInBars(bars: 0 | 1 | 2): void {
+    this.countInBars = bars;
     this.notifyState();
   }
 

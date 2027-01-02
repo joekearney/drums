@@ -12,10 +12,11 @@ function formatEta(sec: number | null): string {
 }
 
 function formatTrackTime(sec: number): string {
-  const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
+  const isNeg = Number.isFinite(sec) && sec < -0.05;
+  const safe = Math.max(0, Number.isFinite(sec) ? Math.abs(sec) : 0);
   const m = Math.floor(safe / 60);
   const s = Math.floor(safe % 60);
-  return `${m}:${String(s).padStart(2, '0')}`;
+  return `${isNeg ? '-' : ''}${m}:${String(s).padStart(2, '0')}`;
 }
 
 export interface ClockControlBarProps {
@@ -754,6 +755,18 @@ export function ClockControlBar({
                   onChange={(e) => clock.setAccentDownbeat(e.target.checked)}
                 />
                 <span>Accent Beat 1</span>
+              </label>
+              <label className={styles.accentCheckLabel}>
+                <span>Count-in</span>
+                <select
+                  aria-label="Count-in bars"
+                  value={clock.countInBars}
+                  onChange={(e) => clock.setCountInBars(Number(e.target.value) as 0 | 1 | 2)}
+                >
+                  <option value={0}>0</option>
+                  <option value={1}>1 bar</option>
+                  <option value={2}>2 bars</option>
+                </select>
               </label>
             </div>
           )}

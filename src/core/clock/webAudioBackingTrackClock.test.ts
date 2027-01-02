@@ -96,4 +96,71 @@ describe('WebAudioBackingTrackClock', () => {
     clock.setMuteInFlaggedSilence(false);
     clock.dispose();
   });
+
+  it('starts at negative pre-roll time and schedules count-in clicks when countInBars = 1', async () => {
+    const scheduledOscTimes: number[] = [];
+    const fakeCtx = {
+      currentTime: 10.0,
+      state: 'running',
+      destination: {},
+      baseLatency: 0,
+      outputLatency: 0,
+      resume: async () => {},
+      close: async () => {},
+      createOscillator: () => {
+        const osc = {
+          type: 'triangle',
+          frequency: {
+            setValueAtTime: () => {},
+            exponentialRampToValueAtTime: () => {},
+          },
+          connect: () => {},
+          start: (t: number) => {
+            scheduledOscTimes.push(t);
+          },
+          stop: () => {},
+          disconnect: () => {},
+        };
+        return osc;
+      },
+      createGain: () => ({
+        gain: {
+          setValueAtTime: () => {},
+          linearRampToValueAtTime: () => {},
+          exponentialRampToValueAtTime: () => {},
+        },
+        connect: () => {},
+        disconnect: () => {},
+      }),
+      getOutputTimestamp: () => ({ contextTime: 10.0, performanceTime: 0 }),
+    };
+
+    const g = globalThis as unknown as { AudioContext?: unknown };
+    const origCtx = g.AudioContext;
+    g.AudioContext = function FakeAudioContext() {
+      return fakeCtx;
+    };
+    try {
+      const bm = makeBeatMap();
+      const clock = new WebAudioBackingTrackClock();
+      clock.loadBeatMap(bm);
+      clock.setCountInBars(1);
+      clock.seek(0.5); // beat 0 @ 120 BPM; 1 bar (4 beats) = 2.0 s pre-roll -> -1.5 s.
+      await clock.start();
+
+      expect(clock.getTrackTimeSec()).toBeCloseTo(-1.5, 4);
+      expect(scheduledOscTimes.length).toBeGreaterThan(0);
+
+      clock.stop();
+      // Stopped playhead clamps to >= 0.0 s.
+      expect(clock.getTrackTimeSec()).toBe(0);
+      clock.dispose();
+    } finally {
+      if (origCtx === undefined) {
+        delete g.AudioContext;
+      } else {
+        g.AudioContext = origCtx;
+      }
+    }
+  });
 });

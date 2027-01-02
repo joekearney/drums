@@ -12,6 +12,25 @@ export function clampPlaybackRate(rate: number): number {
   return Math.max(MIN_PLAYBACK_RATE, Math.min(MAX_PLAYBACK_RATE, Math.round(rate * 1000) / 1000));
 }
 
+/**
+ * Compute the unscaled track start time (possibly negative) so playback begins
+ * `countInBars` bars before `targetTrackSec`.
+ */
+export function computeCountInStartSec(
+  timeline: BeatMapTimeline,
+  targetTrackSec: number,
+  countInBars: 0 | 1 | 2,
+): number {
+  const safeTarget = Math.max(0, Number.isFinite(targetTrackSec) ? targetTrackSec : 0);
+  if (countInBars <= 0) {
+    return safeTarget;
+  }
+  const targetBeat = timeline.getBeatAtTimeSec(safeTarget);
+  const barIdx = timeline.getBarIndexForBeat(targetBeat);
+  const beatsInBar = Math.max(1, timeline.getBeatsInBar(barIdx));
+  return timeline.getTimeSecForBeat(targetBeat - countInBars * beatsInBar);
+}
+
 function toSafeTimeSignature(numerator: number, denominator: 4 | 8): TimeSignature {
   const safeNum: 3 | 4 | 5 | 6 =
     numerator === 3 || numerator === 4 || numerator === 5 || numerator === 6 ? numerator : 4;

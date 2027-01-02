@@ -94,6 +94,7 @@ export interface ClockControllerState extends ClockState {
   readonly loopRange: BackingTrackLoopRange | null;
   readonly stemMix: BackingTrackStemMix;
   readonly muteInFlaggedSilence: boolean;
+  readonly countInBars: 0 | 1 | 2;
   readonly lastBeatEvent: BeatEvent | null;
   readonly audioOutputs: readonly AudioOutputDeviceInfo[];
   readonly sinkError: string | null;
@@ -130,6 +131,7 @@ export interface ClockControllerState extends ClockState {
   readonly setLoop: (loop: BackingTrackLoopRange | null) => void;
   readonly setStemMix: (mix: Partial<BackingTrackStemMix>) => void;
   readonly setMuteInFlaggedSilence: (enabled: boolean) => void;
+  readonly setCountInBars: (bars: 0 | 1 | 2) => void;
   readonly getPerfTimeForBeat: (beatPosition: number) => number | null;
   readonly getBeatAtTimestamp: (tsMs: number) => BeatSnapshot;
   readonly getDiagnostics: () => ClockDiagnostics;
@@ -183,6 +185,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
   const [loopRange, setLoopRangeState] = useState<BackingTrackLoopRange | null>(null);
   const [stemMix, setStemMixState] = useState<BackingTrackStemMix>(DEFAULT_STEM_MIX);
   const [muteInFlaggedSilence, setMuteInFlaggedSilenceState] = useState<boolean>(true);
+  const [countInBars, setCountInBarsState] = useState<0 | 1 | 2>(1);
   const activeTrackRef = useRef<ActiveBackingTrack | null>(null);
   activeTrackRef.current = activeTrack;
   const playbackRateRef = useRef(playbackRate);
@@ -191,6 +194,8 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
   stemMixRef.current = stemMix;
   const muteSilenceRef = useRef(muteInFlaggedSilence);
   muteSilenceRef.current = muteInFlaggedSilence;
+  const countInBarsRef = useRef<0 | 1 | 2>(countInBars);
+  countInBarsRef.current = countInBars;
   const prevNonBackingModeRef = useRef<ClockMode>(initialPersistedMode);
 
   const backingTimeline = useMemo(() => {
@@ -261,6 +266,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
       backing.setPlaybackRate(playbackRateRef.current);
       backing.setStemMix(stemMixRef.current);
       backing.setMuteInFlaggedSilence?.(muteSilenceRef.current);
+      backing.setCountInBars?.(countInBarsRef.current);
       let unsubLoadProgress: (() => void) | null = null;
       if (backing.onLoadProgress) {
         unsubLoadProgress = backing.onLoadProgress((p) => {
@@ -531,9 +537,11 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
       activeTrackRef.current = track;
       stemMixRef.current = nextMix;
       muteSilenceRef.current = track.beatMap.solverKnobs.defaultClickStyle.muteInFlaggedSilence;
+      countInBarsRef.current = track.beatMap.solverKnobs.defaultClickStyle.countInBars;
       setActiveTrack(track);
       setStemMixState(nextMix);
       setMuteInFlaggedSilenceState(muteSilenceRef.current);
+      setCountInBarsState(countInBarsRef.current);
       setLoopRangeState(null);
       setTrackTimeSec(0);
 
@@ -548,6 +556,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
       c.setPlaybackRate(playbackRateRef.current);
       c.setStemMix(nextMix);
       c.setMuteInFlaggedSilence?.(muteSilenceRef.current);
+      c.setCountInBars?.(countInBarsRef.current);
       c.setAccentDownbeat(track.beatMap.solverKnobs.defaultClickStyle.accentDownbeat);
       if (c.loadTrack) {
         setBackingLoadProgress({
@@ -656,6 +665,15 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     const c = clockRef.current as BackingClockAdapter | null;
     if (c?.setMuteInFlaggedSilence) {
       c.setMuteInFlaggedSilence(enabled);
+    }
+  }, []);
+
+  const setCountInBars = useCallback((bars: 0 | 1 | 2) => {
+    countInBarsRef.current = bars;
+    setCountInBarsState(bars);
+    const c = clockRef.current as BackingClockAdapter | null;
+    if (c?.setCountInBars) {
+      c.setCountInBars(bars);
     }
   }, []);
 
@@ -860,6 +878,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     loopRange,
     stemMix,
     muteInFlaggedSilence,
+    countInBars,
     lastBeatEvent,
     audioOutputs,
     sinkError,
@@ -890,6 +909,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     setLoop,
     setStemMix,
     setMuteInFlaggedSilence,
+    setCountInBars,
     getPerfTimeForBeat,
     getBeatAtTimestamp,
     getDiagnostics,

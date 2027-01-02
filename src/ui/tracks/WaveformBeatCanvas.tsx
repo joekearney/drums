@@ -30,6 +30,7 @@ export interface WaveformBeatCanvasProps {
   readonly onSeek: (timeSec: number) => void;
   readonly onSetLoopRange: (startSec: number, endSec: number, reason: 'create' | 'resize') => void;
   readonly onMoveBeat: (beatIndex: number, origTimeSec: number, newTimeSec: number) => void;
+  readonly onSetBeatDownbeat: (beatIndex: number, timeSec: number, mode: 'replace' | 'add') => void;
   readonly onToggleAnchor: (timeSec: number) => void;
   readonly onDeleteAnchor: (timeSec: number) => void;
   readonly onChangeViewWindow: (next: ViewWindow) => void;
@@ -117,6 +118,16 @@ function computeBeatStep(span: number, medBpm: number, toolMode: WaveformToolMod
   return visibleBeats > 260 ? 16 : visibleBeats > 120 ? 8 : visibleBeats > 55 ? 4 : 1;
 }
 
+interface ContextMenuState {
+  readonly xPx: number;
+  readonly yPx: number;
+  readonly beatIndex: number;
+  readonly timeSec: number;
+  readonly hasAnchor: boolean;
+}
+
+const CONTEXT_MENU_HIT_PX = 10;
+
 interface OverviewDragSession {
   readonly pointerId: number;
   readonly startClientX: number;
@@ -167,6 +178,7 @@ export function WaveformBeatCanvas({
   onSeek,
   onSetLoopRange,
   onMoveBeat,
+  onSetBeatDownbeat,
   onToggleAnchor,
   onDeleteAnchor,
   onChangeViewWindow,
@@ -182,8 +194,26 @@ export function WaveformBeatCanvas({
   const [draftLoop, setDraftLoop] = useState<DraftLoop | null>(null);
   const [draftBeatDrag, setDraftBeatDrag] = useState<DraftBeatDrag | null>(null);
   const [hoveredBeatIdx, setHoveredBeatIdx] = useState<number | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [hoverCursor, setHoverCursor] = useState<DragCursor>(() => defaultCursorForMode(toolMode));
   const [isOverviewDragging, setIsOverviewDragging] = useState(false);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setContextMenu(null);
+    };
+    const onPointerDown = (ev: PointerEvent) => {
+      if (ev.target instanceof Element && ev.target.closest('[data-beat-context-menu]')) return;
+      setContextMenu(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [contextMenu]);
 
   // Keep latest values in a ref for the non-passive native wheel listener.
   const latestRef = useRef({
@@ -681,25 +711,34 @@ export function WaveformBeatCanvas({
       }
       ctx.restore();
 
-      // Pinned anchor diamonds.
+      // Pinned anchor diamonds (amber + "1" for explicit downbeat markers, green for timing pins).
       ctx.save();
       for (const anchor of beatMap.anchors) {
         if (anchor.timeSec < viewWindow.startSec || anchor.timeSec > viewWindow.endSec) continue;
         const x = xForTime(anchor.timeSec);
-        ctx.strokeStyle = success;
-        ctx.lineWidth = 1.5;
+        const isDb = anchor.isDownbeat === true;
+        const color = isDb ? warning : success;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = isDb ? 2 : 1.5;
         ctx.beginPath();
         ctx.moveTo(x, WAVE_TOP);
         ctx.lineTo(x, WAVE_TOP + waveH);
         ctx.stroke();
-        ctx.fillStyle = success;
+        ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.moveTo(x, WAVE_TOP - 5);
-        ctx.lineTo(x + 5, WAVE_TOP + 1);
-        ctx.lineTo(x, WAVE_TOP + 7);
-        ctx.lineTo(x - 5, WAVE_TOP + 1);
+        ctx.moveTo(x, WAVE_TOP - 6);
+        ctx.lineTo(x + 6, WAVE_TOP + 1);
+        ctx.lineTo(x, WAVE_TOP + 8);
+        ctx.lineTo(x - 6, WAVE_TOP + 1);
         ctx.closePath();
         ctx.fill();
+        if (isDb) {
+          ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.fillStyle = surface;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('1', x, WAVE_TOP + 1);
+        }
       }
       ctx.restore();
 
@@ -1112,9 +1151,104 @@ export function WaveformBeatCanvas({
         onDoubleClick={handleDoubleClick}
         onContextMenu={(ev) => {
           ev.preventDefault();
-          onDeleteAnchor(timeFromClientX(ev.clientX));
+          const canvas = canvasRef.current;
+          const beats = beatMap.beats;
+          if (!canvas || beats.length === 0) {
+            onDeleteAnchor(timeFromClientX(ev.clientX));
+            return;
+          }
+          const rect = canvas.getBoundingClientRect();
+          const plotW = Math.max(1, rect.width - PAD_X * 2);
+          const span = Math.max(0.5, viewWindow.endSec - viewWindow.startSec);
+          const relX = ev.clientX - rect.left;
+          const relY = ev.clientY - rect.top;
+          const xForTime = (t: number) => PAD_X + ((t - viewWindow.startSec) / span) * plotW;
+
+          let bestIdx = -1;
+          let bestDist = Infinity;
+          for (let i = 0; i < beats.length; i += 1) {
+            const b = beats[i]!;
+            if (b.timeSec < viewWindow.startSec || b.timeSec > viewWindow.endSec) continue;
+            const d = Math.abs(relX - xForTime(b.timeSec));
+            if (d <= CONTEXT_MENU_HIT_PX && d < bestDist) {
+              bestDist = d;
+              bestIdx = i;
+            }
+          }
+          if (bestIdx < 0 && toolMode === 'pin') {
+            const clickT = timeFromClientX(ev.clientX);
+            let nearestDelta = Infinity;
+            for (let i = 0; i < beats.length; i += 1) {
+              const dt = Math.abs(beats[i]!.timeSec - clickT);
+              if (dt < nearestDelta) {
+                nearestDelta = dt;
+                bestIdx = i;
+              }
+            }
+          }
+          if (bestIdx >= 0) {
+            const targetBeat = beats[bestIdx]!;
+            const tol = Math.max(0.8, span * 0.02);
+            const hasAnchor = beatMap.anchors.some(
+              (a) => Math.abs(a.timeSec - targetBeat.timeSec) <= tol,
+            );
+            setContextMenu({
+              xPx: Math.max(8, Math.min(rect.width - 208, relX)),
+              yPx: Math.max(8, Math.min(CANVAS_HEIGHT - 108, relY)),
+              beatIndex: bestIdx,
+              timeSec: targetBeat.timeSec,
+              hasAnchor,
+            });
+          } else {
+            onDeleteAnchor(timeFromClientX(ev.clientX));
+          }
         }}
       />
+
+      {contextMenu && (
+        <div
+          data-beat-context-menu=""
+          role="menu"
+          className={styles.contextMenu}
+          style={{ left: `${contextMenu.xPx}px`, top: `${contextMenu.yPx}px` }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.contextMenuItem}
+            onClick={() => {
+              onSetBeatDownbeat(contextMenu.beatIndex, contextMenu.timeSec, 'replace');
+              setContextMenu(null);
+            }}
+          >
+            Set as Beat 1 (propagate)
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.contextMenuItem}
+            onClick={() => {
+              onSetBeatDownbeat(contextMenu.beatIndex, contextMenu.timeSec, 'add');
+              setContextMenu(null);
+            }}
+          >
+            Reset Beat 1 from here
+          </button>
+          {contextMenu.hasAnchor && (
+            <button
+              type="button"
+              role="menuitem"
+              className={`${styles.contextMenuItem} ${styles.contextMenuDanger}`}
+              onClick={() => {
+                onDeleteAnchor(contextMenu.timeSec);
+                setContextMenu(null);
+              }}
+            >
+              Delete pin
+            </button>
+          )}
+        </div>
+      )}
 
       <div
         ref={overviewRef}

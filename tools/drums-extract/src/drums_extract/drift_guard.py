@@ -669,6 +669,27 @@ def _classify_and_fit_grid(
     }
 
 
+def _extract_downbeat_anchor_indices(
+    anchors: list[dict[str, Any]] | None,
+    times: np.ndarray,
+    *,
+    max_dist_sec: float = 0.15,
+) -> list[int]:
+    if not anchors or times.size == 0:
+        return []
+    indices: set[int] = set()
+    for a in anchors:
+        if not bool(a.get("isDownbeat")):
+            continue
+        at = float(a.get("timeSec", -1.0))
+        if at < 0.0:
+            continue
+        nearest = int(np.argmin(np.abs(times - at)))
+        if abs(float(times[nearest]) - at) <= max_dist_sec:
+            indices.add(nearest)
+    return sorted(indices)
+
+
 def _score_meter_and_downbeats(
     times: np.ndarray,
     db_p: np.ndarray,
@@ -676,6 +697,7 @@ def _score_meter_and_downbeats(
     *,
     meter_override: str | int = "auto",
     downbeat_phase_offset: int = 0,
+    downbeat_anchors: list[int] | None = None,
 ) -> tuple[dict[str, Any], np.ndarray, np.ndarray, np.ndarray]:
     """Score meters {2,3,4,5,6,7,12} and assign (isDownbeat, barIndex, beatInBar).
 
@@ -731,17 +753,40 @@ def _score_meter_and_downbeats(
             best_phase = int(np.argmax(phase_scores))
             best_margin = margin
 
-    phase = (best_phase + int(downbeat_phase_offset)) % best_meter
+    shifted_db_anchors = (
+        sorted(
+            {
+                int(idx) + int(downbeat_phase_offset)
+                for idx in downbeat_anchors
+                if 0 <= int(idx) + int(downbeat_phase_offset) < m
+            }
+        )
+        if downbeat_anchors
+        else []
+    )
 
     is_downbeat = np.zeros(m, dtype=bool)
     bar_index = np.zeros(m, dtype=np.int32)
     beat_in_bar = np.zeros(m, dtype=np.int32)
 
+    if shifted_db_anchors:
+        first_origin = shifted_db_anchors[0]
+        phase = first_origin % best_meter
+        reset_set = set(shifted_db_anchors)
+        active_origin = first_origin
+        for i in range(m):
+            if i in reset_set:
+                active_origin = i
+            is_downbeat[i] = (i - active_origin) % best_meter == 0
+    else:
+        phase = (best_phase + int(downbeat_phase_offset)) % best_meter
+        for i in range(m):
+            is_downbeat[i] = (i - phase) % best_meter == 0
+
     cur_bar = -1
     cur_bib = 0
     for i in range(m):
-        if (i - phase) % best_meter == 0:
-            is_downbeat[i] = True
+        if bool(is_downbeat[i]):
             cur_bar += 1
             cur_bib = 0
         else:
@@ -1202,12 +1247,14 @@ def solve_drift_guard(
         # Keep merged adaptive mode when section splits are active.
         _, grid_info = _classify_and_fit_grid(times, confs, "adaptive-tempo")
 
+    db_anchor_indices = _extract_downbeat_anchor_indices(anchors, times)
     downbeat_info, is_downbeat, bar_index, beat_in_bar = _score_meter_and_downbeats(
         times,
         db_p,
         fps,
         meter_override=meter_override,
         downbeat_phase_offset=downbeat_phase_offset,
+        downbeat_anchors=db_anchor_indices,
     )
     local_bpm_curve = _build_local_bpm_curve_1hz(times, duration_sec)
     flagged = _detect_flagged_regions(
@@ -1438,8 +1485,26 @@ def resolve_with_anchors(
     raw_first_sec = float(idx_act[0] / fps) if idx_act.size else 0.0
     raw_last_sec = float(idx_act[-1] / fps) if idx_act.size else duration_sec
 
+    all_pure_downbeat_markers = (
+        bool(sorted_anchors)
+        and old_times.size >= 1
+        and all(
+            bool(a.get("isDownbeat"))
+            and float(np.min(np.abs(old_times - float(a["timeSec"])))) <= 0.005
+            for a in sorted_anchors
+        )
+    )
+
     pinned_indices: set[int] = set()
-    if sorted_anchors and old_times.size >= 4:
+    if all_pure_downbeat_markers:
+        new_times = old_times.copy()
+        new_confs = old_confs.copy()
+        for a in sorted_anchors:
+            at = float(a["timeSec"])
+            nearest = int(np.argmin(np.abs(new_times - at)))
+            if abs(float(new_times[nearest]) - at) <= 0.05:
+                pinned_indices.add(nearest)
+    elif sorted_anchors and old_times.size >= 4:
         med_bpm = float(existing_beatmap.get("gridInfo", {}).get("medianBpm", 120.0))
         a_min = float(sorted_anchors[0]["timeSec"])
         a_max = float(sorted_anchors[-1]["timeSec"])
@@ -1633,12 +1698,14 @@ def resolve_with_anchors(
         new_confs = old_confs.copy()
 
     # Audit Fix #4: ALWAYS recompute downbeatInfo, flags, gridInfo, and localBpmCurve1Hz!
+    db_anchor_indices = _extract_downbeat_anchor_indices(sorted_anchors, new_times)
     downbeat_info, is_downbeat, bar_index, beat_in_bar = _score_meter_and_downbeats(
         new_times,
         db_p,
         fps,
         meter_override=eff_meter,
         downbeat_phase_offset=eff_db_off,
+        downbeat_anchors=db_anchor_indices,
     )
     local_bpm_curve = _build_local_bpm_curve_1hz(new_times, duration_sec)
     _, grid_info = _classify_and_fit_grid(new_times, new_confs, eff_mode if eff_mode != "auto" else "adaptive-tempo")

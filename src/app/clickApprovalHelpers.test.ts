@@ -10,11 +10,14 @@ import {
   deleteUserFlag,
   filterVisibleFlags,
   formatFlagKindLabel,
+  formatMeterLabel,
+  formatMeterOptionLabel,
   getFlagReviewStatus,
   hasWarningFlags,
   mergeFlagAnnotations,
   normalizeLoopRangeSec,
   panViewWindow,
+  setBeatAsDownbeatAnchor,
   setFlagReviewStatus,
   toggleAnchorList,
   updateFlagBounds,
@@ -219,6 +222,47 @@ describe('clickApprovalHelpers', () => {
     expect(dedup).toEqual([
       { timeSec: 9.9, beatIndex: 19 },
       { timeSec: 20.05, beatIndex: 40 },
+    ]);
+  });
+
+  it('formats meter labels with /8 for compound meters 6, 7, and 12', () => {
+    expect(formatMeterLabel(2)).toBe('2/4');
+    expect(formatMeterLabel(3)).toBe('3/4');
+    expect(formatMeterLabel(4)).toBe('4/4');
+    expect(formatMeterLabel(5)).toBe('5/4');
+    expect(formatMeterLabel(6)).toBe('6/8');
+    expect(formatMeterLabel(7)).toBe('7/8');
+    expect(formatMeterLabel(12)).toBe('12/8');
+    expect(formatMeterOptionLabel('auto', 6)).toBe('Auto (6/8)');
+    expect(formatMeterOptionLabel('auto', 4)).toBe('Auto (4/4)');
+    expect(formatMeterOptionLabel(12, 4)).toBe('12/8');
+    expect(formatMeterOptionLabel(3, 4)).toBe('3/4');
+  });
+
+  it('sets Beat 1 downbeat anchors in replace and add (mid-song reset) modes', () => {
+    const base = [
+      { timeSec: 5.0, beatIndex: 8, isDownbeat: true },
+      { timeSec: 10.0, beatIndex: 18 },
+    ];
+    // Replace removes prior downbeat marker while preserving timing-only pin.
+    const replaced = setBeatAsDownbeatAnchor(base, 6.0, 10, 'replace');
+    expect(replaced).toEqual([
+      { timeSec: 6.0, beatIndex: 10, isDownbeat: true },
+      { timeSec: 10.0, beatIndex: 18 },
+    ]);
+    // Add keeps prior downbeat marker for a mid-song Beat 1 reset.
+    const added = setBeatAsDownbeatAnchor(replaced, 14.0, 26, 'add');
+    expect(added).toEqual([
+      { timeSec: 6.0, beatIndex: 10, isDownbeat: true },
+      { timeSec: 10.0, beatIndex: 18 },
+      { timeSec: 14.0, beatIndex: 26, isDownbeat: true },
+    ]);
+    // Upgrading an existing timing-only pin near 10.0 replaces it cleanly.
+    const upgraded = setBeatAsDownbeatAnchor(added, 10.05, 18, 'add');
+    expect(upgraded).toEqual([
+      { timeSec: 6.0, beatIndex: 10, isDownbeat: true },
+      { timeSec: 10.05, beatIndex: 18, isDownbeat: true },
+      { timeSec: 14.0, beatIndex: 26, isDownbeat: true },
     ]);
   });
 

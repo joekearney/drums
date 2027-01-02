@@ -628,3 +628,72 @@ fn e2e_mono_click_and_custom_channel_routing_isolation() {
         );
     }
 }
+
+#[test]
+fn count_in_preroll_emits_clicks_before_zero_even_with_intro_silence_flag() {
+    use crate::beat_map::BeatMapFlaggedRegionDto;
+
+    let out_sr = 48_000.0;
+    let dir = TempFixtureDir::new("count_in_preroll");
+    let wav = dir.file("tone_48k.wav");
+    write_pcm16_stereo_wav(&wav, 48_000, &make_tone_stereo(48_000, 2.0, 440.0, 0.5));
+    let stem = decode_audio_file_with_progress(&wav, |_| {}).expect("decode wav");
+
+    // 120 BPM (0.5 s/beat), first beat at 0.0 s, 1 bar count-in starts at -2.0 s.
+    let mut dto = make_beat_map_dto(&[0.0, 0.5, 1.0, 1.5, 2.0, 2.5], 3.0, 120.0);
+    dto.flagged_regions.push(BeatMapFlaggedRegionDto {
+        kind: "intro_silence".to_string(),
+        start_sec: 0.0,
+        end_sec: 2.0,
+    });
+    let tl = BeatMapTimeline::from_dto(&dto, 1.0).expect("timeline");
+    let mut rt = RtRenderState::new(
+        MachTimebase::new(0, 1, 1),
+        ChannelAssignment::Stereo { left: 2, right: 3 },
+        out_sr,
+    );
+    let queues = RtSharedQueues {
+        cmd_tx: SpscQueue::new(),
+        evt_rx: SpscQueue::new(),
+    };
+
+    let _ = queues.cmd_tx.push(RtCommand::BackingLoad {
+        timeline: Box::new(tl),
+        stems: BackingStems {
+            original: None,
+            no_drums: Some(stem),
+            drums: None,
+        },
+        mix: BackingStemMix {
+            original: 0.0,
+            no_drums: 0.8,
+            drums: 0.0,
+            click: 0.9,
+        },
+        click_style: BackingClickStyle {
+            accent_downbeat: false,
+            mute_in_flagged_silence: true,
+            volume: 1.0,
+            muted: false,
+        },
+        start_track_sec: -2.0,
+    });
+    let _ = queues.cmd_tx.push(RtCommand::BackingStart {
+        start_engine_ms: 0.0,
+        start_track_sec: -2.0,
+        backing_assignment: ChannelAssignment::Stereo { left: 0, right: 1 },
+        click_assignment: ChannelAssignment::Stereo { left: 2, right: 3 },
+    });
+
+    // Render 1.8 s (< 2.0 s pre-roll): must contain click audio and ZERO backing audio.
+    let out_pre = render_blocks(&mut rt, &queues, 16, out_sr, 86_400, 512);
+    let pre_backing_pk = out_pre[0].iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
+    let pre_click_pk = out_pre[2].iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
+    assert!(pre_click_pk > 0.1, "expected count-in click audio during t < 0, got {pre_click_pk}");
+    assert!(pre_backing_pk < 1e-4, "expected backing audio silent during t < 0, got {pre_backing_pk}");
+
+    // Render remaining 1.0 s (past t = 0.0 s) and verify backing audio starts cleanly.
+    let out_post = render_blocks(&mut rt, &queues, 16, out_sr, 48_000, 512);
+    let post_backing_pk = out_post[0].iter().fold(0.0_f32, |m, &s| m.max(s.abs()));
+    assert!(post_backing_pk > 0.1, "expected backing audio after count-in ends, got {post_backing_pk}");
+}

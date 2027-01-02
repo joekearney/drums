@@ -538,7 +538,8 @@ impl RtRenderState {
                     self.backing_track_time_sec = track_time_sec;
                     self.backing_stretcher.reset();
                     if let Some(tl) = &self.backing_timeline {
-                        self.backing_next_beat_idx = tl.beat_at_time_sec(track_time_sec).ceil() as i64;
+                        self.backing_next_beat_idx =
+                            (tl.beat_at_time_sec(track_time_sec) - 1e-6).ceil() as i64;
                     }
                 }
                 RtCommand::BackingSetLoop(loop_range) => {
@@ -639,7 +640,7 @@ impl RtRenderState {
                     buf_start_engine_ms + REBASE_LEAD_MS
                 };
                 self.backing_next_beat_idx =
-                    tl.beat_at_time_sec(self.backing_track_time_sec).ceil() as i64;
+                    (tl.beat_at_time_sec(self.backing_track_time_sec) - 1e-6).ceil() as i64;
                 self.backing_last_pos_emit_ms = buf_start_engine_ms - 100.0;
                 self.backing_running = true;
                 let _ = queues.evt_rx.push(RtEvent::BackingStarted {
@@ -677,7 +678,8 @@ impl RtRenderState {
                         let delay_frames = ((rel_sec * sample_rate).round() as usize)
                             .min(render_len.saturating_sub(1));
                         let accent = tl.accent_for_beat_index(b_idx, 0);
-                        let in_silence = self.backing_click_style.mute_in_flagged_silence
+                        let in_silence = b_track_sec >= 0.0
+                            && self.backing_click_style.mute_in_flagged_silence
                             && tl.is_in_flagged_silence(b_track_sec);
                         let eff_vol =
                             (self.backing_click_style.volume * self.backing_mix.click as f64)
