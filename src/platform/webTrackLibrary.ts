@@ -44,7 +44,8 @@ export class WebLocalTrackLibrary implements TrackLibraryService {
             ? Math.max(...latest.localBpmCurve1Hz)
             : (latest?.gridInfo.medianBpm ?? null),
         chosenMode: latest?.gridInfo.chosenMode ?? null,
-        flagCount: latest?.flaggedRegions.length ?? 0,
+        flagCount:
+          latest?.flaggedRegions.filter((f) => (f.reviewStatus ?? 'open') === 'open').length ?? 0,
         hasNoDrumsStem: false,
         hasDrumsStem: false,
         hasSourceAudio: false,

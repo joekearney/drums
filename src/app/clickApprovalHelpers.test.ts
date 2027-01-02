@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { BeatMapFlaggedRegion } from '../core/clock';
 import {
+  addUserFlag,
   clampViewWindow,
   computeAuditionPresetMix,
   computeFlagZoomWindow,
   computeTapBpm,
   deleteAnchorNear,
+  deleteUserFlag,
   filterVisibleFlags,
   formatFlagKindLabel,
+  getFlagReviewStatus,
   hasWarningFlags,
+  mergeFlagAnnotations,
   normalizeLoopRangeSec,
   panViewWindow,
+  setFlagReviewStatus,
   toggleAnchorList,
   zoomViewWindow,
 } from './clickApprovalHelpers';
@@ -53,7 +58,7 @@ describe('clickApprovalHelpers', () => {
     expect(computeTapBpm([0, 500, 1000, 1500, 2200, 2700])).toBe(120);
   });
 
-  it('filters downbeat_uncertainty flags when Accent Beat 1 is off', () => {
+  it('filters resolved and downbeat_uncertainty flags unless Show all is enabled', () => {
     expect(filterVisibleFlags(SAMPLE_FLAGS, false, false).map((f) => f.id)).toEqual(['f1', 'f3']);
     expect(filterVisibleFlags(SAMPLE_FLAGS, true, false).map((f) => f.id)).toEqual([
       'f1',
@@ -65,11 +70,102 @@ describe('clickApprovalHelpers', () => {
       'f2',
       'f3',
     ]);
+
+    const mixed: readonly BeatMapFlaggedRegion[] = [
+      ...SAMPLE_FLAGS,
+      {
+        id: 'f4',
+        kind: 'tempo_jump',
+        severity: 'warning',
+        startSec: 250,
+        endSec: 260,
+        reason: 'Checked',
+        reviewStatus: 'approved',
+      },
+      {
+        id: 'f5',
+        kind: 'low_confidence',
+        severity: 'warning',
+        startSec: 270,
+        endSec: 280,
+        reason: 'False positive',
+        reviewStatus: 'dismissed',
+      },
+    ];
+    expect(filterVisibleFlags(mixed, false, false).map((f) => f.id)).toEqual(['f1', 'f3']);
+    expect(filterVisibleFlags(mixed, false, true).map((f) => f.id)).toEqual([
+      'f1',
+      'f2',
+      'f3',
+      'f4',
+      'f5',
+    ]);
   });
 
-  it('auto-expands Adjust drawer only for non-downbeat warning/critical flags', () => {
+  it('auto-expands Fine-tune drawer only for open non-downbeat warning/critical flags', () => {
     expect(hasWarningFlags([SAMPLE_FLAGS[0]!, SAMPLE_FLAGS[1]!])).toBe(false);
     expect(hasWarningFlags(SAMPLE_FLAGS)).toBe(true);
+    const resolved = setFlagReviewStatus(SAMPLE_FLAGS, 'f3', 'approved');
+    expect(hasWarningFlags(resolved)).toBe(false);
+    expect(getFlagReviewStatus(resolved[2]!)).toBe('approved');
+    expect(getFlagReviewStatus(resolved[0]!)).toBe('open');
+  });
+
+  it('adds, deletes, and merges user flags and review statuses across re-solves', () => {
+    expect(addUserFlag([], { startSec: 10, endSec: 10.1, reason: 'Too short' }, 120)).toBeNull();
+    const added = addUserFlag(
+      SAMPLE_FLAGS,
+      { startSec: 90, endSec: 75, reason: '  Bridge drags slightly  ' },
+      300,
+    );
+    expect(added).not.toBeNull();
+    expect(added!.created.startSec).toBe(75);
+    expect(added!.created.endSec).toBe(90);
+    expect(added!.created.kind).toBe('user_note');
+    expect(added!.created.severity).toBe('warning');
+    expect(added!.created.source).toBe('user');
+    expect(added!.created.reviewStatus).toBe('open');
+    expect(added!.created.reason).toBe('Bridge drags slightly');
+    // Sorted by startSec.
+    expect(added!.flags.map((f) => f.id)).toEqual(['f1', added!.created.id, 'f2', 'f3']);
+
+    // Default reason falls back to label.
+    const addedDefault = addUserFlag(
+      [],
+      { startSec: 5, endSec: 8, kind: 'intro_silence', reason: '   ' },
+      120,
+    );
+    expect(addedDefault!.created.severity).toBe('info');
+    expect(addedDefault!.created.reason).toBe('Intro silence');
+
+    const withReview = setFlagReviewStatus(added!.flags, 'f3', 'dismissed');
+    const resolvedFresh: readonly BeatMapFlaggedRegion[] = [
+      {
+        id: 'new-f3',
+        kind: 'tempo_change',
+        severity: 'warning',
+        startSec: 201.2,
+        endSec: 239,
+        reason: 'Recomputed solo drift',
+      },
+      {
+        id: 'new-f9',
+        kind: 'low_confidence',
+        severity: 'warning',
+        startSec: 50,
+        endSec: 60,
+        reason: 'Quiet breakdown',
+      },
+    ];
+    const merged = mergeFlagAnnotations(withReview, resolvedFresh);
+    expect(merged.map((f) => f.id)).toEqual(['new-f9', added!.created.id, 'new-f3']);
+    expect(merged[1]!.source).toBe('user');
+    expect(merged[2]!.reviewStatus).toBe('dismissed');
+
+    expect(deleteUserFlag(merged, added!.created.id).map((f) => f.id)).toEqual([
+      'new-f9',
+      'new-f3',
+    ]);
   });
 
   it('computes padded zoom windows and clamps safely to duration', () => {
@@ -151,6 +247,7 @@ describe('clickApprovalHelpers', () => {
     expect(formatFlagKindLabel('downbeat_uncertainty')).toBe('Beat 1 drift');
     expect(formatFlagKindLabel('phase_mismatch')).toBe('Grid off-beat');
     expect(formatFlagKindLabel('tempo_change')).toBe('Tempo shift');
+    expect(formatFlagKindLabel('user_note')).toBe('Custom flag');
   });
 
   it('builds audition preset stem mixes cleanly', () => {

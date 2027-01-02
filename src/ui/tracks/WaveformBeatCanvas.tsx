@@ -291,9 +291,19 @@ export function WaveformBeatCanvas({
         if (flag.endSec < viewWindow.startSec || flag.startSec > viewWindow.endSec) continue;
         const x1 = Math.max(PAD_X, xForTime(flag.startSec));
         const x2 = Math.min(width - PAD_X, xForTime(flag.endSec));
+        const status = flag.reviewStatus ?? 'open';
+        const isActive = flag.id === activeFlagId;
         ctx.save();
-        ctx.fillStyle = flag.severity === 'info' ? muted : warning;
-        ctx.globalAlpha = flag.id === activeFlagId ? 0.25 : 0.12;
+        if (status === 'approved') {
+          ctx.fillStyle = success;
+          ctx.globalAlpha = isActive ? 0.26 : 0.16;
+        } else if (status === 'dismissed') {
+          ctx.fillStyle = muted;
+          ctx.globalAlpha = isActive ? 0.14 : 0.06;
+        } else {
+          ctx.fillStyle = flag.severity === 'info' ? muted : warning;
+          ctx.globalAlpha = isActive ? 0.25 : 0.12;
+        }
         ctx.fillRect(x1, WAVE_TOP, Math.max(2, x2 - x1), waveH);
         ctx.restore();
       }
@@ -860,10 +870,19 @@ export function WaveformBeatCanvas({
         {visibleFlags.map((flag) => {
           const left = Math.max(0, Math.min(100, (flag.startSec / safeDur) * 100));
           const widthPct = Math.max(0.4, Math.min(100 - left, ((flag.endSec - flag.startSec) / safeDur) * 100));
+          const status = flag.reviewStatus ?? 'open';
+          const statusClass =
+            status === 'approved'
+              ? styles.overviewFlagApproved
+              : status === 'dismissed'
+                ? styles.overviewFlagDismissed
+                : flag.severity === 'info'
+                  ? styles.overviewFlagInfo
+                  : '';
           return (
             <div
               key={flag.id}
-              className={`${styles.overviewFlag} ${flag.severity === 'info' ? styles.overviewFlagInfo : ''}`}
+              className={`${styles.overviewFlag} ${statusClass}`}
               style={{ left: `${left}%`, width: `${widthPct}%` }}
             />
           );

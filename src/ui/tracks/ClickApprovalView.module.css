@@ -271,6 +271,17 @@
   color: var(--color-success-text);
 }
 
+.btnDanger {
+  border-color: var(--color-danger-border);
+  background-color: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
+
+.btnDanger:hover:not(:disabled) {
+  background-color: var(--color-danger-bg-hover);
+  color: var(--color-danger-text);
+}
+
 .btnSmall {
   min-height: 1.75rem;
   padding: 0.18rem 0.5rem;
@@ -299,6 +310,18 @@
   border-color: var(--color-success-border);
   background-color: var(--color-success-bg);
   color: var(--color-success-text);
+}
+
+.pillDismissed {
+  border-color: var(--color-border-default);
+  background-color: var(--color-bg-inset);
+  color: var(--color-text-faint);
+}
+
+.pillCustom {
+  border-color: var(--color-custom-border);
+  background-color: var(--color-custom-bg);
+  color: var(--color-custom-text);
 }
 
 .chip {
@@ -332,6 +355,19 @@
   color: var(--color-warning-text);
 }
 
+.chipApproved {
+  border-color: var(--color-success-border);
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+}
+
+.chipDismissed {
+  border-color: var(--color-border-subtle);
+  background-color: var(--color-bg-inset);
+  color: var(--color-text-faint);
+  text-decoration: line-through;
+}
+
 .select {
   min-height: 1.85rem;
   padding: 0.15rem 0.45rem;
@@ -362,13 +398,48 @@
   font-size: 0.75rem;
 }
 
-.flagCheck {
+.flagBarRight {
   margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.flagCheck {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
   color: var(--color-text-muted);
   cursor: pointer;
+}
+
+.flagComposer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-accent-border);
+  background-color: var(--color-bg-inset);
+  font-size: 0.75rem;
+}
+
+.flagInput {
+  flex: 1;
+  min-width: 12rem;
+  min-height: 1.85rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-default);
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-size: 0.75rem;
+}
+
+.flagInput::placeholder {
+  color: var(--color-text-faint);
 }
 
 .activeFlagBar {

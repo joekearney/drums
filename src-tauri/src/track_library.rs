@@ -650,7 +650,16 @@ pub fn list_tracks_in_dir(tracks_root: &Path) -> Result<Vec<TrackSummaryDto>, St
                 let flags = bm
                     .get("flaggedRegions")
                     .and_then(|v| v.as_array())
-                    .map(|a| a.len())
+                    .map(|a| {
+                        a.iter()
+                            .filter(|f| {
+                                f.get("reviewStatus")
+                                    .and_then(|s| s.as_str())
+                                    .unwrap_or("open")
+                                    == "open"
+                            })
+                            .count()
+                    })
                     .unwrap_or(0);
                 (med, bmin.or(med), bmax.or(med), mode, flags)
             } else {
@@ -1520,7 +1529,12 @@ mod tests {
             "durationSec": 631.0,
             "globalOffsetMs": 0.0,
             "gridInfo": { "medianBpm": 115.96, "chosenMode": "adaptive-tempo" },
-            "flaggedRegions": [{ "id": "f1" }, { "id": "f2" }],
+            "flaggedRegions": [
+                { "id": "f1" },
+                { "id": "f2", "reviewStatus": "open" },
+                { "id": "f3", "reviewStatus": "approved" },
+                { "id": "f4", "reviewStatus": "dismissed" }
+            ],
             "localBpmCurve1Hz": [112.4, 116.0, 120.2]
         });
         atomic_write_json(&bundle.join("beatmaps").join("rev-0001.draft.v1.json"), &rev1)

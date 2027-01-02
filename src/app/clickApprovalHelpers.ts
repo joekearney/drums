@@ -2,6 +2,8 @@ import type {
   BackingTrackStemMix,
   BeatMapAnchor,
   BeatMapFlagKind,
+  BeatMapFlagReviewStatus,
+  BeatMapFlagSeverity,
   BeatMapFlaggedRegion,
 } from '../core/clock';
 
@@ -83,30 +85,143 @@ export function formatFlagKindLabel(kind: BeatMapFlagKind): string {
       return 'Grid off-beat';
     case 'tempo_change':
       return 'Tempo shift';
+    case 'user_note':
+      return 'Custom flag';
   }
 }
 
 /**
- * Hide `downbeat_uncertainty` flags while `accentDownbeat` is off unless explicitly requested.
+ * Return a flag's effective review status (legacy flags without `reviewStatus` are `'open'`).
+ */
+export function getFlagReviewStatus(flag: BeatMapFlaggedRegion): BeatMapFlagReviewStatus {
+  return flag.reviewStatus ?? 'open';
+}
+
+/**
+ * Return visible flags for the review strip.
+ * When `showAllFlags` is true, returns all flags (including approved, dismissed, and Beat 1 flags).
+ * Otherwise hides resolved flags, and hides `downbeat_uncertainty` while `accentDownbeat` is off.
  */
 export function filterVisibleFlags(
   flags: readonly BeatMapFlaggedRegion[],
   accentDownbeat: boolean,
-  showDownbeatFlags: boolean,
+  showAllFlags: boolean,
 ): readonly BeatMapFlaggedRegion[] {
-  if (accentDownbeat || showDownbeatFlags) {
+  if (showAllFlags) {
     return flags;
   }
-  return flags.filter((f) => f.kind !== 'downbeat_uncertainty');
+  return flags.filter((f) => {
+    if (getFlagReviewStatus(f) !== 'open') return false;
+    if (!accentDownbeat && f.kind === 'downbeat_uncertainty') return false;
+    return true;
+  });
 }
 
 /**
- * Determines whether the collapsible Adjust drawer should auto-expand on initial load.
+ * Determines whether the collapsible Fine-tune drawer should auto-expand on initial load.
  */
 export function hasWarningFlags(flags: readonly BeatMapFlaggedRegion[]): boolean {
   return flags.some(
-    (f) => f.kind !== 'downbeat_uncertainty' && (f.severity === 'warning' || f.severity === 'critical'),
+    (f) =>
+      getFlagReviewStatus(f) === 'open' &&
+      f.kind !== 'downbeat_uncertainty' &&
+      (f.severity === 'warning' || f.severity === 'critical'),
   );
+}
+
+/**
+ * Set the review status of a flag by id without mutating the input array.
+ */
+export function setFlagReviewStatus(
+  flags: readonly BeatMapFlaggedRegion[],
+  flagId: string,
+  status: BeatMapFlagReviewStatus,
+): readonly BeatMapFlaggedRegion[] {
+  return flags.map((f) => (f.id === flagId ? { ...f, reviewStatus: status } : f));
+}
+
+export interface AddUserFlagInput {
+  readonly startSec: number;
+  readonly endSec: number;
+  readonly kind?: BeatMapFlagKind;
+  readonly severity?: BeatMapFlagSeverity;
+  readonly reason: string;
+}
+
+/**
+ * Create and insert a user-authored flag sorted by `startSec`.
+ */
+export function addUserFlag(
+  flags: readonly BeatMapFlaggedRegion[],
+  input: AddUserFlagInput,
+  durationSec: number,
+): { readonly flags: readonly BeatMapFlaggedRegion[]; readonly created: BeatMapFlaggedRegion } | null {
+  const range = normalizeLoopRangeSec(input.startSec, input.endSec, durationSec, 0.25);
+  if (!range) return null;
+  const kind: BeatMapFlagKind = input.kind ?? 'user_note';
+  const severity: BeatMapFlagSeverity =
+    input.severity ?? (kind === 'intro_silence' || kind === 'trailing_silence' ? 'info' : 'warning');
+  const trimmed = input.reason.trim();
+  const reason = trimmed.length > 0 ? trimmed : formatFlagKindLabel(kind);
+
+  const existingIds = new Set(flags.map((f) => f.id));
+  let suffix = flags.length + 1;
+  let id = `user-${Date.now()}-${suffix}`;
+  while (existingIds.has(id)) {
+    suffix += 1;
+    id = `user-${Date.now()}-${suffix}`;
+  }
+
+  const created: BeatMapFlaggedRegion = {
+    id,
+    kind,
+    severity,
+    startSec: Math.round(range.startSec * 1000) / 1000,
+    endSec: Math.round(range.endSec * 1000) / 1000,
+    reason,
+    source: 'user',
+    reviewStatus: 'open',
+  };
+
+  const next = [...flags, created].sort((a, b) => a.startSec - b.startSec);
+  return { flags: next, created };
+}
+
+/**
+ * Remove a flag by id without mutating the input array.
+ */
+export function deleteUserFlag(
+  flags: readonly BeatMapFlaggedRegion[],
+  flagId: string,
+): readonly BeatMapFlaggedRegion[] {
+  return flags.filter((f) => f.id !== flagId);
+}
+
+/**
+ * Preserve user-authored flags and prior review decisions across BeatMap re-solves.
+ * Auto flags match by same `kind` with overlapping intervals or `startSec` within 2.0 s.
+ */
+export function mergeFlagAnnotations(
+  prevFlags: readonly BeatMapFlaggedRegion[],
+  resolvedFlags: readonly BeatMapFlaggedRegion[],
+): readonly BeatMapFlaggedRegion[] {
+  const preservedUserFlags = prevFlags.filter((f) => f.source === 'user');
+  const prevAutoFlags = prevFlags.filter((f) => f.source !== 'user');
+
+  const mergedAuto = resolvedFlags.map((rf) => {
+    const match = prevAutoFlags.find((pf) => {
+      if (pf.kind !== rf.kind) return false;
+      const overlaps = pf.startSec <= rf.endSec && rf.startSec <= pf.endSec;
+      const closeStart = Math.abs(pf.startSec - rf.startSec) <= 2.0;
+      return overlaps || closeStart;
+    });
+    if (match?.reviewStatus) {
+      return { ...rf, reviewStatus: match.reviewStatus };
+    }
+    return rf;
+  });
+
+  return [...mergedAuto, ...preservedUserFlags].sort((a, b) => a.startSec - b.startSec);
 }
 
 /**

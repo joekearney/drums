@@ -1,18 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  BeatMapFlagKind,
+  BeatMapFlagReviewStatus,
   BeatMapMeterOverride,
   BeatMapModeOverride,
   BeatMapOctaveMode,
   BeatMapV1,
 } from '../../core/clock';
 import {
+  addUserFlag,
   computeAuditionPresetMix,
   computeFlagZoomWindow,
   computeTapBpm,
   deleteAnchorNear,
+  deleteUserFlag,
   filterVisibleFlags,
   formatFlagKindLabel,
+  getFlagReviewStatus,
   hasWarningFlags,
+  mergeFlagAnnotations,
+  setFlagReviewStatus,
   toggleAnchorList,
   zoomViewWindow,
   type AuditionPreset,
@@ -30,6 +37,17 @@ import styles from './ClickApprovalView.module.css';
 
 const MAX_UNDO = 30;
 const METER_OPTIONS: readonly BeatMapMeterOverride[] = ['auto', 2, 3, 4, 5, 6, 7, 12];
+const FLAG_KIND_OPTIONS: readonly BeatMapFlagKind[] = [
+  'user_note',
+  'tempo_change',
+  'tempo_jump',
+  'low_confidence',
+  'octave_ambiguity',
+  'phase_mismatch',
+  'downbeat_uncertainty',
+  'intro_silence',
+  'trailing_silence',
+];
 
 function formatTime(sec: number, tenths = false): string {
   const s = Math.max(0, Number.isFinite(sec) ? sec : 0);
@@ -78,7 +96,10 @@ export function ClickApprovalView({
   const [helpEnabled, setHelpEnabled] = useState(false);
   const [fineTuneOpen, setFineTuneOpen] = useState(false);
   const [toolMode, setToolMode] = useState<WaveformToolMode>('seek');
-  const [showDownbeatFlags, setShowDownbeatFlags] = useState(false);
+  const [showAllFlags, setShowAllFlags] = useState(false);
+  const [flagComposerOpen, setFlagComposerOpen] = useState(false);
+  const [newFlagKind, setNewFlagKind] = useState<BeatMapFlagKind>('user_note');
+  const [newFlagReason, setNewFlagReason] = useState('');
   const [activeFlagId, setActiveFlagId] = useState<string | null>(null);
   const [viewWindow, setViewWindow] = useState<ViewWindow>({ startSec: 0, endSec: 60 });
   const [undoStack, setUndoStack] = useState<readonly BeatMapV1[]>([]);
@@ -246,7 +267,11 @@ export function ClickApprovalView({
             : {}),
         };
         const resolved = await library.resolveBeatMap(req);
-        applyResolvedBeatMap(prev, resolved, label);
+        const mergedResolved: BeatMapV1 = {
+          ...resolved,
+          flaggedRegions: mergeFlagAnnotations(prev.flaggedRegions, resolved.flaggedRegions),
+        };
+        applyResolvedBeatMap(prev, mergedResolved, label);
       } catch (err) {
         showToast(err instanceof Error ? err.message : String(err), true);
       } finally {
@@ -352,13 +377,67 @@ export function ClickApprovalView({
 
   const visibleFlags = useMemo(() => {
     if (!beatMap) return [];
-    return filterVisibleFlags(beatMap.flaggedRegions, clock.accentDownbeat, showDownbeatFlags);
-  }, [beatMap, clock.accentDownbeat, showDownbeatFlags]);
+    return filterVisibleFlags(beatMap.flaggedRegions, clock.accentDownbeat, showAllFlags);
+  }, [beatMap, clock.accentDownbeat, showAllFlags]);
+
+  const hiddenFlagCount = useMemo(() => {
+    if (!beatMap) return 0;
+    return Math.max(0, beatMap.flaggedRegions.length - visibleFlags.length);
+  }, [beatMap, visibleFlags.length]);
 
   const activeFlag = useMemo(() => {
     if (!activeFlagId) return null;
     return visibleFlags.find((f) => f.id === activeFlagId) ?? null;
   }, [activeFlagId, visibleFlags]);
+
+  const applyLocalFlagEdit = useCallback(
+    (prev: BeatMapV1, nextFlags: BeatMapV1['flaggedRegions'], label: string) => {
+      const next: BeatMapV1 = { ...prev, flaggedRegions: nextFlags };
+      setUndoStack((stack) => [...stack.slice(-(MAX_UNDO - 1)), prev]);
+      setBeatMap(next);
+      setIsDirty(true);
+      void clockRef.current.updateActiveTrackBeatMap(next);
+      showToast(label);
+    },
+    [showToast],
+  );
+
+  const handleSetFlagStatus = useCallback(
+    (flagId: string, status: BeatMapFlagReviewStatus) => {
+      if (!beatMap) return;
+      const nextFlags = setFlagReviewStatus(beatMap.flaggedRegions, flagId, status);
+      const label =
+        status === 'approved'
+          ? 'Approved flag'
+          : status === 'dismissed'
+            ? 'Dismissed flag'
+            : 'Reopened flag';
+      applyLocalFlagEdit(beatMap, nextFlags, label);
+      if (status !== 'open' && !showAllFlags) {
+        const remaining = filterVisibleFlags(nextFlags, clock.accentDownbeat, showAllFlags);
+        const curIdx = visibleFlags.findIndex((f) => f.id === flagId);
+        if (remaining.length === 0) {
+          setActiveFlagId(null);
+        } else {
+          const nextIdx = Math.min(Math.max(0, curIdx), remaining.length - 1);
+          setActiveFlagId(remaining[nextIdx]?.id ?? null);
+        }
+      }
+    },
+    [applyLocalFlagEdit, beatMap, clock.accentDownbeat, showAllFlags, visibleFlags],
+  );
+
+  const handleDeleteFlag = useCallback(
+    (flagId: string) => {
+      if (!beatMap) return;
+      const nextFlags = deleteUserFlag(beatMap.flaggedRegions, flagId);
+      applyLocalFlagEdit(beatMap, nextFlags, 'Deleted custom flag');
+      if (activeFlagId === flagId) {
+        setActiveFlagId(null);
+      }
+    },
+    [activeFlagId, applyLocalFlagEdit, beatMap],
+  );
 
   const jumpToFlag = useCallback(
     (flagId: string) => {
@@ -434,6 +513,42 @@ export function ClickApprovalView({
       clockRef.current.seek(startSec);
     }
   }, []);
+
+  const handleAddUserFlag = useCallback(() => {
+    if (!beatMap) return;
+    const startSec =
+      loopBoundsSec.startSec !== null ? loopBoundsSec.startSec : clockRef.current.trackTimeSec;
+    const endSec =
+      loopBoundsSec.endSec !== null
+        ? loopBoundsSec.endSec
+        : Math.min(beatMap.durationSec, startSec + 8);
+    const result = addUserFlag(
+      beatMap.flaggedRegions,
+      { startSec, endSec, kind: newFlagKind, reason: newFlagReason },
+      beatMap.durationSec,
+    );
+    if (!result) {
+      showToast('Select a range at least 0.25 s long to add a flag.', true);
+      return;
+    }
+    applyLocalFlagEdit(
+      beatMap,
+      result.flags,
+      `Added flag: ${result.created.reason} · ${formatTime(result.created.startSec)}`,
+    );
+    setActiveFlagId(result.created.id);
+    setFlagComposerOpen(false);
+    setNewFlagKind('user_note');
+    setNewFlagReason('');
+  }, [
+    applyLocalFlagEdit,
+    beatMap,
+    loopBoundsSec.endSec,
+    loopBoundsSec.startSec,
+    newFlagKind,
+    newFlagReason,
+    showToast,
+  ]);
 
   const handleTapBpm = useCallback(() => {
     const now = performance.now();
@@ -880,87 +995,214 @@ export function ClickApprovalView({
         <div className={styles.flagBar}>
           <span className={styles.mutedLabel}>Review spots:</span>
           {visibleFlags.length === 0 ? (
-            <span className={`${styles.pill} ${styles.pillApproved}`}>No flagged spots</span>
+            <span className={`${styles.pill} ${styles.pillApproved}`}>
+              {beatMap.flaggedRegions.length > 0 ? 'All flags reviewed' : 'No flagged spots'}
+            </span>
           ) : (
-            visibleFlags.map((flag) => (
-              <button
-                key={flag.id}
-                type="button"
-                onClick={() => jumpToFlag(flag.id)}
-                title={flag.reason}
-                className={`${styles.chip} ${
-                  activeFlagId === flag.id
-                    ? styles.chipActive
-                    : flag.severity !== 'info'
-                      ? styles.chipWarning
-                      : ''
-                }`}
-              >
-                {formatFlagKindLabel(flag.kind)} · {formatTime(flag.startSec)}
-              </button>
-            ))
+            visibleFlags.map((flag) => {
+              const status = getFlagReviewStatus(flag);
+              const chipStateClass =
+                activeFlagId === flag.id
+                  ? styles.chipActive
+                  : status === 'approved'
+                    ? styles.chipApproved
+                    : status === 'dismissed'
+                      ? styles.chipDismissed
+                      : flag.severity !== 'info'
+                        ? styles.chipWarning
+                        : '';
+              return (
+                <button
+                  key={flag.id}
+                  type="button"
+                  onClick={() => jumpToFlag(flag.id)}
+                  title={flag.reason}
+                  className={`${styles.chip} ${chipStateClass}`}
+                >
+                  {status === 'approved' ? '✓ ' : ''}
+                  {formatFlagKindLabel(flag.kind)} · {formatTime(flag.startSec)}
+                </button>
+              );
+            })
           )}
-          {!clock.accentDownbeat && (
+          <div className={styles.flagBarRight}>
+            <button
+              type="button"
+              aria-expanded={flagComposerOpen}
+              onClick={() => setFlagComposerOpen((open) => !open)}
+              className={`${styles.btn} ${styles.btnSmall}`}
+            >
+              + Add Flag
+            </button>
             <label className={styles.flagCheck}>
               <input
                 type="checkbox"
-                checked={showDownbeatFlags}
-                onChange={(e) => setShowDownbeatFlags(e.target.checked)}
+                checked={showAllFlags}
+                onChange={(e) => setShowAllFlags(e.target.checked)}
               />
-              Show Beat 1 warnings
+              {!showAllFlags && hiddenFlagCount > 0
+                ? `Show all (${hiddenFlagCount} hidden)`
+                : `Show all (${beatMap.flaggedRegions.length})`}
             </label>
-          )}
+          </div>
         </div>
 
-        {activeFlag && (
-          <div className={styles.activeFlagBar} role="region" aria-label="Selected flag details">
-            <div className={styles.controlGroup}>
-              <span
-                className={`${styles.pill} ${
-                  activeFlag.severity === 'info' ? '' : styles.pillDraft
-                }`}
-              >
-                {formatFlagKindLabel(activeFlag.kind)}
-              </span>
-              <span className={styles.monoValue}>
-                {formatTime(activeFlag.startSec)} – {formatTime(activeFlag.endSec)}
-              </span>
-              <span className={styles.flagReason}>{activeFlag.reason}</span>
-            </div>
-            <div className={styles.controlGroup}>
-              <button
-                type="button"
-                disabled={visibleFlags.length < 2}
-                onClick={() => stepFlag(-1)}
-                className={`${styles.btn} ${styles.btnSmall}`}
-              >
-                Prev [
-              </button>
-              <button
-                type="button"
-                disabled={visibleFlags.length < 2}
-                onClick={() => stepFlag(1)}
-                className={`${styles.btn} ${styles.btnSmall}`}
-              >
-                Next ]
-              </button>
-              <button
-                type="button"
-                disabled={clock.loopRange === null}
-                onClick={() => clock.setLoop(null)}
-                className={`${styles.btn} ${styles.btnSmall}`}
-              >
-                Clear Loop
-              </button>
-            </div>
-          </div>
+        {flagComposerOpen && (
+          <form
+            className={styles.flagComposer}
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleAddUserFlag();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setFlagComposerOpen(false);
+              }
+            }}
+          >
+            <span className={styles.pill}>
+              {loopBoundsSec.startSec !== null && loopBoundsSec.endSec !== null
+                ? `Using loop: ${formatTime(loopBoundsSec.startSec)}–${formatTime(loopBoundsSec.endSec)}`
+                : `Around playhead: ${formatTime(clock.trackTimeSec)}–${formatTime(Math.min(beatMap.durationSec, clock.trackTimeSec + 8))}`}
+            </span>
+            <select
+              aria-label="Flag category"
+              value={newFlagKind}
+              onChange={(e) => setNewFlagKind(e.target.value as BeatMapFlagKind)}
+              className={styles.select}
+            >
+              {FLAG_KIND_OPTIONS.map((k) => (
+                <option key={k} value={k}>
+                  {formatFlagKindLabel(k)}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={newFlagReason}
+              onChange={(e) => setNewFlagReason(e.target.value)}
+              placeholder="Note (e.g. tempo drags in bridge)…"
+              className={styles.flagInput}
+            />
+            <button type="submit" className={`${styles.btn} ${styles.btnPrimary} ${styles.btnSmall}`}>
+              Add Flag
+            </button>
+            <button
+              type="button"
+              onClick={() => setFlagComposerOpen(false)}
+              className={`${styles.btn} ${styles.btnSmall}`}
+            >
+              Cancel
+            </button>
+            {loopBoundsSec.startSec === null && (
+              <span className={styles.hintTag}>Drag Loop Range on waveform to pick exact bounds</span>
+            )}
+          </form>
         )}
+
+        {activeFlag && (() => {
+          const activeStatus = getFlagReviewStatus(activeFlag);
+          return (
+            <div className={styles.activeFlagBar} role="region" aria-label="Selected flag details">
+              <div className={styles.controlGroup}>
+                <span
+                  className={`${styles.pill} ${
+                    activeStatus === 'approved'
+                      ? styles.pillApproved
+                      : activeStatus === 'dismissed'
+                        ? styles.pillDismissed
+                        : activeFlag.severity === 'info'
+                          ? ''
+                          : styles.pillDraft
+                  }`}
+                >
+                  {formatFlagKindLabel(activeFlag.kind)}
+                </span>
+                {activeFlag.source === 'user' && (
+                  <span className={`${styles.pill} ${styles.pillCustom}`}>Custom</span>
+                )}
+                {activeStatus === 'approved' && (
+                  <span className={`${styles.pill} ${styles.pillApproved}`}>Approved</span>
+                )}
+                {activeStatus === 'dismissed' && (
+                  <span className={`${styles.pill} ${styles.pillDismissed}`}>Dismissed</span>
+                )}
+                <span className={styles.monoValue}>
+                  {formatTime(activeFlag.startSec)} – {formatTime(activeFlag.endSec)}
+                </span>
+                <span className={styles.flagReason}>{activeFlag.reason}</span>
+              </div>
+              <div className={styles.controlGroup}>
+                {activeStatus === 'open' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleSetFlagStatus(activeFlag.id, 'approved')}
+                      className={`${styles.btn} ${styles.btnApprove} ${styles.btnSmall}`}
+                    >
+                      ✓ Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetFlagStatus(activeFlag.id, 'dismissed')}
+                      className={`${styles.btn} ${styles.btnSmall}`}
+                    >
+                      Dismiss
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleSetFlagStatus(activeFlag.id, 'open')}
+                    className={`${styles.btn} ${styles.btnSmall}`}
+                  >
+                    Reopen
+                  </button>
+                )}
+                {activeFlag.source === 'user' && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteFlag(activeFlag.id)}
+                    className={`${styles.btn} ${styles.btnDanger} ${styles.btnSmall}`}
+                  >
+                    Delete
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={visibleFlags.length < 2}
+                  onClick={() => stepFlag(-1)}
+                  className={`${styles.btn} ${styles.btnSmall}`}
+                >
+                  Prev [
+                </button>
+                <button
+                  type="button"
+                  disabled={visibleFlags.length < 2}
+                  onClick={() => stepFlag(1)}
+                  className={`${styles.btn} ${styles.btnSmall}`}
+                >
+                  Next ]
+                </button>
+                <button
+                  type="button"
+                  disabled={clock.loopRange === null}
+                  onClick={() => clock.setLoop(null)}
+                  className={`${styles.btn} ${styles.btnSmall}`}
+                >
+                  Clear Loop
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {helpEnabled && (
           <p className={styles.helpInline}>
             <strong>Amber flags</strong> mark spots worth checking (tempo shifts, dropouts, possible
-            half/double-time). <strong>Grey flags</strong> are informational (intro/outro silence).
-            Clicking any flag zooms in and loops that section.
+            half/double-time). <strong>Approve</strong> or <strong>Dismiss</strong> each flag as you
+            verify it, or add your own with <strong>+ Add Flag</strong> / <strong>+ Flag Loop</strong>.
+            Toggle <strong>Show all</strong> to see approved, dismissed, and Beat 1 flags.
           </p>
         )}
 
@@ -995,14 +1237,23 @@ export function ClickApprovalView({
                 </button>
               </div>
               {loopBoundsSec.startSec !== null && loopBoundsSec.endSec !== null && (
-                <button
-                  type="button"
-                  onClick={() => clock.setLoop(null)}
-                  title="Clear active loop range"
-                  className={`${styles.chip} ${styles.chipMono} ${styles.chipActive}`}
-                >
-                  Loop: {formatTime(loopBoundsSec.startSec)}–{formatTime(loopBoundsSec.endSec)} ×
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => clock.setLoop(null)}
+                    title="Clear active loop range"
+                    className={`${styles.chip} ${styles.chipMono} ${styles.chipActive}`}
+                  >
+                    Loop: {formatTime(loopBoundsSec.startSec)}–{formatTime(loopBoundsSec.endSec)} ×
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFlagComposerOpen(true)}
+                    className={`${styles.btn} ${styles.btnSmall}`}
+                  >
+                    + Flag Loop
+                  </button>
+                </>
               )}
               <button
                 type="button"

@@ -13,9 +13,12 @@ export type BeatMapFlagKind =
   | 'tempo_jump'
   | 'downbeat_uncertainty'
   | 'phase_mismatch'
-  | 'tempo_change';
+  | 'tempo_change'
+  | 'user_note';
 
 export type BeatMapFlagSeverity = 'info' | 'warning' | 'critical';
+export type BeatMapFlagReviewStatus = 'open' | 'approved' | 'dismissed';
+export type BeatMapFlagSource = 'auto' | 'user';
 
 export interface BeatMapClickStyle {
   readonly accentDownbeat: boolean;
@@ -113,6 +116,8 @@ export interface BeatMapFlaggedRegion {
   readonly endSec: number;
   readonly reason: string;
   readonly metric?: number;
+  readonly reviewStatus?: BeatMapFlagReviewStatus;
+  readonly source?: BeatMapFlagSource;
 }
 
 export interface BeatMapV1 {

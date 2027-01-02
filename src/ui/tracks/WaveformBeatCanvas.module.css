@@ -38,6 +38,16 @@
   opacity: 0.22;
 }
 
+.overviewFlagApproved {
+  background-color: var(--color-success);
+  opacity: 0.45;
+}
+
+.overviewFlagDismissed {
+  background-color: var(--color-text-faint);
+  opacity: 0.16;
+}
+
 .overviewLoop {
   position: absolute;
   top: 0;
