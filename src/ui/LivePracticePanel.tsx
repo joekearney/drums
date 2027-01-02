@@ -42,6 +42,33 @@ export function LivePracticePanel({
     [clock],
   );
 
+  const isBarDownbeat = useCallback(
+    (beatIndex: number): boolean => {
+      const tl = clock.backingTimeline;
+      if (!tl) return false;
+      return tl.getAccentForBeatIndex(beatIndex, 0) === 'downbeat';
+    },
+    [clock.backingTimeline],
+  );
+
+  const getTimeSignatureForBar = useCallback(
+    (barIndex: number) => clock.backingTimeline?.getTimeSignatureForBar(barIndex) ?? clock.timeSignature,
+    [clock.backingTimeline, clock.timeSignature],
+  );
+
+  const getBarStartBeat = useCallback(
+    (barIndex: number) =>
+      clock.backingTimeline?.getBarStartBeat(barIndex) ?? barIndex * clock.timeSignature.numerator,
+    [clock.backingTimeline, clock.timeSignature.numerator],
+  );
+
+  const getBarIndexForBeat = useCallback(
+    (beatPosition: number) =>
+      clock.backingTimeline?.getBarIndexForBeat(beatPosition) ??
+      Math.floor(beatPosition / clock.timeSignature.numerator),
+    [clock.backingTimeline, clock.timeSignature.numerator],
+  );
+
   return (
     <section className={styles.panel} aria-label="Live timing visualizations">
       {practice.showHitStrip && (
@@ -55,6 +82,8 @@ export function LivePracticePanel({
           driftSteadyMsPerBar={preset.driftSteadyMsPerBar}
           boundaries={practice.musicalBoundaries}
           getBeatAtTimeMs={getBeatAtTimeMs}
+          getBeatPerfTimeMs={clock.backingTimeline ? clock.getPerfTimeForBeat : undefined}
+          isBarDownbeat={clock.backingTimeline ? isBarDownbeat : undefined}
           fallbackBpm={clock.bpm}
           fallbackBeatsPerBar={clock.timeSignature.numerator}
           accentDownbeat={clock.accentDownbeat}
@@ -77,7 +106,11 @@ export function LivePracticePanel({
         <LiveNotationStrip
           hits={practice.liveNotationHits}
           takeId={practice.currentTakeId}
+          beatMapKey={practice.activeBeatMapKey}
           timeSignature={clock.timeSignature}
+          getTimeSignatureForBar={clock.backingTimeline ? getTimeSignatureForBar : undefined}
+          getBarStartBeat={clock.backingTimeline ? getBarStartBeat : undefined}
+          getBarIndexForBeat={clock.backingTimeline ? getBarIndexForBeat : undefined}
           subdivision={detection.subdivision}
           isRunning={clock.isRunning}
           isCountingIn={practice.isCountingIn}

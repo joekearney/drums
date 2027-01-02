@@ -1,8 +1,18 @@
+import { useState } from 'react';
 import { classifyTimingZone } from '../core/timing';
 import type { ClockControllerState } from '../app/useClock';
 import type { PracticeSessionState } from '../app/usePracticeSession';
 import type { TakeSimulationState } from '../app/useTakeSimulation';
 import styles from './ClockControlBar.module.css';
+
+const PLAYBACK_RATES: readonly number[] = [0.5, 0.75, 0.85, 0.9, 1.0, 1.1, 1.25];
+
+function formatTrackTime(sec: number): string {
+  const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
+  const m = Math.floor(safe / 60);
+  const s = Math.floor(safe % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 export interface ClockControlBarProps {
   readonly clock: ClockControllerState;
@@ -41,9 +51,11 @@ export function ClockControlBar({
   onAnalyseTake,
   onOpenDemoSimulation,
 }: ClockControlBarProps) {
+  const [mixOpen, setMixOpen] = useState(false);
   const { stats } = practice.analysis;
   const { liveDrift, targetPresetConfig: preset } = practice;
   const isAdaptiveRef = practice.timingReference === 'adaptive';
+  const isBackingTrack = clock.mode === 'backing-track' && clock.activeTrack !== null;
   const hasHits = stats.count > 0;
   const pocketPct = hasHits ? practice.pocketWithinPct : 0;
   const pocketToneClass = !hasHits
@@ -219,6 +231,43 @@ export function ClockControlBar({
         <div className={`${styles.syncBanner} ${syncBannerClass}`} role="status">
           <span>{syncBannerText}</span>
           {syncBannerHint && <span className={styles.syncBannerHint}>{syncBannerHint}</span>}
+        </div>
+      )}
+
+      {isBackingTrack && clock.activeTrack && (
+        <div className={`${styles.syncBanner} ${styles.syncBannerAccent}`} role="status">
+          <div className={styles.trackBannerInfo}>
+            <span>
+              <strong>{clock.activeTrack.trackTitle}</strong>
+              {clock.activeTrack.trackArtist ? ` · ${clock.activeTrack.trackArtist}` : ''}
+            </span>
+            <span
+              className={`${styles.trackStatusPill} ${
+                clock.activeTrack.beatMap.status === 'approved'
+                  ? styles.trackStatusApproved
+                  : styles.trackStatusDraft
+              }`}
+            >
+              {clock.activeTrack.beatMap.status.toUpperCase()}
+            </span>
+          </div>
+          <div className={styles.simBannerActions}>
+            <button
+              type="button"
+              onClick={() => setMixOpen((open) => !open)}
+              aria-expanded={mixOpen}
+              className={styles.simSoundBtn}
+            >
+              Mix
+            </button>
+            <button
+              type="button"
+              onClick={clock.unloadBackingTrack}
+              className={styles.simSoundBtn}
+            >
+              Exit Track
+            </button>
+          </div>
         </div>
       )}
 
@@ -453,9 +502,30 @@ export function ClockControlBar({
           )}
         </div>
 
-        {/* Right: Editable bpm (read-only detected bpm in external MIDI Clock In mode) */}
+        {/* Right: Editable bpm (read-only detected/instantaneous bpm in external or backing-track mode) */}
         <div className={styles.bpmZone}>
-          {isExternalClock ? (
+          {isBackingTrack ? (
+            <>
+              <span aria-label="Live track tempo bpm" className={styles.bpmReadout}>
+                {clock.bpm.toFixed(1)}
+              </span>
+              <div className={styles.backingRateRow}>
+                <span className={styles.bpmUnit}>bpm</span>
+                <select
+                  aria-label="Playback speed"
+                  value={clock.playbackRate}
+                  onChange={(e) => clock.setPlaybackRate(Number(e.target.value))}
+                  className={styles.rateSelect}
+                >
+                  {PLAYBACK_RATES.map((r) => (
+                    <option key={r} value={r}>
+                      {r}×
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          ) : isExternalClock ? (
             <>
               <span
                 aria-label="External tempo bpm"
@@ -488,8 +558,122 @@ export function ClockControlBar({
         </div>
       </div>
 
+      {/* Backing-track transport row */}
+      {isBackingTrack && clock.activeTrack && (
+        <div className={styles.backingTransportWrap}>
+          <div className={styles.backingTransportRow}>
+            <span className={styles.timeReadout}>
+              {formatTrackTime(clock.trackTimeSec)} /{' '}
+              {formatTrackTime(clock.activeTrack.beatMap.durationSec)}
+            </span>
+            <input
+              type="range"
+              aria-label="Track position"
+              min={0}
+              max={Math.max(1, clock.activeTrack.beatMap.durationSec)}
+              step={0.1}
+              value={Math.max(
+                0,
+                Math.min(clock.activeTrack.beatMap.durationSec, clock.trackTimeSec),
+              )}
+              onChange={(e) => clock.seek(Number(e.target.value))}
+              className={styles.bpmSlider}
+            />
+            <button
+              type="button"
+              aria-pressed={clock.loopRange !== null}
+              onClick={() => {
+                if (clock.loopRange !== null) {
+                  clock.setLoop(null);
+                  return;
+                }
+                const tl = clock.backingTimeline;
+                if (!tl) return;
+                const curBeat = tl.getBeatAtTimeSec(clock.trackTimeSec);
+                const curBar = Math.max(0, tl.getBarIndexForBeat(curBeat));
+                const startBeat = tl.getBarStartBeat(curBar);
+                const endBeat = tl.getBarStartBeat(curBar + 4);
+                clock.setLoop({ startBeat, endBeat });
+              }}
+              className={`${styles.loopBtn} ${clock.loopRange !== null ? styles.loopBtnActive : ''}`}
+            >
+              {clock.loopRange !== null ? 'Loop On' : 'Loop 4 bars'}
+            </button>
+            {practice.totalRecordedHits > 0 && (
+              <div className={styles.utilityActions}>
+                {!clock.isRunning && onAnalyseTake && (
+                  <button type="button" onClick={onAnalyseTake} className={styles.analyseBtn}>
+                    Analyse
+                  </button>
+                )}
+                <button type="button" onClick={practice.clearTake} className={styles.resetBtn}>
+                  Reset
+                </button>
+              </div>
+            )}
+          </div>
+
+          {mixOpen && (
+            <div className={styles.stemMixRow}>
+              <label className={styles.stemSliderLabel}>
+                <span>Drumless</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1.25}
+                  step={0.05}
+                  value={clock.stemMix.noDrums}
+                  onChange={(e) => clock.setStemMix({ noDrums: Number(e.target.value) })}
+                />
+              </label>
+              <label className={styles.stemSliderLabel}>
+                <span>Original</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1.25}
+                  step={0.05}
+                  value={clock.stemMix.original}
+                  onChange={(e) => clock.setStemMix({ original: Number(e.target.value) })}
+                />
+              </label>
+              <label className={styles.stemSliderLabel}>
+                <span>Drums</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1.25}
+                  step={0.05}
+                  value={clock.stemMix.drums}
+                  onChange={(e) => clock.setStemMix({ drums: Number(e.target.value) })}
+                />
+              </label>
+              <label className={styles.stemSliderLabel}>
+                <span>Click</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={clock.stemMix.click}
+                  onChange={(e) => clock.setStemMix({ click: Number(e.target.value) })}
+                />
+              </label>
+              <label className={styles.accentCheckLabel}>
+                <input
+                  type="checkbox"
+                  checked={clock.accentDownbeat}
+                  onChange={(e) => clock.setAccentDownbeat(e.target.checked)}
+                />
+                <span>Accent Beat 1</span>
+              </label>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Slim tempo slider row */}
-      {(!isExternalClock || practice.totalRecordedHits > 0) && (
+      {!isBackingTrack && (!isExternalClock || practice.totalRecordedHits > 0) && (
         <div className={`${styles.utilityRow} ${isExternalClock ? styles.utilityRowCompact : ''}`}>
           {!isExternalClock && (
             <div className={styles.sliderSection}>

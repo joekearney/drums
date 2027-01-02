@@ -45,6 +45,8 @@ export interface HitStripCanvasProps {
   readonly driftSteadyMsPerBar?: number;
   readonly boundaries?: readonly MusicalBoundary[];
   readonly getBeatAtTimeMs?: (perfMs: number) => HitStripBeatSnapshot | null;
+  readonly getBeatPerfTimeMs?: (beatIndex: number) => number | null;
+  readonly isBarDownbeat?: (beatIndex: number) => boolean;
   readonly fallbackBpm?: number;
   readonly fallbackBeatsPerBar?: number;
   readonly accentDownbeat?: boolean;
@@ -96,6 +98,8 @@ function drawFrame(
   driftSteadyMsPerBar: number,
   boundaries: readonly MusicalBoundary[],
   beatSnapshot: HitStripBeatSnapshot | null,
+  getBeatPerfTimeMs: ((beatIndex: number) => number | null) | undefined,
+  isBarDownbeatFn: ((beatIndex: number) => boolean) | undefined,
   fallbackBpm: number,
   fallbackBeatsPerBar: number,
   accentDownbeat: boolean,
@@ -288,12 +292,19 @@ function drawFrame(
     const safeBeatsPerBar = Math.max(1, beatSnapshot.beatsPerBar);
     const startBeat = Math.floor(beatSnapshot.beatPosition);
     for (let b = startBeat; ; b -= 1) {
-      const beatPerfMs = nowMs - (beatSnapshot.beatPosition - b) * beatSnapshot.beatDurationMs;
+      const mappedMs = getBeatPerfTimeMs ? getBeatPerfTimeMs(b) : null;
+      const beatPerfMs =
+        mappedMs !== null && Number.isFinite(mappedMs)
+          ? mappedMs
+          : nowMs - (beatSnapshot.beatPosition - b) * beatSnapshot.beatDurationMs;
       if (beatPerfMs < startMs) break;
       if (beatPerfMs > nowMs + 10) continue;
       const x = Math.round(plotLeft + ((beatPerfMs - startMs) / windowMs) * plotWidth) + 0.5;
       const isDownbeat =
-        accentDownbeat && ((b % safeBeatsPerBar) + safeBeatsPerBar) % safeBeatsPerBar === 0;
+        accentDownbeat &&
+        (isBarDownbeatFn
+          ? isBarDownbeatFn(b)
+          : ((b % safeBeatsPerBar) + safeBeatsPerBar) % safeBeatsPerBar === 0);
       ctx.strokeStyle = isDownbeat ? palette.borderDefault : palette.borderSubtle;
       ctx.lineWidth = isDownbeat ? 1.5 : 1;
       ctx.beginPath();
@@ -484,6 +495,8 @@ export function HitStripCanvas({
   driftSteadyMsPerBar = 5,
   boundaries = [],
   getBeatAtTimeMs,
+  getBeatPerfTimeMs,
+  isBarDownbeat,
   fallbackBpm = 120,
   fallbackBeatsPerBar = 4,
   accentDownbeat = false,
@@ -499,6 +512,10 @@ export function HitStripCanvas({
   boundariesRef.current = boundaries;
   const getBeatRef = useRef(getBeatAtTimeMs);
   getBeatRef.current = getBeatAtTimeMs;
+  const getBeatPerfTimeRef = useRef(getBeatPerfTimeMs);
+  getBeatPerfTimeRef.current = getBeatPerfTimeMs;
+  const isBarDownbeatRef = useRef(isBarDownbeat);
+  isBarDownbeatRef.current = isBarDownbeat;
   const sizeRef = useRef({ width: 0, height: 0 });
   const referenceTimeRef = useRef(referenceTimeMs);
   referenceTimeRef.current = referenceTimeMs;
@@ -571,6 +588,8 @@ export function HitStripCanvas({
         driftSteadyMsPerBar,
         boundariesRef.current,
         beatSnapshot,
+        getBeatPerfTimeRef.current,
+        isBarDownbeatRef.current,
         fallbackBpm,
         fallbackBeatsPerBar,
         accentDownbeat,
@@ -629,6 +648,8 @@ export function HitStripCanvas({
             driftSteadyMsPerBar,
             boundariesRef.current,
             beatSnapshot,
+            getBeatPerfTimeRef.current,
+            isBarDownbeatRef.current,
             fallbackBpm,
             fallbackBeatsPerBar,
             accentDownbeat,

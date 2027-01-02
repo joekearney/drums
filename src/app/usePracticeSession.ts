@@ -117,6 +117,7 @@ export interface PracticeSessionState {
   readonly stopTimeMs: number | null;
   readonly wakeLock: WakeLockState;
   readonly currentTakeId: string;
+  readonly activeBeatMapKey: string | null;
   readonly getTakeBeatAtTimeMs: (perfMs: number) => {
     readonly takeBeatPosition: number;
     readonly beatDurationMs: number;
@@ -234,9 +235,18 @@ export function usePracticeSession(
   const groupInclusionOverridesRef = useRef(midi.groupInclusionOverrides);
   groupInclusionOverridesRef.current = midi.groupInclusionOverrides;
 
+  const activeTrackRef = useRef(clock.activeTrack);
+  activeTrackRef.current = clock.activeTrack;
+  const playbackRateRef = useRef(clock.playbackRate);
+  playbackRateRef.current = clock.playbackRate;
+  const activeBeatMapKey = clock.activeTrack
+    ? `${clock.activeTrack.beatMap.id}:r${clock.activeTrack.beatMap.revision}:${clock.playbackRate}`
+    : null;
+
   const hitIdRef = useRef(0);
   const unwrapCacheRef = useRef<{
     takeId: string;
+    beatMapKey: string | null;
     targetPreset: TimingTargetPresetId;
     subdivision: SubdivisionGrid;
     beatsPerBar: number;
@@ -269,8 +279,10 @@ export function usePracticeSession(
     const detectedSub = detectSubdivision(rawHits, currentSubMode).subdivision;
     const columns = encodeRawHitsToColumns(rawHits);
 
+    const activeTrack = activeTrackRef.current;
+    const rate = playbackRateRef.current;
     let inferredBeatOffset: number | undefined;
-    if (!accentDownbeatRef.current && activeCountInBeatsRef.current === 0) {
+    if (!activeTrack && !accentDownbeatRef.current && activeCountInBeatsRef.current === 0) {
       const includedForAlign: RawBeatHit[] = [];
       for (const hit of rawHits) {
         const resolved = resolveKitNote(
@@ -296,16 +308,36 @@ export function usePracticeSession(
       }
     }
 
+    const trackRef = activeTrack
+      ? {
+          trackId: activeTrack.trackId,
+          trackTitle: activeTrack.trackTitle,
+          ...(activeTrack.trackArtist ? { trackArtist: activeTrack.trackArtist } : {}),
+          beatMapId: activeTrack.beatMap.id,
+          beatMapRevision: activeTrack.beatMap.revision,
+          beatMapStatus: activeTrack.beatMap.status,
+          playbackRate: rate,
+          ...(activeTrack.contentHash ? { contentHash: activeTrack.contentHash } : {}),
+        }
+      : undefined;
+
+    const title = activeTrack
+      ? Math.abs(rate - 1) >= 0.01
+        ? `${activeTrack.trackTitle} (${Math.round(rate * 100)}%)`
+        : activeTrack.trackTitle
+      : generateTakeTitle(rawHits, detectedSub, terminologyRef.current);
+
     return {
       schemaVersion: SESSION_SCHEMA_VERSION,
       id: activeTakeIdRef.current,
       createdAt: new Date().toISOString(),
-      title: generateTakeTitle(rawHits, detectedSub, terminologyRef.current),
+      title,
       kitProfileId: kitProfileIdRef.current,
       clockMode: clockModeRef.current,
       timeSignature: timeSignatureRef.current,
       subdivisionOverride: currentSubMode === 'auto' ? null : currentSubMode,
       ...(inferredBeatOffset !== undefined ? { beatOffset: inferredBeatOffset } : {}),
+      ...(trackRef ? { trackRef } : {}),
       t: columns.t,
       b: columns.b,
       bpm: columns.bpm,
@@ -453,14 +485,16 @@ export function usePracticeSession(
       });
     }
 
+    const timeline = clock.backingTimeline ?? undefined;
     const activeRawHits = trimHitsToRecentWindow(includedRawHits, rollingWindowSec);
-    const detection = detectSubdivision(activeRawHits, subdivisionMode);
+    const detection = detectSubdivision(activeRawHits, subdivisionMode, timeline);
     const beatsPerBar = clock.timeSignature.numerator;
 
     let cache = unwrapCacheRef.current;
     const needsReset =
       !cache ||
       cache.takeId !== currentTakeId ||
+      cache.beatMapKey !== activeBeatMapKey ||
       cache.targetPreset !== targetPreset ||
       cache.subdivision !== detection.subdivision ||
       cache.beatsPerBar !== beatsPerBar ||
@@ -475,6 +509,7 @@ export function usePracticeSession(
     if (needsReset) {
       cache = {
         takeId: currentTakeId,
+        beatMapKey: activeBeatMapKey,
         targetPreset,
         subdivision: detection.subdivision,
         beatsPerBar,
@@ -492,6 +527,8 @@ export function usePracticeSession(
           outlierPctThreshold: targetPresetConfig.outlierPctThreshold,
           minVelocity,
           flamMaxGapMs,
+          timeMap: timeline,
+          meterMap: timeline,
         }),
       };
       unwrapCacheRef.current = cache;
@@ -507,6 +544,8 @@ export function usePracticeSession(
           beatsPerBar,
           targetPresetConfig.outlierThresholdMs,
           targetPresetConfig.outlierPctThreshold,
+          timeline,
+          timeline,
         );
         cache.rawFull.push(q);
         if (adaptivePlacement) {
@@ -563,9 +602,10 @@ export function usePracticeSession(
     const nextLiveDrift = computeLiveDrift(nextAnalysis.hits, beatsPerBar, {
       steadyMsPerBar: targetPresetConfig.driftSteadyMsPerBar,
       steadyBpm: targetPresetConfig.driftSteadyBpm,
+      meterMap: timeline,
     });
 
-    const phaseAnchors = buildDriftPhaseAnchors(nextAnalysis.driftByBar, beatsPerBar);
+    const phaseAnchors = buildDriftPhaseAnchors(nextAnalysis.driftByBar, beatsPerBar, timeline);
     const useAdaptiveRef =
       timingReference === 'adaptive' &&
       nextAnalysis.hits.length >= ADAPTIVE_REF_MIN_HITS &&
@@ -578,6 +618,7 @@ export function usePracticeSession(
             nextAnalysis.driftByBar,
             beatsPerBar,
             targetPresetConfig.pocketTargetMs,
+            timeline,
           )
         : computePctWithinMs(nextAnalysis.hits, targetPresetConfig.pocketTargetMs);
 
@@ -644,6 +685,8 @@ export function usePracticeSession(
     showLiveNotation,
     clock.bpm,
     clock.timeSignature.numerator,
+    clock.backingTimeline,
+    activeBeatMapKey,
   ]);
 
   const getTakeBeatAtTimeMs = useCallback((perfMs: number) => {
@@ -840,6 +883,7 @@ export function usePracticeSession(
     stopTimeMs,
     wakeLock,
     currentTakeId,
+    activeBeatMapKey,
     getTakeBeatAtTimeMs,
     buildStoredTakeSnapshot,
     clearTake,

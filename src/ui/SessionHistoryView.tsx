@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
+import type { BeatMapV1 } from '../core/clock';
 import { exportTakeToJson, isDemoTakeId, type StoredTake, type TakeSummary } from '../core/storage';
 import {
   classifyTimingZone,
@@ -33,6 +34,7 @@ export interface SessionHistoryViewProps {
   readonly onSimulateTake?: (take: StoredTake) => void;
   readonly canSimulate?: boolean;
   readonly simulateDisabledReason?: string | null;
+  readonly resolveBeatMap?: (trackId: string, revision?: number) => Promise<BeatMapV1 | null>;
 }
 
 function sanitizeFilename(title: string): string {
@@ -101,6 +103,7 @@ export function SessionHistoryView({
   onSimulateTake,
   canSimulate,
   simulateDisabledReason,
+  resolveBeatMap,
 }: SessionHistoryViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [listCollapsed, setListCollapsed] = useState(false);
@@ -365,6 +368,7 @@ export function SessionHistoryView({
                 onSimulateTake={onSimulateTake}
                 canSimulate={canSimulate}
                 simulateDisabledReason={simulateDisabledReason}
+                resolveBeatMap={resolveBeatMap}
               />
             ) : (
               <div className={styles.emptyCard}>Select a take from the list to analyse it.</div>

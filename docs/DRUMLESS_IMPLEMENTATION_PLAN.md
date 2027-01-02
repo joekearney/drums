@@ -270,7 +270,7 @@ Add/modify with zero React/DOM/I/O dependencies:
   - Add capability flags in `src/platform/types.ts`: `supportsBackingTrack`, `supportsLocalStemCache`.
 - **Verification:** `cargo test --manifest-path crates/drums-engine/Cargo.toml` + Vitest clock/timeline tests + manual Scarlett 16i16 check (backing on `Playback 1–2`, click isolated on `Playback 3–4` in Focusrite Control 2).
 
-### I4 — Variable-Tempo Practice & Analysis UI (`src/app/`, `src/ui/`)
+### I4 — Variable-Tempo Practice & Analysis UI (`src/app/`, `src/ui/`) ✅
 
 - `src/app/useClock.ts` (L119–152, L279–299) — add `'backing-track'` mode via `usePlatform()`, expose `seek`, `setPlaybackRate`, `setLoop`, `setStemMix`, `setAccentDownbeat`.
 - `src/app/usePracticeSession.ts` (L224–227, L270–317, L354, L458, L466–508, L563–579, L654) — wire `BeatTimeMap`/`BeatMeterMap`, skip `detectBarAlignment` when `trackRef` exists, attach `trackRef` to saved `StoredTakeV1`.

@@ -15,7 +15,11 @@ export interface LiveNotationBeatSnapshot {
 export interface LiveNotationStripProps {
   readonly hits: readonly QuantizedHit[];
   readonly takeId: string;
+  readonly beatMapKey?: string | null;
   readonly timeSignature: TimeSignature;
+  readonly getTimeSignatureForBar?: (barIndex: number) => TimeSignature;
+  readonly getBarStartBeat?: (barIndex: number) => number;
+  readonly getBarIndexForBeat?: (beatPosition: number) => number;
   readonly subdivision: SubdivisionGrid;
   readonly isRunning: boolean;
   readonly isCountingIn: boolean;
@@ -66,7 +70,11 @@ function interpolateBeatX(geometry: BarMeasureGeometry, beatInBar: number): numb
 export const LiveNotationStrip = memo(function LiveNotationStrip({
   hits,
   takeId,
+  beatMapKey = null,
   timeSignature,
+  getTimeSignatureForBar,
+  getBarStartBeat,
+  getBarIndexForBeat,
   subdivision,
   isRunning,
   isCountingIn,
@@ -165,7 +173,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
     return () => clearInterval(id);
   }, [isRunning]);
 
-  const cacheKey = `${takeId}:${timeSignature.numerator}/${timeSignature.denominator}:${subdivision}:${driftTolerant ? 'dt' : 'raw'}:${minVelocity}:${flamMaxGapMs}:${onTimeHalfWidthMs}:${outlierThresholdMs ?? ''}:${outlierPctThreshold ?? ''}`;
+  const cacheKey = `${takeId}:${beatMapKey ?? ''}:${timeSignature.numerator}/${timeSignature.denominator}:${subdivision}:${driftTolerant ? 'dt' : 'raw'}:${minVelocity}:${flamMaxGapMs}:${onTimeHalfWidthMs}:${outlierThresholdMs ?? ''}:${outlierPctThreshold ?? ''}`;
   if (cacheKeyRef.current !== cacheKey) {
     cacheKeyRef.current = cacheKey;
     frozenCacheRef.current.clear();
@@ -212,6 +220,9 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
         outlierThresholdMs,
         outlierPctThreshold,
         startBarOverride: manualStartBar,
+        getTimeSignatureForBar,
+        getBarStartBeat,
+        getBarIndexForBeat,
       },
       frozenCacheRef.current,
     );
@@ -226,6 +237,9 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
     driftTolerant,
     fallbackBpm,
     flamMaxGapMs,
+    getBarIndexForBeat,
+    getBarStartBeat,
+    getTimeSignatureForBar,
     isCountingIn,
     isRunning,
     manualStartBar,
@@ -296,8 +310,13 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
       const snap = getBeatRef.current(nowMs);
       const beatsPerBar = timeSignature.numerator;
       const countInBeat = snap.takeBeatPosition < 0 || inCountIn;
-      const targetBar = countInBeat ? 0 : Math.floor(snap.takeBeatPosition / beatsPerBar);
-      const beatInBar = countInBeat ? 0 : snap.takeBeatPosition - targetBar * beatsPerBar;
+      const targetBar = countInBeat
+        ? 0
+        : getBarIndexForBeat
+          ? getBarIndexForBeat(snap.takeBeatPosition)
+          : Math.floor(snap.takeBeatPosition / beatsPerBar);
+      const barStartBeat = getBarStartBeat ? getBarStartBeat(targetBar) : targetBar * beatsPerBar;
+      const beatInBar = countInBeat ? 0 : snap.takeBeatPosition - barStartBeat;
 
       for (const [barIndex, el] of playheadElsRef.current.entries()) {
         if (barIndex !== targetBar) {
@@ -327,7 +346,7 @@ export const LiveNotationStrip = memo(function LiveNotationStrip({
       cancelAnimationFrame(rafId);
       hideAll();
     };
-  }, [isRunning, rollingWindow.isFollowingLive, timeSignature.numerator]);
+  }, [getBarIndexForBeat, getBarStartBeat, isRunning, rollingWindow.isFollowingLive, timeSignature.numerator]);
 
   const stepBars = useCallback(
     (delta: number) => {

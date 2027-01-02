@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { BeatMapTimeline, type BeatMapV1 } from '../core/clock';
 import {
   INSTRUMENT_GROUPS,
   getInstrumentGroup,
@@ -67,6 +68,7 @@ export interface PostTakeAnalysisPanelProps {
   readonly onSimulateTake?: (take: StoredTake) => void;
   readonly canSimulate?: boolean;
   readonly simulateDisabledReason?: string | null;
+  readonly resolveBeatMap?: (trackId: string, revision?: number) => Promise<BeatMapV1 | null>;
 }
 
 const SUBDIV_OPTIONS: readonly SubdivisionMode[] = ['auto', 1, 2, 3, 4, 6];
@@ -134,7 +136,33 @@ export function PostTakeAnalysisPanel({
   onSimulateTake,
   canSimulate = true,
   simulateDisabledReason = null,
+  resolveBeatMap,
 }: PostTakeAnalysisPanelProps) {
+  const [resolvedBeatMap, setResolvedBeatMap] = useState<BeatMapV1 | null>(null);
+  const trackRef = take.trackRef;
+
+  useEffect(() => {
+    if (!trackRef || !resolveBeatMap) {
+      setResolvedBeatMap(null);
+      return;
+    }
+    let cancelled = false;
+    void resolveBeatMap(trackRef.trackId, trackRef.beatMapRevision)
+      .then((bm) => {
+        if (!cancelled) setResolvedBeatMap(bm);
+      })
+      .catch(() => {
+        if (!cancelled) setResolvedBeatMap(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resolveBeatMap, trackRef]);
+
+  const beatMapTimeline = useMemo(() => {
+    if (!resolvedBeatMap || !trackRef) return null;
+    return new BeatMapTimeline(resolvedBeatMap, trackRef.playbackRate);
+  }, [resolvedBeatMap, trackRef]);
   const [internalAnalysisTab, setInternalAnalysisTab] = useState<'timing' | 'dynamics'>('timing');
   const [notationColorMode, setNotationColorMode] = useState<NotationColorMode>('timing');
   const [velocityColorMode, setVelocityColorMode] =
@@ -255,16 +283,22 @@ export function PostTakeAnalysisPanel({
       });
     }
 
-    const nextAutoAlignment = detectBarAlignment(includedUnshiftedHits, beatsPerBar);
-    const includedHits = applyBeatOffset(includedUnshiftedHits, beatOffset);
+    const nextAutoAlignment = trackRef
+      ? { beatOffset: 0, confidence: 'low' as const, reason: 'Aligned to backing track BeatMap' }
+      : detectBarAlignment(includedUnshiftedHits, beatsPerBar);
+    const includedHits = trackRef ? includedUnshiftedHits : applyBeatOffset(includedUnshiftedHits, beatOffset);
+    const timeMap = beatMapTimeline ?? undefined;
+    const meterMap = beatMapTimeline ?? undefined;
 
-    const preliminary = detectSubdivision(includedHits, subdivisionMode);
+    const preliminary = detectSubdivision(includedHits, subdivisionMode, timeMap);
     const rawPrelimQuantized = quantizeHits(
       includedHits,
       preliminary.subdivision,
       beatsPerBar,
       preset.outlierThresholdMs,
       preset.outlierPctThreshold,
+      timeMap,
+      meterMap,
     );
     const prelimQuantized = adaptivePlacement
       ? unwrapQuantizedHits(rawPrelimQuantized, {
@@ -273,6 +307,8 @@ export function PostTakeAnalysisPanel({
           outlierPctThreshold: preset.outlierPctThreshold,
           minVelocity,
           flamMaxGapMs,
+          timeMap,
+          meterMap,
         })
       : rawPrelimQuantized;
     const absErrors = prelimQuantized.map((h) => Math.abs(h.errorMs));
@@ -294,6 +330,8 @@ export function PostTakeAnalysisPanel({
       adaptivePlacement,
       minVelocity,
       flamMaxGapMs,
+      timeMap,
+      meterMap,
     });
 
     const nextDriftCompensation = computeDriftCompensation(
@@ -301,6 +339,7 @@ export function PostTakeAnalysisPanel({
       nextAnalysis.driftByBar,
       {
         beatsPerBar,
+        meterMap,
         outlierThresholdMs: preset.outlierThresholdMs,
         outlierPctThreshold: preset.outlierPctThreshold,
         onTimeHalfWidthMs: preset.onTimeHalfWidthMs,
@@ -346,6 +385,7 @@ export function PostTakeAnalysisPanel({
     };
   }, [
     adaptivePlacement,
+    beatMapTimeline,
     beatOffset,
     beatsPerBar,
     flamMaxGapMs,
@@ -358,6 +398,7 @@ export function PostTakeAnalysisPanel({
     take,
     takeProfile,
     terminology,
+    trackRef,
   ]);
 
   const dynamics = useMemo(() => analyzeDynamicsHits(analysis.hits), [analysis.hits]);
@@ -376,9 +417,17 @@ export function PostTakeAnalysisPanel({
         outlierPctThreshold: preset.outlierPctThreshold,
         minVelocity,
         flamMaxGapMs,
+        ...(beatMapTimeline
+          ? {
+              getTimeSignatureForBar: (barIdx: number) =>
+                beatMapTimeline.getTimeSignatureForBar(barIdx),
+              getBarStartBeat: (barIdx: number) => beatMapTimeline.getBarStartBeat(barIdx),
+            }
+          : {}),
       }),
     [
       adaptivePlacement,
+      beatMapTimeline,
       analysis.hits,
       detection.subdivision,
       flamMaxGapMs,
@@ -542,6 +591,12 @@ export function PostTakeAnalysisPanel({
             {stats.count} included{excludedCount > 0 ? ` (${excludedCount} excluded)` : ''}
           </span>
           <span>{takeProfile.name}</span>
+          {trackRef && (
+            <span>
+              <strong>{trackRef.trackTitle}</strong> · BeatMap rev {trackRef.beatMapRevision} (
+              {trackRef.beatMapStatus.toUpperCase()}) · {trackRef.playbackRate}×
+            </span>
+          )}
         </div>
 
         <div className={styles.controlsBar}>
@@ -663,8 +718,9 @@ export function PostTakeAnalysisPanel({
             </div>
           </div>
 
-          <div className={styles.controlGroup}>
-            <span className={styles.controlLabel}>Bar align</span>
+          {!trackRef && (
+            <div className={styles.controlGroup}>
+              <span className={styles.controlLabel}>Bar align</span>
             <div className={styles.pillWrap} role="group" aria-label="Bar alignment">
               <button
                 type="button"
@@ -714,6 +770,7 @@ export function PostTakeAnalysisPanel({
               )}
             </div>
           </div>
+          )}
 
           <div className={styles.controlGroup}>
             <span className={styles.controlLabel}>Groups</span>
@@ -1511,7 +1568,9 @@ export function PostTakeAnalysisPanel({
                   ? 'MIDI Clock Out'
                   : take.clockMode === 'midi-clock-in'
                     ? 'MIDI Clock In'
-                    : 'Web Audio'}
+                    : take.clockMode === 'backing-track'
+                      ? 'Backing Track'
+                      : 'Web Audio'}
               </strong>
             </span>
             <span>

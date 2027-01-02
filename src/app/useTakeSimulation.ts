@@ -260,14 +260,18 @@ export function useTakeSimulation({
     }
     practiceRef.current.clearTake();
 
-    const summary = summarizeTake(armedTake);
-    const targetBpm = Math.round(summary.medianBpm) || 100;
-    const targetTs: TimeSignature = {
-      numerator: armedTake.timeSignature[0],
-      denominator: armedTake.timeSignature[1],
-    };
-    clockRef.current.setBpm(targetBpm);
-    clockRef.current.setTimeSignature(targetTs);
+    if (armedTake.trackRef && clockRef.current.mode === 'backing-track') {
+      clockRef.current.setPlaybackRate(armedTake.trackRef.playbackRate);
+    } else {
+      const summary = summarizeTake(armedTake);
+      const targetBpm = Math.round(summary.medianBpm) || 100;
+      const targetTs: TimeSignature = {
+        numerator: armedTake.timeSignature[0],
+        denominator: armedTake.timeSignature[1],
+      };
+      clockRef.current.setBpm(targetBpm);
+      clockRef.current.setTimeSignature(targetTs);
+    }
   }, [armedTake, replayTransport]);
 
   useEffect(() => {
@@ -306,21 +310,30 @@ export function useTakeSimulation({
       }
       currentPractice.clearTake();
 
-      const summary = summarizeTake(take);
-      const targetBpm = Math.round(summary.medianBpm) || 100;
-      const targetTs: TimeSignature = {
-        numerator: take.timeSignature[0],
-        denominator: take.timeSignature[1],
-      };
-
-      currentClock.setBpm(targetBpm);
-      currentClock.setTimeSignature(targetTs);
+      const isBackingTrackReplay = Boolean(take.trackRef && currentClock.mode === 'backing-track');
+      if (isBackingTrackReplay && take.trackRef) {
+        currentClock.setPlaybackRate(take.trackRef.playbackRate);
+      } else {
+        const summary = summarizeTake(take);
+        const targetBpm = Math.round(summary.medianBpm) || 100;
+        const targetTs: TimeSignature = {
+          numerator: take.timeSignature[0],
+          denominator: take.timeSignature[1],
+        };
+        currentClock.setBpm(targetBpm);
+        currentClock.setTimeSignature(targetTs);
+      }
       await Promise.all([currentClock.start(), ensureSynth().prepare()]);
 
-      const expectedCountInBeats = currentPractice.countInEnabled ? targetTs.numerator : 0;
+      const targetTsNum = take.timeSignature[0];
+      const expectedCountInBeats =
+        !isBackingTrackReplay && currentPractice.countInEnabled ? targetTsNum : 0;
       replayTransport.start(storedTakeToReplaySequence(take), {
         trimLeadingEmptyBars: true,
         tailBeats: 0.5,
+        getPerfTimeForBeat: isBackingTrackReplay
+          ? (beat) => clockRef.current.getPerfTimeForBeat(beat) ?? performance.now()
+          : undefined,
         clockAnchor: (perfMs) => {
           const snap = clockRef.current.getBeatAtTimestamp(perfMs);
           return {
