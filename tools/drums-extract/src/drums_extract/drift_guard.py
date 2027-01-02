@@ -1434,20 +1434,42 @@ def resolve_with_anchors(
         key=lambda a: float(a["timeSec"]),
     )
 
+    idx_act = np.flatnonzero(p > 0.15)
+    raw_first_sec = float(idx_act[0] / fps) if idx_act.size else 0.0
+    raw_last_sec = float(idx_act[-1] / fps) if idx_act.size else duration_sec
+
     pinned_indices: set[int] = set()
     if sorted_anchors and old_times.size >= 4:
         med_bpm = float(existing_beatmap.get("gridInfo", {}).get("medianBpm", 120.0))
-        # Build local tempo curve ONLY on the bracketed slice for <16 ms speed!
         a_min = float(sorted_anchors[0]["timeSec"])
         a_max = float(sorted_anchors[-1]["timeSec"])
-        left_idx = max(0, int(np.searchsorted(old_times, a_min)) - 3)
-        right_idx = min(old_times.size - 1, int(np.searchsorted(old_times, a_max)) + 3)
+        tail_end_sec = min(duration_sec, max(float(old_times[-1]), raw_last_sec) + 0.35)
+        tail_end_sec = max(tail_end_sec, a_max)
 
-        t_left = float(old_times[left_idx])
-        t_right = float(old_times[right_idx])
+        first_anchor = sorted_anchors[0]
+        is_dragged_first = first_anchor.get("beatIndex") is not None
 
-        f_lo = max(0, int(math.floor(t_left * fps)) - 5)
-        f_hi = min(n, int(math.ceil(t_right * fps)) + 5)
+        if is_dragged_first:
+            req_idx = int(first_anchor["beatIndex"])
+            if 0 <= req_idx < old_times.size and abs(float(old_times[req_idx]) - a_min) < 2.0:
+                left_idx = req_idx
+            else:
+                left_idx = int(np.searchsorted(old_times, a_min))
+            prefix_t = old_times[:left_idx]
+            prefix_c = old_confs[:left_idx]
+            while prefix_t.size > 0 and float(prefix_t[-1]) >= a_min - 0.08:
+                prefix_t = prefix_t[:-1]
+                prefix_c = prefix_c[:-1]
+            left_idx = int(prefix_t.size)
+            slice_start_sec = a_min
+        else:
+            left_idx = max(0, int(np.searchsorted(old_times, a_min)) - 3)
+            prefix_t = old_times[:left_idx]
+            prefix_c = old_confs[:left_idx]
+            slice_start_sec = float(old_times[left_idx])
+
+        f_lo = max(0, int(math.floor(slice_start_sec * fps)) - 5)
+        f_hi = min(n, int(math.ceil(tail_end_sec * fps)) + 5)
 
         t_loc_full, c_loc_full = _build_local_tempo_from_curve(
             existing_beatmap.get("localBpmCurve1Hz") or [],
@@ -1455,63 +1477,149 @@ def resolve_with_anchors(
             fps,
             med_bpm,
         )
-        # Only compute emission score inside the bracketed slice [f_lo, f_hi]!
+        # Only compute emission score inside the active slice [f_lo, f_hi]!
         obs_slice = _compute_emission_score(beat_l[f_lo:f_hi], p[f_lo:f_hi], c_loc_full[f_lo:f_hi])
         t_loc_slice = t_loc_full[f_lo:f_hi]
         c_loc_slice = c_loc_full[f_lo:f_hi]
         t_off = f_lo / fps
 
-        waypoints: list[tuple[float, bool]] = [(t_left - t_off, False)]
-        for a in sorted_anchors:
-            at = float(a["timeSec"])
-            if at > t_left + 0.05 and at < t_right - 0.05:
-                waypoints.append((at - t_off, True))
-        waypoints.append((t_right - t_off, False))
+        if is_dragged_first:
+            waypoints: list[tuple[float, bool]] = [(a_min - t_off, True)]
+            for a in sorted_anchors[1:]:
+                at = float(a["timeSec"])
+                if at > a_min + 0.05:
+                    waypoints.append((at - t_off, True))
+        else:
+            waypoints = [(slice_start_sec - t_off, False)]
+            for a in sorted_anchors:
+                at = float(a["timeSec"])
+                if at > slice_start_sec + 0.05:
+                    waypoints.append((at - t_off, True))
 
         seg_times: list[np.ndarray] = []
         seg_confs: list[np.ndarray] = []
         local_pinned: list[int] = []
         cursor = left_idx
 
-        for wi in range(len(waypoints) - 1):
-            wt0, p0 = waypoints[wi]
-            wt1, p1 = waypoints[wi + 1]
-            st, sc = _solve_bounded_span(
-                obs_slice,
-                beat_l[f_lo:f_hi],
-                p[f_lo:f_hi],
-                t_loc_slice,
-                c_loc_slice,
-                fps,
-                wt0,
-                wt1,
-                stiffness=eff_stiffness,
-                pin_start=p0,
-                pin_end=p1,
-            )
-            st_abs = st + t_off
-            if wi == 0:
-                seg_times.append(st_abs)
-                seg_confs.append(sc)
-                cursor += st_abs.size
-            else:
-                seg_times.append(st_abs[1:])
-                seg_confs.append(sc[1:])
-                cursor += st_abs.size - 1
-            if p1:
+        if len(waypoints) == 1:
+            wt0, p0 = waypoints[0]
+            seg_times.append(np.array([wt0 + t_off], dtype=np.float64))
+            fi = int(np.clip(round((wt0 + t_off) * fps), 0, n - 1))
+            seg_confs.append(np.array([float(np.max(p[max(0, fi - 1) : min(n, fi + 2)]))], dtype=np.float64))
+            cursor += 1
+            if p0:
                 local_pinned.append(cursor - 1)
+        else:
+            for wi in range(len(waypoints) - 1):
+                wt0, p0 = waypoints[wi]
+                wt1, p1 = waypoints[wi + 1]
+                st, sc = _solve_bounded_span(
+                    obs_slice,
+                    beat_l[f_lo:f_hi],
+                    p[f_lo:f_hi],
+                    t_loc_slice,
+                    c_loc_slice,
+                    fps,
+                    wt0,
+                    wt1,
+                    stiffness=eff_stiffness,
+                    pin_start=p0,
+                    pin_end=p1,
+                )
+                st_abs = st + t_off
+                if wi == 0:
+                    seg_times.append(st_abs)
+                    seg_confs.append(sc)
+                    cursor += st_abs.size
+                    if p0:
+                        local_pinned.append(left_idx)
+                else:
+                    seg_times.append(st_abs[1:])
+                    seg_confs.append(sc[1:])
+                    cursor += st_abs.size - 1
+                if p1:
+                    local_pinned.append(cursor - 1)
 
-        mid_t = np.concatenate(seg_times)
-        mid_c = np.concatenate(seg_confs)
+        # Downstream tail propagation from the last anchor to tail_end_sec.
+        a_last = waypoints[-1][0] + t_off
+        snapped_bpm = existing_beatmap.get("gridInfo", {}).get("snappedBpm")
+        grid_bpm = max(30.0, float(snapped_bpm if snapped_bpm else med_bpm))
+        period = 60.0 / grid_bpm
 
-        prefix_t = old_times[:left_idx]
-        prefix_c = old_confs[:left_idx]
-        suffix_t = old_times[right_idx + 1 :]
-        suffix_c = old_confs[right_idx + 1 :]
+        if tail_end_sec > a_last + 0.05:
+            if eff_mode == "constant-grid":
+                k_count = int(math.floor((tail_end_sec - a_last) / period))
+                if k_count >= 1:
+                    tail_abs = a_last + np.arange(1, k_count + 1, dtype=np.float64) * period
+                    tail_abs = tail_abs[tail_abs <= tail_end_sec]
+                    tail_confs = np.empty(tail_abs.size, dtype=np.float64)
+                    for ti, ts in enumerate(tail_abs):
+                        fi = int(np.clip(round(ts * fps), 0, n - 1))
+                        tail_confs[ti] = float(np.max(p[max(0, fi - 1) : min(n, fi + 2)]))
+                    if tail_abs.size > 0:
+                        seg_times.append(tail_abs)
+                        seg_confs.append(tail_confs)
+            else:
+                start_f_tail = int(np.clip(round((a_last - t_off) * fps), 0, obs_slice.size - 1))
+                end_f_tail = int(np.clip(round((tail_end_sec - t_off) * fps), start_f_tail, obs_slice.size - 1))
+                dp_tail = dp_inertial_beats(
+                    obs_slice,
+                    t_loc_slice,
+                    c_loc_slice,
+                    stiffness=eff_stiffness,
+                    start_frame=start_f_tail,
+                    end_frame=end_f_tail,
+                    pin_start=True,
+                    pin_end=False,
+                )
+                if dp_tail.size >= 2:
+                    t_tail, c_tail = _refine_subframe_times(dp_tail, beat_l[f_lo:f_hi], p[f_lo:f_hi], fps)
+                    t_tail[0] = a_last - t_off
+                    pin_mask = np.zeros(t_tail.size, dtype=bool)
+                    pin_mask[0] = True
+                    t_tail = _rts_kalman_smooth(t_tail, c_tail, pinned_mask=pin_mask)
+                    t_tail[0] = a_last - t_off
+                    seg_times.append(t_tail[1:] + t_off)
+                    seg_confs.append(c_tail[1:])
+                elif tail_end_sec - a_last > period:
+                    k_count = int(math.floor((tail_end_sec - a_last) / period))
+                    tail_abs = a_last + np.arange(1, k_count + 1, dtype=np.float64) * period
+                    tail_confs = np.array(
+                        [
+                            float(np.max(p[max(0, int(round(ts * fps)) - 1) : min(n, int(round(ts * fps)) + 2)]))
+                            for ts in tail_abs
+                        ],
+                        dtype=np.float64,
+                    )
+                    seg_times.append(tail_abs)
+                    seg_confs.append(tail_confs)
 
-        new_times = np.concatenate([prefix_t, mid_t, suffix_t])
-        new_confs = np.concatenate([prefix_c, mid_c, suffix_c])
-        pinned_indices = set(local_pinned)
+        combined_t = np.concatenate([prefix_t, *seg_times])
+        combined_c = np.concatenate([prefix_c, *seg_confs])
+
+        # Ensure strict monotonicity across any segment join boundary.
+        keep_mask = np.ones(combined_t.size, dtype=bool)
+        last_kept = -1e9
+        for idx in range(combined_t.size):
+            val = float(combined_t[idx])
+            if idx == 0 or val > last_kept + 0.05:
+                last_kept = val
+            else:
+                keep_mask[idx] = False
+
+        if not np.all(keep_mask):
+            old_to_new = np.cumsum(keep_mask) - 1
+            new_pinned: set[int] = set()
+            for pi in local_pinned:
+                if 0 <= pi < keep_mask.size and keep_mask[pi]:
+                    new_pinned.add(int(old_to_new[pi]))
+            pinned_indices = new_pinned
+            new_times = combined_t[keep_mask]
+            new_confs = combined_c[keep_mask]
+        else:
+            new_times = combined_t
+            new_confs = combined_c
+            pinned_indices = set(local_pinned)
 
         # Ensure exact anchor timestamp parity (0.000000 ms error).
         for a in sorted_anchors:
@@ -1536,9 +1644,6 @@ def resolve_with_anchors(
     _, grid_info = _classify_and_fit_grid(new_times, new_confs, eff_mode if eff_mode != "auto" else "adaptive-tempo")
 
     # Preserve existing active-region bounds for silence flags.
-    idx_act = np.flatnonzero(p > 0.15)
-    raw_first_sec = float(idx_act[0] / fps) if idx_act.size else 0.0
-    raw_last_sec = float(idx_act[-1] / fps) if idx_act.size else duration_sec
     ac_half_ratio = 0.0
     ac_dbl_ratio = 0.0
     for old_f in existing_beatmap.get("flaggedRegions") or []:

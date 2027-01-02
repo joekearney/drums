@@ -17,6 +17,8 @@ import {
   panViewWindow,
   setFlagReviewStatus,
   toggleAnchorList,
+  updateFlagBounds,
+  upsertDraggedBeatAnchor,
   zoomViewWindow,
 } from './clickApprovalHelpers';
 
@@ -165,6 +167,58 @@ describe('clickApprovalHelpers', () => {
     expect(deleteUserFlag(merged, added!.created.id).map((f) => f.id)).toEqual([
       'new-f9',
       'new-f3',
+    ]);
+  });
+
+  it('updates flag bounds and preserves edited bounds across re-solves', () => {
+    // Reject invalid tiny range — returns original reference unchanged.
+    expect(updateFlagBounds(SAMPLE_FLAGS, 'f3', 200, 200.1, 300)).toBe(SAMPLE_FLAGS);
+    // Resize f3 earlier so sorting order shifts ahead of f2.
+    const resized = updateFlagBounds(SAMPLE_FLAGS, 'f3', 110.5, 95.25, 300);
+    expect(resized.map((f) => f.id)).toEqual(['f1', 'f3', 'f2']);
+    expect(resized[1]!.startSec).toBe(95.25);
+    expect(resized[1]!.endSec).toBe(110.5);
+    expect(resized[1]!.boundsEdited).toBe(true);
+
+    const resolvedFresh: readonly BeatMapFlaggedRegion[] = [
+      {
+        id: 'fresh-f3',
+        kind: 'tempo_change',
+        severity: 'warning',
+        startSec: 96,
+        endSec: 120,
+        reason: 'Recomputed',
+      },
+    ];
+    const merged = mergeFlagAnnotations(resized, resolvedFresh);
+    expect(merged[0]!.id).toBe('fresh-f3');
+    expect(merged[0]!.startSec).toBe(95.25);
+    expect(merged[0]!.endSec).toBe(110.5);
+    expect(merged[0]!.boundsEdited).toBe(true);
+  });
+
+  it('upserts dragged beat anchors, replacing matching or nearby anchors sorted by time', () => {
+    const initial = upsertDraggedBeatAnchor([], 10.0, 10.18, 20);
+    expect(initial).toEqual([{ timeSec: 10.18, beatIndex: 20 }]);
+
+    // Move same beatIndex again and also keep another anchor further away.
+    const withSecond = upsertDraggedBeatAnchor(initial, 20.0, 20.05, 40);
+    expect(withSecond).toEqual([
+      { timeSec: 10.18, beatIndex: 20 },
+      { timeSec: 20.05, beatIndex: 40 },
+    ]);
+
+    const moved = upsertDraggedBeatAnchor(withSecond, 10.18, 9.85, 20);
+    expect(moved).toEqual([
+      { timeSec: 9.85, beatIndex: 20 },
+      { timeSec: 20.05, beatIndex: 40 },
+    ]);
+
+    // Deduplicate anchor within 0.15 s of newTimeSec even with different beatIndex.
+    const dedup = upsertDraggedBeatAnchor(moved, 9.75, 9.9, 19);
+    expect(dedup).toEqual([
+      { timeSec: 9.9, beatIndex: 19 },
+      { timeSec: 20.05, beatIndex: 40 },
     ]);
   });
 

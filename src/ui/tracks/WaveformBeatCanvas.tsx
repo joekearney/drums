@@ -28,7 +28,8 @@ export interface WaveformBeatCanvasProps {
   readonly accentDownbeat: boolean;
   readonly toolMode: WaveformToolMode;
   readonly onSeek: (timeSec: number) => void;
-  readonly onSetLoopRange: (startSec: number, endSec: number) => void;
+  readonly onSetLoopRange: (startSec: number, endSec: number, reason: 'create' | 'resize') => void;
+  readonly onMoveBeat: (beatIndex: number, origTimeSec: number, newTimeSec: number) => void;
   readonly onToggleAnchor: (timeSec: number) => void;
   readonly onDeleteAnchor: (timeSec: number) => void;
   readonly onChangeViewWindow: (next: ViewWindow) => void;
@@ -42,6 +43,8 @@ const WAVE_TOP = SPARK_TOP + SPARK_H + 20;
 const AXIS_H = 22;
 const DRAG_THRESHOLD_PX = 4;
 const LOOP_EDGE_HIT_PX = 7;
+const BEAT_LINE_HIT_PX = 6;
+const DIAMOND_HIT_X_PX = 8;
 const HANDLE_W = 6;
 const HANDLE_H = 14;
 const MIN_LOOP_SPAN_SEC = 0.5;
@@ -52,6 +55,13 @@ type DragCursor = 'grab' | 'grabbing' | 'ew-resize' | 'crosshair' | 'cell';
 interface DraftLoop {
   readonly startSec: number;
   readonly endSec: number;
+}
+
+interface DraftBeatDrag {
+  readonly beatIndex: number;
+  readonly origTimeSec: number;
+  readonly curTimeSec: number;
+  readonly nextPinTimeSec: number | null;
 }
 
 type DragSession =
@@ -79,6 +89,17 @@ type DragSession =
       moved: boolean;
     }
   | {
+      readonly kind: 'beat-move';
+      readonly pointerId: number;
+      readonly startClientX: number;
+      readonly beatIndex: number;
+      readonly origTimeSec: number;
+      readonly minTimeSec: number;
+      readonly maxTimeSec: number;
+      readonly nextPinTimeSec: number | null;
+      moved: boolean;
+    }
+  | {
       readonly kind: 'pin';
       readonly pointerId: number;
       readonly startClientX: number;
@@ -86,6 +107,15 @@ type DragSession =
       readonly shiftKey: boolean;
       moved: boolean;
     };
+
+function computeBeatStep(span: number, medBpm: number, toolMode: WaveformToolMode): number {
+  const avgBeatSec = 60 / Math.max(30, medBpm);
+  const visibleBeats = span / avgBeatSec;
+  if (toolMode === 'pin') {
+    return visibleBeats > 260 ? 16 : visibleBeats > 160 ? 8 : visibleBeats > 90 ? 4 : 1;
+  }
+  return visibleBeats > 260 ? 16 : visibleBeats > 120 ? 8 : visibleBeats > 55 ? 4 : 1;
+}
 
 interface OverviewDragSession {
   readonly pointerId: number;
@@ -136,6 +166,7 @@ export function WaveformBeatCanvas({
   toolMode,
   onSeek,
   onSetLoopRange,
+  onMoveBeat,
   onToggleAnchor,
   onDeleteAnchor,
   onChangeViewWindow,
@@ -149,6 +180,8 @@ export function WaveformBeatCanvas({
   const lastDragEndedAtRef = useRef(0);
 
   const [draftLoop, setDraftLoop] = useState<DraftLoop | null>(null);
+  const [draftBeatDrag, setDraftBeatDrag] = useState<DraftBeatDrag | null>(null);
+  const [hoveredBeatIdx, setHoveredBeatIdx] = useState<number | null>(null);
   const [hoverCursor, setHoverCursor] = useState<DragCursor>(() => defaultCursorForMode(toolMode));
   const [isOverviewDragging, setIsOverviewDragging] = useState(false);
 
@@ -204,6 +237,77 @@ export function WaveformBeatCanvas({
       return nearStart ? 'start' : 'end';
     },
     [loopEndSec, loopStartSec, viewWindow.endSec, viewWindow.startSec],
+  );
+
+  const hitTestBeatLine = useCallback(
+    (clientX: number, clientY: number): { readonly beatIndex: number; readonly timeSec: number } | null => {
+      const canvas = canvasRef.current;
+      if (!canvas) return null;
+      const beats = beatMap.beats;
+      if (beats.length === 0) return null;
+      const rect = canvas.getBoundingClientRect();
+      const plotW = Math.max(1, rect.width - PAD_X * 2);
+      const span = Math.max(0.5, viewWindow.endSec - viewWindow.startSec);
+      const relX = clientX - rect.left;
+      const relY = clientY - rect.top;
+      const xForTime = (t: number) => PAD_X + ((t - viewWindow.startSec) / span) * plotW;
+
+      if (toolMode === 'pin') {
+        const medBpm = beatMap.gridInfo.snappedBpm ?? beatMap.gridInfo.medianBpm ?? 120;
+        const stepBeat = computeBeatStep(span, medBpm, toolMode);
+        const avgBeatSec = 60 / Math.max(30, medBpm);
+        const visibleBeats = span / avgBeatSec;
+        let bestIdx = -1;
+        let bestDist = Infinity;
+        for (let i = 0; i < beats.length; i += 1) {
+          const b = beats[i]!;
+          if (b.timeSec < viewWindow.startSec || b.timeSec > viewWindow.endSec) continue;
+          if (i % stepBeat !== 0 && !(accentDownbeat && b.isDownbeat && visibleBeats <= 260)) {
+            continue;
+          }
+          const d = Math.abs(relX - xForTime(b.timeSec));
+          if (d <= BEAT_LINE_HIT_PX && d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+        return bestIdx >= 0 ? { beatIndex: bestIdx, timeSec: beats[bestIdx]!.timeSec } : null;
+      }
+
+      // In Seek / Loop modes, only grab pinned anchor diamonds at the top of the waveform.
+      if (relY < WAVE_TOP - 10 || relY > WAVE_TOP + 12) return null;
+      let bestAnchorTime: number | null = null;
+      let bestDist = Infinity;
+      for (const anchor of beatMap.anchors) {
+        if (anchor.timeSec < viewWindow.startSec || anchor.timeSec > viewWindow.endSec) continue;
+        const d = Math.abs(relX - xForTime(anchor.timeSec));
+        if (d <= DIAMOND_HIT_X_PX && d < bestDist) {
+          bestDist = d;
+          bestAnchorTime = anchor.timeSec;
+        }
+      }
+      if (bestAnchorTime === null) return null;
+      let nearestIdx = 0;
+      let nearestDelta = Infinity;
+      for (let i = 0; i < beats.length; i += 1) {
+        const dt = Math.abs(beats[i]!.timeSec - bestAnchorTime);
+        if (dt < nearestDelta) {
+          nearestDelta = dt;
+          nearestIdx = i;
+        }
+      }
+      return { beatIndex: nearestIdx, timeSec: beats[nearestIdx]!.timeSec };
+    },
+    [
+      accentDownbeat,
+      beatMap.anchors,
+      beatMap.beats,
+      beatMap.gridInfo.medianBpm,
+      beatMap.gridInfo.snappedBpm,
+      toolMode,
+      viewWindow.endSec,
+      viewWindow.startSec,
+    ],
   );
 
   // Native non-passive wheel listener for smooth exponential zoom & trackpad pan.
@@ -286,13 +390,18 @@ export function WaveformBeatCanvas({
       ctx.lineTo(width - PAD_X, WAVE_TOP - 8);
       ctx.stroke();
 
-      // Flagged regions shading.
+      // Flagged regions shading (live-sync active flag bounds while resizing loop handles).
+      const isResizingLoop =
+        draftLoop !== null &&
+        (dragRef.current?.kind === 'loop-resize-start' || dragRef.current?.kind === 'loop-resize-end');
       for (const flag of visibleFlags) {
-        if (flag.endSec < viewWindow.startSec || flag.startSec > viewWindow.endSec) continue;
-        const x1 = Math.max(PAD_X, xForTime(flag.startSec));
-        const x2 = Math.min(width - PAD_X, xForTime(flag.endSec));
-        const status = flag.reviewStatus ?? 'open';
         const isActive = flag.id === activeFlagId;
+        const fStart = isActive && isResizingLoop && draftLoop ? draftLoop.startSec : flag.startSec;
+        const fEnd = isActive && isResizingLoop && draftLoop ? draftLoop.endSec : flag.endSec;
+        if (fEnd < viewWindow.startSec || fStart > viewWindow.endSec) continue;
+        const x1 = Math.max(PAD_X, xForTime(fStart));
+        const x2 = Math.min(width - PAD_X, xForTime(fEnd));
+        const status = flag.reviewStatus ?? 'open';
         ctx.save();
         if (status === 'approved') {
           ctx.fillStyle = success;
@@ -455,29 +564,107 @@ export function WaveformBeatCanvas({
       }
       ctx.restore();
 
-      // Beat ticks (auto-thinned cleanly when zoomed out).
+      // Beat ticks (auto-thinned cleanly when zoomed out; live shift preview while dragging a beat).
       const beats = beatMap.beats;
       const avgBeatSec = 60 / Math.max(30, medBpm);
       const visibleBeats = span / avgBeatSec;
-      const stepBeat = visibleBeats > 260 ? 16 : visibleBeats > 120 ? 8 : visibleBeats > 55 ? 4 : 1;
+      const stepBeat = computeBeatStep(span, medBpm, toolMode);
+      const dragDeltaSec = draftBeatDrag ? draftBeatDrag.curTimeSec - draftBeatDrag.origTimeSec : 0;
       ctx.save();
       for (let i = 0; i < beats.length; i += 1) {
         const b = beats[i]!;
-        if (b.timeSec < viewWindow.startSec || b.timeSec > viewWindow.endSec) continue;
-        if (i % stepBeat !== 0 && !(accentDownbeat && b.isDownbeat && visibleBeats <= 260)) {
+        let drawTime = b.timeSec;
+        let isDraggedPreview = false;
+        if (
+          draftBeatDrag &&
+          i >= draftBeatDrag.beatIndex &&
+          (draftBeatDrag.nextPinTimeSec === null || b.timeSec < draftBeatDrag.nextPinTimeSec - 0.02)
+        ) {
+          drawTime = b.timeSec + dragDeltaSec;
+          isDraggedPreview = true;
+        }
+        if (drawTime < viewWindow.startSec || drawTime > viewWindow.endSec) continue;
+        const isDraggedTarget = draftBeatDrag !== null && i === draftBeatDrag.beatIndex;
+        const isHovered = !draftBeatDrag && hoveredBeatIdx === i;
+        if (
+          !isDraggedTarget &&
+          !isHovered &&
+          i % stepBeat !== 0 &&
+          !(accentDownbeat && b.isDownbeat && visibleBeats <= 260)
+        ) {
           continue;
         }
-        const x = xForTime(b.timeSec);
+        const x = xForTime(drawTime);
         const isBar = b.isDownbeat;
-        ctx.strokeStyle = isBar && accentDownbeat ? warning : fg;
-        ctx.globalAlpha = isBar && accentDownbeat ? 0.72 : isBar ? 0.34 : 0.16;
-        ctx.lineWidth = isBar && accentDownbeat ? 1.5 : 1;
+        if (isDraggedTarget) {
+          ctx.strokeStyle = success;
+          ctx.globalAlpha = 0.98;
+          ctx.lineWidth = 2;
+        } else if (isHovered) {
+          ctx.strokeStyle = accent;
+          ctx.globalAlpha = 0.95;
+          ctx.lineWidth = 2;
+        } else if (isDraggedPreview) {
+          ctx.strokeStyle = success;
+          ctx.globalAlpha = isBar ? 0.65 : 0.42;
+          ctx.lineWidth = isBar ? 1.5 : 1;
+        } else {
+          ctx.strokeStyle = isBar && accentDownbeat ? warning : fg;
+          if (toolMode === 'pin') {
+            ctx.globalAlpha = isBar && accentDownbeat ? 0.8 : isBar ? 0.48 : 0.26;
+          } else {
+            ctx.globalAlpha = isBar && accentDownbeat ? 0.72 : isBar ? 0.34 : 0.16;
+          }
+          ctx.lineWidth = isBar && accentDownbeat ? 1.5 : 1;
+        }
         ctx.beginPath();
         ctx.moveTo(x, WAVE_TOP);
         ctx.lineTo(x, WAVE_TOP + waveH);
         ctx.stroke();
+
+        if (isHovered) {
+          ctx.fillStyle = accent;
+          ctx.globalAlpha = 1;
+          ctx.beginPath();
+          ctx.arc(x, WAVE_TOP + 1, 4, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (isDraggedTarget) {
+          ctx.fillStyle = success;
+          ctx.globalAlpha = 1;
+          ctx.beginPath();
+          ctx.moveTo(x, WAVE_TOP - 5);
+          ctx.lineTo(x + 5, WAVE_TOP + 1);
+          ctx.lineTo(x, WAVE_TOP + 7);
+          ctx.lineTo(x - 5, WAVE_TOP + 1);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
       ctx.restore();
+
+      // Compact delta pill while dragging a beat line.
+      if (draftBeatDrag) {
+        const deltaMs = Math.round((draftBeatDrag.curTimeSec - draftBeatDrag.origTimeSec) * 1000);
+        const sign = deltaMs > 0 ? '+' : '';
+        const text = `${sign}${deltaMs} ms · ${formatRangeTime(draftBeatDrag.curTimeSec)}`;
+        ctx.save();
+        ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+        const tw = ctx.measureText(text).width;
+        const pillW = tw + 12;
+        const pillH = 18;
+        const bx = xForTime(draftBeatDrag.curTimeSec);
+        const px = Math.max(PAD_X + 2, Math.min(width - PAD_X - pillW - 2, bx - pillW / 2));
+        const py = WAVE_TOP + 10;
+        ctx.fillStyle = surface;
+        ctx.strokeStyle = success;
+        ctx.lineWidth = 1;
+        ctx.fillRect(px, py, pillW, pillH);
+        ctx.strokeRect(px, py, pillW, pillH);
+        ctx.fillStyle = success;
+        ctx.textAlign = 'left';
+        ctx.fillText(text, px + 6, py + 12.5);
+        ctx.restore();
+      }
 
       // Section split markers.
       ctx.save();
@@ -570,11 +757,14 @@ export function WaveformBeatCanvas({
     accentDownbeat,
     activeFlagId,
     beatMap,
+    draftBeatDrag,
     draftLoop,
+    hoveredBeatIdx,
     loopEndSec,
     loopStartSec,
     peaks,
     playheadSec,
+    toolMode,
     viewWindow,
     visibleFlags,
   ]);
@@ -620,7 +810,45 @@ export function WaveformBeatCanvas({
       }
     }
 
-    // 2. Drag-to-pan: middle button, Alt+Drag, or Seek mode without Shift.
+    // 2. Beat-line drag (Edit Beats) or pinned anchor diamond drag (any mode).
+    if (ev.button === 0 && !ev.altKey && !ev.shiftKey) {
+      const hitBeat = hitTestBeatLine(ev.clientX, ev.clientY);
+      if (hitBeat) {
+        const beats = beatMap.beats;
+        const prevBeatTime = hitBeat.beatIndex > 0 ? beats[hitBeat.beatIndex - 1]!.timeSec : -0.08;
+        let nextPinTimeSec: number | null = null;
+        for (const a of beatMap.anchors) {
+          if (a.beatIndex !== undefined && a.beatIndex === hitBeat.beatIndex) continue;
+          if (a.timeSec > hitBeat.timeSec + 0.05) {
+            if (nextPinTimeSec === null || a.timeSec < nextPinTimeSec) {
+              nextPinTimeSec = a.timeSec;
+            }
+          }
+        }
+        const minTimeSec = Math.max(0, prevBeatTime + 0.08);
+        const maxTimeSec = Math.max(
+          minTimeSec,
+          nextPinTimeSec !== null ? nextPinTimeSec - 0.08 : beatMap.durationSec - 0.05,
+        );
+        dragRef.current = {
+          kind: 'beat-move',
+          pointerId: ev.pointerId,
+          startClientX: ev.clientX,
+          beatIndex: hitBeat.beatIndex,
+          origTimeSec: hitBeat.timeSec,
+          minTimeSec,
+          maxTimeSec,
+          nextPinTimeSec,
+          moved: false,
+        };
+        setHoveredBeatIdx(hitBeat.beatIndex);
+        setHoverCursor('ew-resize');
+        safeCapture(canvas, ev.pointerId);
+        return;
+      }
+    }
+
+    // 3. Drag-to-pan: middle button, Alt+Drag, or Seek mode without Shift.
     if (ev.button === 1 || ev.altKey || (toolMode === 'seek' && !ev.shiftKey)) {
       if (ev.button === 1) ev.preventDefault();
       dragRef.current = {
@@ -667,12 +895,25 @@ export function WaveformBeatCanvas({
     const drag = dragRef.current;
     if (!drag) {
       if (hitTestLoopEdge(ev.clientX)) {
+        setHoveredBeatIdx(null);
         setHoverCursor('ew-resize');
+      } else if (!ev.altKey && !ev.shiftKey) {
+        const hitBeat = hitTestBeatLine(ev.clientX, ev.clientY);
+        if (hitBeat) {
+          setHoveredBeatIdx(hitBeat.beatIndex);
+          setHoverCursor('ew-resize');
+        } else {
+          setHoveredBeatIdx(null);
+          setHoverCursor(defaultCursorForMode(toolMode));
+        }
       } else if (ev.altKey) {
+        setHoveredBeatIdx(null);
         setHoverCursor('grab');
       } else if (toolMode === 'seek' && ev.shiftKey) {
+        setHoveredBeatIdx(null);
         setHoverCursor('crosshair');
       } else {
+        setHoveredBeatIdx(null);
         setHoverCursor(defaultCursorForMode(toolMode));
       }
       return;
@@ -700,6 +941,17 @@ export function WaveformBeatCanvas({
       setDraftLoop({
         startSec: Math.min(drag.anchorSec, curT),
         endSec: Math.max(drag.anchorSec, curT),
+      });
+      return;
+    }
+
+    if (drag.kind === 'beat-move' && drag.moved) {
+      const curT = Math.max(drag.minTimeSec, Math.min(drag.maxTimeSec, timeFromClientX(ev.clientX)));
+      setDraftBeatDrag({
+        beatIndex: drag.beatIndex,
+        origTimeSec: drag.origTimeSec,
+        curTimeSec: curT,
+        nextPinTimeSec: drag.nextPinTimeSec,
       });
       return;
     }
@@ -738,7 +990,7 @@ export function WaveformBeatCanvas({
             MIN_LOOP_SPAN_SEC,
           );
           if (normalized) {
-            onSetLoopRange(normalized.startSec, normalized.endSec);
+            onSetLoopRange(normalized.startSec, normalized.endSec, 'create');
           }
         } else {
           onSeek(drag.anchorSec);
@@ -752,7 +1004,19 @@ export function WaveformBeatCanvas({
           MIN_LOOP_SPAN_SEC,
         );
         if (normalized) {
-          onSetLoopRange(normalized.startSec, normalized.endSec);
+          onSetLoopRange(normalized.startSec, normalized.endSec, 'resize');
+        }
+      } else if (drag.kind === 'beat-move') {
+        if (drag.moved) {
+          const curT = Math.max(
+            drag.minTimeSec,
+            Math.min(drag.maxTimeSec, timeFromClientX(ev.clientX)),
+          );
+          if (Math.abs(curT - drag.origTimeSec) > 0.002) {
+            onMoveBeat(drag.beatIndex, drag.origTimeSec, curT);
+          }
+        } else if (toolMode === 'pin') {
+          onToggleAnchor(drag.origTimeSec);
         }
       } else if (drag.kind === 'pin' && !drag.moved) {
         if (drag.shiftKey) {
@@ -764,6 +1028,7 @@ export function WaveformBeatCanvas({
     }
 
     setDraftLoop(null);
+    setDraftBeatDrag(null);
     setHoverCursor(hitTestLoopEdge(ev.clientX) ? 'ew-resize' : defaultCursorForMode(toolMode));
   };
 

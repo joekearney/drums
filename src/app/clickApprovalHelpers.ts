@@ -198,7 +198,30 @@ export function deleteUserFlag(
 }
 
 /**
- * Preserve user-authored flags and prior review decisions across BeatMap re-solves.
+ * Update a flag's start/end bounds (e.g. after resizing its loop handles) and mark `boundsEdited`.
+ */
+export function updateFlagBounds(
+  flags: readonly BeatMapFlaggedRegion[],
+  flagId: string,
+  startSec: number,
+  endSec: number,
+  durationSec: number,
+): readonly BeatMapFlaggedRegion[] {
+  const range = normalizeLoopRangeSec(startSec, endSec, durationSec, 0.25);
+  if (!range) return flags;
+  const nextStart = Math.round(range.startSec * 1000) / 1000;
+  const nextEnd = Math.round(range.endSec * 1000) / 1000;
+  let found = false;
+  const next = flags.map((f) => {
+    if (f.id !== flagId) return f;
+    found = true;
+    return { ...f, startSec: nextStart, endSec: nextEnd, boundsEdited: true };
+  });
+  return found ? next.sort((a, b) => a.startSec - b.startSec) : flags;
+}
+
+/**
+ * Preserve user-authored flags, review decisions, and edited bounds across BeatMap re-solves.
  * Auto flags match by same `kind` with overlapping intervals or `startSec` within 2.0 s.
  */
 export function mergeFlagAnnotations(
@@ -215,13 +238,44 @@ export function mergeFlagAnnotations(
       const closeStart = Math.abs(pf.startSec - rf.startSec) <= 2.0;
       return overlaps || closeStart;
     });
-    if (match?.reviewStatus) {
-      return { ...rf, reviewStatus: match.reviewStatus };
+    if (!match) return rf;
+    let next = rf;
+    if (match.reviewStatus) {
+      next = { ...next, reviewStatus: match.reviewStatus };
     }
-    return rf;
+    if (match.boundsEdited) {
+      next = {
+        ...next,
+        startSec: match.startSec,
+        endSec: match.endSec,
+        boundsEdited: true,
+      };
+    }
+    return next;
   });
 
   return [...mergedAuto, ...preservedUserFlags].sort((a, b) => a.startSec - b.startSec);
+}
+
+/**
+ * Insert or move a dragged beat anchor, replacing any existing anchor for the same
+ * beat index or within `toleranceSec` of `origTimeSec` or `0.15 s` of `newTimeSec`.
+ */
+export function upsertDraggedBeatAnchor(
+  anchors: readonly BeatMapAnchor[],
+  origTimeSec: number,
+  newTimeSec: number,
+  beatIndex: number,
+  toleranceSec = 0.2,
+): readonly BeatMapAnchor[] {
+  const roundedNew = Math.round(Math.max(0, newTimeSec) * 10000) / 10000;
+  const filtered = anchors.filter((a) => {
+    if (a.beatIndex !== undefined && a.beatIndex === beatIndex) return false;
+    if (Math.abs(a.timeSec - origTimeSec) <= toleranceSec) return false;
+    if (Math.abs(a.timeSec - roundedNew) <= 0.15) return false;
+    return true;
+  });
+  return [...filtered, { timeSec: roundedNew, beatIndex }].sort((a, b) => a.timeSec - b.timeSec);
 }
 
 /**

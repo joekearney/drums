@@ -281,3 +281,83 @@ def test_compound_meter_denominator_eight() -> None:
     beat_l, db_l = _synth_logits(beat_times, beat_times[-1] + 2.0, meter=6)
     bm = solve_drift_guard(beat_l, db_l, meter_override=6)
     assert bm["timeSignatures"][0] == {"startBeatIndex": 0, "numerator": 6, "denominator": 8}
+
+
+def test_drag_beat_adaptive_recomputes_downstream_phase() -> None:
+    # Beats 0..19 on 0.5 s grid (120 BPM); beats 20..59 splice +0.25 s off-beat.
+    period = 0.5
+    beat_times = [1.0 + i * period for i in range(20)]
+    splice_start = 1.0 + 20 * period + 0.25  # 11.25 s
+    beat_times.extend(splice_start + i * period for i in range(40))
+    dur = beat_times[-1] + 2.0
+    beat_l, db_l = _synth_logits(beat_times, dur, meter=4)
+
+    # Start from a deliberately stale un-shifted grid across the splice.
+    bm = solve_drift_guard(beat_l, db_l, track_id="trk-drag-adapt", mode_override="constant-grid")
+    stale_times = [1.0 + i * period for i in range(60)]
+    bm["beats"] = [
+        {
+            "timeSec": t,
+            "confidence": 0.9,
+            "isDownbeat": i % 4 == 0,
+            "barIndex": i // 4,
+            "beatInBar": (i % 4) + 1,
+        }
+        for i, t in enumerate(stale_times)
+    ]
+    bm["localBpmCurve1Hz"] = [120.0] * int(round(dur))
+    bm["gridInfo"]["medianBpm"] = 120.0
+    bm["solverKnobs"]["modeOverride"] = "adaptive-tempo"
+
+    resolved = resolve_with_anchors(
+        bm,
+        beat_l,
+        db_l,
+        [{"timeSec": splice_start, "beatIndex": 20}],
+        fps=DEFAULT_FPS,
+        mode_override="adaptive-tempo",
+    )
+    new_times = np.array([b["timeSec"] for b in resolved["beats"]])
+
+    # Prefix beats 0..19 untouched.
+    assert np.allclose(new_times[:20], np.array(stale_times[:20]), atol=1e-9)
+    # Beat 20 lands exact at 0.000 ms error.
+    assert abs(float(new_times[20]) - splice_start) == 0.0
+    # Downstream beats 21..end lock onto the shifted +0.25 s phase.
+    downstream = new_times[21:55]
+    expected_tail = np.array(beat_times[21:])
+    errs_ms = np.array([float(np.min(np.abs(expected_tail - t)) * 1000.0) for t in downstream])
+    assert float(np.median(errs_ms)) < 20.0
+    assert np.all(np.diff(new_times) > 0.15)
+
+
+def test_drag_beat_constant_grid_shifts_tail_rigidly() -> None:
+    period = 0.5  # 120 BPM
+    beat_times = [1.0 + i * period for i in range(60)]
+    dur = beat_times[-1] + 2.0
+    beat_l, db_l = _synth_logits(beat_times, dur, meter=4)
+
+    bm = solve_drift_guard(beat_l, db_l, track_id="trk-drag-grid", mode_override="constant-grid")
+    old_times = np.array([b["timeSec"] for b in bm["beats"]])
+    drag_target = float(old_times[20]) + 0.18
+
+    resolved = resolve_with_anchors(
+        bm,
+        beat_l,
+        db_l,
+        [{"timeSec": drag_target, "beatIndex": 20}],
+        fps=DEFAULT_FPS,
+        mode_override="constant-grid",
+    )
+    new_times = np.array([b["timeSec"] for b in resolved["beats"]])
+
+    # Prefix beats 0..19 untouched.
+    assert np.allclose(new_times[:20], old_times[:20], atol=1e-9)
+    # Beat 20 lands exact at shifted time.
+    assert abs(float(new_times[20]) - drag_target) == 0.0
+    # Tail beats 21..end have 0.0% IBI jitter and preserve exact +0.18 s shift.
+    tail_ibis = np.diff(new_times[20:])
+    max_j = float(np.max(np.abs(np.diff(tail_ibis)) / tail_ibis[:-1]) * 100.0)
+    assert max_j < 0.01
+    min_len = min(old_times[20:].size, new_times[20:].size)
+    assert np.allclose(new_times[20 : 20 + min_len] - old_times[20 : 20 + min_len], 0.18, atol=1e-6)

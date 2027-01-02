@@ -21,6 +21,8 @@ import {
   mergeFlagAnnotations,
   setFlagReviewStatus,
   toggleAnchorList,
+  updateFlagBounds,
+  upsertDraggedBeatAnchor,
   zoomViewWindow,
   type AuditionPreset,
   type ViewWindow,
@@ -500,19 +502,54 @@ export function ClickApprovalView({
     });
   }, [beatMap]);
 
-  const handleSetLoopRange = useCallback((startSec: number, endSec: number) => {
-    const tl = clockRef.current.backingTimeline;
-    if (!tl) return;
-    const startBeat = tl.getBeatAtTimeSec(startSec);
-    const endBeat = tl.getBeatAtTimeSec(endSec);
-    if (!(endBeat > startBeat)) return;
-    clockRef.current.setLoop({ startBeat, endBeat });
-    setActiveFlagId(null);
-    const curSec = clockRef.current.trackTimeSec;
-    if (curSec < startSec || curSec > endSec) {
-      clockRef.current.seek(startSec);
-    }
-  }, []);
+  const handleSetLoopRange = useCallback(
+    (startSec: number, endSec: number, reason: 'create' | 'resize') => {
+      const tl = clockRef.current.backingTimeline;
+      if (!tl) return;
+      const startBeat = tl.getBeatAtTimeSec(startSec);
+      const endBeat = tl.getBeatAtTimeSec(endSec);
+      if (!(endBeat > startBeat)) return;
+      clockRef.current.setLoop({ startBeat, endBeat });
+      const curSec = clockRef.current.trackTimeSec;
+      if (curSec < startSec || curSec > endSec) {
+        clockRef.current.seek(startSec);
+      }
+
+      if (reason === 'resize' && activeFlagId && beatMap) {
+        const exists = beatMap.flaggedRegions.some((f) => f.id === activeFlagId);
+        if (exists) {
+          const nextFlags = updateFlagBounds(
+            beatMap.flaggedRegions,
+            activeFlagId,
+            startSec,
+            endSec,
+            beatMap.durationSec,
+          );
+          if (nextFlags !== beatMap.flaggedRegions) {
+            applyLocalFlagEdit(
+              beatMap,
+              nextFlags,
+              `Updated flag bounds · ${formatTime(startSec)}–${formatTime(endSec)}`,
+            );
+          }
+        }
+      } else if (reason === 'create') {
+        setActiveFlagId(null);
+      }
+    },
+    [activeFlagId, applyLocalFlagEdit, beatMap],
+  );
+
+  const handleMoveBeat = useCallback(
+    (beatIndex: number, origTimeSec: number, newTimeSec: number) => {
+      if (!beatMap) return;
+      const anchors = upsertDraggedBeatAnchor(beatMap.anchors, origTimeSec, newTimeSec, beatIndex);
+      const deltaMs = Math.round((newTimeSec - origTimeSec) * 1000);
+      const sign = deltaMs > 0 ? '+' : '';
+      void runResolve({ anchors }, `Shifted beat ${sign}${deltaMs} ms`);
+    },
+    [beatMap, runResolve],
+  );
 
   const handleAddUserFlag = useCallback(() => {
     if (!beatMap) return;
@@ -1233,7 +1270,7 @@ export function ClickApprovalView({
                   onClick={() => setToolMode('pin')}
                   className={`${styles.segBtn} ${toolMode === 'pin' ? styles.segBtnActive : ''}`}
                 >
-                  Pin Beats
+                  Edit Beats
                 </button>
               </div>
               {loopBoundsSec.startSec !== null && loopBoundsSec.endSec !== null && (
@@ -1345,6 +1382,7 @@ export function ClickApprovalView({
             toolMode={toolMode}
             onSeek={(t) => clock.seek(t)}
             onSetLoopRange={handleSetLoopRange}
+            onMoveBeat={handleMoveBeat}
             onToggleAnchor={handleToggleAnchor}
             onDeleteAnchor={handleDeleteAnchor}
             onChangeViewWindow={setViewWindow}
@@ -1377,8 +1415,10 @@ export function ClickApprovalView({
               <span>
                 Drag in Seek mode (or Alt+Drag / middle-drag / bottom overview bar) to pan · Drag in
                 Loop Range mode (or Shift+Drag in Seek mode) to set a loop · Drag loop edge tabs to
-                resize · Scroll or pinch to zoom around cursor · Shift+Scroll to pan · Double-click
-                to pin/unpin · Right-click pin to delete
+                resize (updates the selected flag&apos;s bounds too) · In Edit Beats mode, drag any
+                beat line left/right to shift &amp; recompute everything after it (or drag green
+                anchor diamonds in any mode) · Scroll or pinch to zoom · Double-click to pin/unpin ·
+                Right-click pin to delete
               </span>
             </div>
           )}
@@ -1386,10 +1426,10 @@ export function ClickApprovalView({
           <div className={styles.canvasFooter}>
             <span>
               {toolMode === 'loop'
-                ? 'Loop Range: drag across waveform to set a loop · Drag loop edges to resize · Drag overview bar to pan'
+                ? 'Loop Range: drag across waveform to set a loop · Drag loop edges to resize (syncs selected flag) · Drag overview bar to pan'
                 : toolMode === 'pin'
-                  ? 'Pin Beats: click to pin/unpin anchor (Shift+Click to seek) · Drag loop edges to resize · Scroll to zoom'
-                  : 'Seek: click to seek · Drag to pan · Shift+Drag to loop · Scroll to zoom · Double-click to pin'}
+                  ? 'Edit Beats: drag any beat line left/right to shift everything after it · Click to pin/unpin · Scroll to zoom'
+                  : 'Seek: click to seek · Drag to pan · Shift+Drag to loop · Drag green diamonds to shift beats · Double-click to pin'}
             </span>
             <div className={styles.monoStats}>
               <span>Pins: {beatMap.anchors.length}</span>

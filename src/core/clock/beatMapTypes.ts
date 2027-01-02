@@ -118,6 +118,7 @@ export interface BeatMapFlaggedRegion {
   readonly metric?: number;
   readonly reviewStatus?: BeatMapFlagReviewStatus;
   readonly source?: BeatMapFlagSource;
+  readonly boundsEdited?: boolean;
 }
 
 export interface BeatMapV1 {
