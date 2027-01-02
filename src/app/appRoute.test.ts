@@ -34,6 +34,17 @@ describe('appRoute', () => {
       tab: 'timing',
       barIndex: null,
     });
+    expect(parseAppRoute('/tracks')).toEqual({ kind: 'tracks' });
+    expect(parseAppRoute('/tracks/')).toEqual({ kind: 'tracks' });
+    expect(parseAppRoute('/tracks/trk-0123456789abcdef/click')).toEqual({
+      kind: 'track-click',
+      trackId: 'trk-0123456789abcdef',
+    });
+    expect(parseAppRoute('/tracks/trk%20with%20space/click')).toEqual({
+      kind: 'track-click',
+      trackId: 'trk with space',
+    });
+    expect(parseAppRoute('/tracks/trk-0123/other')).toEqual({ kind: 'tracks' });
   });
 
   it('parses 1-based ?bar= query parameter on timing tab only', () => {
@@ -78,6 +89,9 @@ describe('appRoute', () => {
       { kind: 'live' },
       { kind: 'simulate', takeId: 'demo-semiquaver-100-bpm' },
       { kind: 'simulate', takeId: 'take/with spaces' },
+      { kind: 'tracks' },
+      { kind: 'track-click', trackId: 'trk-0123456789abcdef' },
+      { kind: 'track-click', trackId: 'trk/with spaces' },
       { kind: 'history-index' },
       { kind: 'history-take', takeId: 'abc-123', tab: 'timing', barIndex: null },
       { kind: 'history-take', takeId: 'abc-123', tab: 'timing', barIndex: 4 },

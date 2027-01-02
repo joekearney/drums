@@ -80,4 +80,17 @@ describe('createWebPlatform (Node/headless environment)', () => {
     expect(platform.settings.hasSeededDemoTake()).toBe(false);
     expect(() => platform.settings.markDemoTakeSeeded()).not.toThrow();
   });
+
+  it('provides a safe non-extracting TrackLibraryService fallback on web', async () => {
+    const platform = createWebPlatform();
+    expect(platform.trackLibrary.supportsLocalExtraction).toBe(false);
+    await expect(platform.trackLibrary.listTracks()).resolves.toEqual([]);
+    await expect(platform.trackLibrary.pickAndImportLocalFile()).resolves.toBeNull();
+    await expect(platform.trackLibrary.readPeaks('trk-missing')).resolves.toBeNull();
+    await expect(
+      platform.trackLibrary.startStemSeparation('trk-missing', 'quality'),
+    ).rejects.toThrow(/macOS desktop app/);
+    const unsub = platform.trackLibrary.subscribeJobs(() => {});
+    expect(() => unsub()).not.toThrow();
+  });
 });

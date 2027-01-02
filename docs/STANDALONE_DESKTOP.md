@@ -74,7 +74,8 @@ flowchart LR
 ### Desktop M3 (In Progress) — Backing Tracks, Home-Server Plex, Drumless Stems & Optional Remote Tablet UI
 
 - [x] **Multi-bus CoreAudio mixer (Phase A I3):** `crates/drums-engine/` adds `beat_map.rs`, `backing_audio.rs` (`symphonia` off-RT FLAC/WAV/AAC/MP3 decode + zero-alloc stereo linear interpolation & 5 ms loop crossfade), `AudioBusId::BackingTrack` (`Playback 1–2`) alongside `AudioBusId::Click` (`Playback 3–4` / mono `Ch 3`) on shared `mach_absolute_time` with non-RT resource drop, 10 `backing_*` / `audio_set_backing_assignment` Tauri IPC commands, and `TauriBackingTrackClock`.
-- [ ] Add local track library (`I5`), Click Approval workbench (`I6`), and (Phase B) location-independent `MediaStemService` HTTP client + optional `axum` WS remote tablet UI.
+- [x] **Local track library & subprocess extraction (Phase A I5):** `src-tauri/src/track_library.rs` manages `~/Library/Application Support/Drums/tracks/<trackId>/` bundles (`source_ref.json` kept separate from `manifest.json`), spawns `tools/drums-extract/` with streaming JSONL `track-extraction-job` events (Stage 2 BeatMap immediately followed by background Stage 1 `BS-Roformer-SW`), exposes 11 `library_*` commands, and backs `TauriLocalTrackLibrary` + `/tracks` UI.
+- [ ] Add Click Approval workbench (`I6`, pending UX layout iteration) and (Phase B) location-independent `MediaStemService` HTTP client + optional `axum` WS remote tablet UI.
 
 ## Why Native CoreAudio (Instead of the macOS "7.1 Surround" Browser Hack)
 

@@ -37,6 +37,7 @@ import {
 } from '../core/storage';
 import { TauriBackingTrackClock } from './tauriBackingTrackClock';
 import { createRealTauriIpc, type TauriIpcClient } from './tauriIpc';
+import { TauriLocalTrackLibrary } from './tauriTrackLibrary';
 import type { PlatformServices, TakeStorageHandle, WakeLockAdapter } from './types';
 
 export interface NativeAudioOutputDeviceDto {
@@ -903,6 +904,7 @@ export async function createTauriPlatform(customIpc?: TauriIpcClient): Promise<P
   await clockBridge.calibrate(ipc).catch(() => {});
 
   const audioOutputs = createTauriAudioOutputProvider(ipc);
+  const trackLibrary = new TauriLocalTrackLibrary(ipc);
   const wakeLock = createTauriWakeLockAdapter(ipc);
   const settings = new LocalStorageSettingsStore();
 
@@ -921,6 +923,7 @@ export async function createTauriPlatform(customIpc?: TauriIpcClient): Promise<P
     createDrumSynth: (options) => new WebAudioDrumSynth(options),
     audioOutputs,
     createTakeStorage: createDesktopTakeStorage,
+    trackLibrary,
     settings,
     wakeLock,
   };

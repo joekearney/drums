@@ -19,16 +19,20 @@ function statusClassName(state: MidiSessionState['connectionState']): string {
 export interface KitPracticeShellProps {
   readonly midi: MidiSessionState;
   readonly wakeLockActive?: boolean;
+  readonly tracksOpen?: boolean;
+  readonly trackCount?: number;
   readonly historyOpen: boolean;
   readonly savedTakeCount: number;
   readonly helpOpen: boolean;
   readonly optionsOpen: boolean;
   readonly debugOpen: boolean;
+  readonly onToggleTracks?: () => void;
   readonly onToggleHistory: () => void;
   readonly onToggleHelp: () => void;
   readonly onToggleOptions: () => void;
   readonly onToggleDebug: () => void;
   readonly headerSlot?: ReactNode;
+  readonly tracksSlot?: ReactNode;
   readonly historySlot?: ReactNode;
   readonly helpSlot?: ReactNode;
   readonly optionsSlot?: ReactNode;
@@ -39,16 +43,20 @@ export interface KitPracticeShellProps {
 export function KitPracticeShell({
   midi,
   wakeLockActive = false,
+  tracksOpen = false,
+  trackCount = 0,
   historyOpen,
   savedTakeCount,
   helpOpen,
   optionsOpen,
   debugOpen,
+  onToggleTracks,
   onToggleHistory,
   onToggleHelp,
   onToggleOptions,
   onToggleDebug,
   headerSlot,
+  tracksSlot,
   historySlot,
   helpSlot,
   optionsSlot,
@@ -65,7 +73,9 @@ export function KitPracticeShell({
 
   return (
     <div className={styles.page}>
-      <div className={`${styles.container} ${historyOpen ? styles.containerWide : ''}`}>
+      <div
+        className={`${styles.container} ${historyOpen || tracksOpen ? styles.containerWide : ''}`}
+      >
         <header className={styles.header}>
           <div className={styles.titleRow}>
             <span className={`${styles.statusBadge} ${statusClassName(midi.connectionState)}`}>
@@ -76,6 +86,16 @@ export function KitPracticeShell({
           </div>
 
           <div className={styles.toolbar}>
+            {onToggleTracks && (
+              <button
+                type="button"
+                aria-expanded={tracksOpen}
+                onClick={onToggleTracks}
+                className={`${styles.btn} ${tracksOpen ? styles.btnActive : ''}`}
+              >
+                Tracks{trackCount > 0 ? ` (${trackCount})` : ''}
+              </button>
+            )}
             <button
               type="button"
               aria-expanded={historyOpen}
@@ -119,6 +139,8 @@ export function KitPracticeShell({
 
         {historyOpen ? (
           historySlot
+        ) : tracksOpen ? (
+          tracksSlot
         ) : (
           <>
             {headerSlot}

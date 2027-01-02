@@ -3,6 +3,8 @@ export type HistoryAnalysisTab = 'timing' | 'dynamics';
 export type AppRoute =
   | { readonly kind: 'live' }
   | { readonly kind: 'simulate'; readonly takeId: string }
+  | { readonly kind: 'tracks' }
+  | { readonly kind: 'track-click'; readonly trackId: string }
   | { readonly kind: 'history-index' }
   | {
       readonly kind: 'history-take';
@@ -48,6 +50,14 @@ export function parseAppRoute(pathname: string, search = ''): AppRoute {
     return { kind: 'live' };
   }
 
+  if (head === 'tracks') {
+    const trackId = segments[1];
+    if (trackId && trackId.length > 0 && segments[2] === 'click') {
+      return { kind: 'track-click', trackId };
+    }
+    return { kind: 'tracks' };
+  }
+
   if (head === 'history') {
     const takeId = segments[1];
     if (!takeId || takeId.length === 0) {
@@ -67,6 +77,10 @@ export function formatAppRoute(route: AppRoute): string {
       return '/';
     case 'simulate':
       return `/simulate/${encodeURIComponent(route.takeId)}`;
+    case 'tracks':
+      return '/tracks';
+    case 'track-click':
+      return `/tracks/${encodeURIComponent(route.trackId)}/click`;
     case 'history-index':
       return '/history';
     case 'history-take': {
@@ -85,10 +99,13 @@ export function areRoutesEqual(a: AppRoute, b: AppRoute): boolean {
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
     case 'live':
+    case 'tracks':
     case 'history-index':
       return true;
     case 'simulate':
       return b.kind === 'simulate' && a.takeId === b.takeId;
+    case 'track-click':
+      return b.kind === 'track-click' && a.trackId === b.trackId;
     case 'history-take':
       return (
         b.kind === 'history-take' &&

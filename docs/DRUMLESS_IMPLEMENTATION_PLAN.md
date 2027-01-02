@@ -281,15 +281,12 @@ Add/modify with zero React/DOM/I/O dependencies:
 - `src/ui/PostTakeAnalysisPanel.tsx` (L192, L258–303, L370, L539, L1080, L1520) — show BeatMap provenance badge and re-analyze against `BeatMapTimeline` when local audio/map resolves.
 - **Verification:** Repo gate (`lint`, `typecheck`, `test`, `build`) + manual play-along on `Queen Bee` and `Four`.
 
-### I5 — Local Track Library (`/tracks`) & Subprocess Extraction
+### I5 — Local Track Library (`/tracks`) & Subprocess Extraction ✅
 
-- Add `TrackLibraryService` to `src/platform/types.ts` and implement `TauriLocalTrackLibrary` in `src/platform/tauriTrackLibrary.ts` (+ `WebLocalTrackLibrary` drag-and-drop/OPFS stub or reader).
-- Add Rust commands (`library_list_tracks`, `library_import_local_file`, `library_get_beatmap`, `library_save_beatmap`, `library_resolve_beatmap`, `library_start_separation`, `library_read_peaks`, `library_export_v51_wav`) spawning `tools/drums-extract/` and streaming JSONL progress via Tauri `Channel<ExtractionJobEvent>`.
-- Add `/tracks` route in `src/app/appRoute.ts` (L3–12) and `src/ui/tracks/TrackLibraryView.tsx` showing:
-  - Import local audio file (Finder picker / drag-and-drop)
-  - Track cards with BeatMap status (`DRAFT` / `APPROVED`), Stage 1 stem readiness (`Preparing 64%…` / `Drumless Ready`), BPM range, `Practice`, `Verify Click`, `Export V51 WAV`.
-- Note: Trigger Stage 2 (`extract-beatmap`, ~1.5 s) immediately on import so the user can open `/tracks/:trackId/click` and audition **Original + Click** while Stage 1 (`BS-Roformer-SW native_fp16`, ~85 s) runs in the background.
-- **Verification:** Import `Four.m4a`, `Queen Bee`, `Love Story`, and `Home at Last` locally; verify bundles appear in `~/Library/Application Support/Drums/tracks/` and survive app restart.
+- Added `TrackLibraryService` and DTO types (`TrackSummary`, `TrackManifest`, `TrackStemInfo`, `TrackStemFiles`, `ResolveBeatMapRequest`, `ExtractionJobEvent`, `LocalStemPaths`) in `src/platform/types.ts` (re-exported from `src/platform/index.ts` and `src/app/useTrackLibrary.ts`).
+- Added `src-tauri/src/track_library.rs` (zero extra Cargo deps; pure-Rust SHA-256 matching Python `derive_track_id`, UTC ISO-8601, path validation, `DRUMS_TRACKS_DIR`/`DRUMS_EXTRACT_BIN` overrides, atomic writes, macOS `osascript` Finder picker, streaming JSONL subprocess runner emitting `track-extraction-job` events, immutable `save_beatmap` revisions keeping `source_ref.json` separate from `manifest.json`) and registered 11 async `library_*` Tauri commands in `src-tauri/src/lib.rs`.
+- Added `TauriLocalTrackLibrary` (`src/platform/tauriTrackLibrary.ts`) and non-extracting `WebLocalTrackLibrary` fallback (`src/platform/webTrackLibrary.ts`), wired into `createTauriPlatform()` / `createWebPlatform()` with mock unit tests.
+- Added `/tracks` and `/tracks/:trackId/click` routes in `src/app/appRoute.ts`, `useTrackLibrary()` hook (`src/app/useTrackLibrary.ts`), `Tracks` toolbar button in `KitPracticeShell.tsx`, `<TrackLibraryView />` (`src/ui/tracks/TrackLibraryView.tsx` + CSS Module using semantic tokens only), and a `<ClickApprovalStubView />` placeholder on `/tracks/:trackId/click` pending I6 layout iteration. Wired `resolveBeatMap={trackLibrary.getBeatMap}` into `SessionHistoryView`.
 
 ### I6 — Click Configuration & "30-Second Verify" Workbench (`/tracks/:trackId/click`)
 

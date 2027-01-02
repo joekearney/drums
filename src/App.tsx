@@ -5,6 +5,7 @@ import { useMidiSession } from './app/useMidiSession';
 import { usePracticeSession } from './app/usePracticeSession';
 import { useSessionHistory } from './app/useSessionHistory';
 import { useAppMidiTransport, useTakeSimulation } from './app/useTakeSimulation';
+import { useTrackLibrary } from './app/useTrackLibrary';
 import { DEMO_TAKE, DEMO_TAKE_ID, type StoredTake } from './core/storage';
 import { ClockControlBar } from './ui/ClockControlBar';
 import { DebugDrawer } from './ui/DebugDrawer';
@@ -13,6 +14,7 @@ import { KitPracticeShell } from './ui/KitPracticeShell';
 import { LivePracticePanel } from './ui/LivePracticePanel';
 import { OptionsDrawer } from './ui/OptionsDrawer';
 import { SessionHistoryView } from './ui/SessionHistoryView';
+import { ClickApprovalStubView, TrackLibraryView } from './ui/tracks/TrackLibraryView';
 
 export function App() {
   const { route, navigate } = useAppRoute();
@@ -21,15 +23,17 @@ export function App() {
   const [debugOpen, setDebugOpen] = useState(false);
 
   const historyOpen = route.kind === 'history-index' || route.kind === 'history-take';
+  const tracksOpen = route.kind === 'tracks' || route.kind === 'track-click';
   const isSimulateRoute = route.kind === 'simulate';
 
   const { transport, replayTransport } = useAppMidiTransport();
   const midi = useMidiSession(transport);
   const clock = useClock({
     transport: midi.transport,
-    spacebarEnabled: !historyOpen && !isSimulateRoute,
+    spacebarEnabled: !historyOpen && !isSimulateRoute && !tracksOpen,
   });
   const history = useSessionHistory();
+  const trackLibrary = useTrackLibrary();
 
   const [armedTake, setArmedTake] = useState<StoredTake | null>(null);
   const [armedTakeLoading, setArmedTakeLoading] = useState(false);
@@ -137,14 +141,56 @@ export function App() {
     }
   }, [history.isLoading, history.takes, navigate, route, selectTake]);
 
-  // Stop any running clock or simulation cleanly when entering History.
+  // Stop any running clock or simulation cleanly when entering History or Tracks.
   const clockRef = useRef(clock);
   clockRef.current = clock;
   useEffect(() => {
-    if (historyOpen && clockRef.current.isRunning) {
+    if ((historyOpen || tracksOpen) && clockRef.current.isRunning) {
       clockRef.current.stop();
     }
-  }, [historyOpen]);
+  }, [historyOpen, tracksOpen]);
+
+  const handleToggleTracks = useCallback(() => {
+    if (tracksOpen) {
+      navigate({ kind: 'live' });
+      return;
+    }
+    if (clockRef.current.isRunning) {
+      clockRef.current.stop();
+    }
+    setHelpOpen(false);
+    setOptionsOpen(false);
+    setDebugOpen(false);
+    navigate({ kind: 'tracks' });
+  }, [navigate, tracksOpen]);
+
+  const handlePracticeTrack = useCallback(
+    async (trackId: string) => {
+      const [manifest, beatMap, stemPaths] = await Promise.all([
+        trackLibrary.getTrack(trackId),
+        trackLibrary.getBeatMap(trackId, 'latest'),
+        trackLibrary.getLocalStemPaths(trackId),
+      ]);
+      if (!beatMap) {
+        return;
+      }
+      setHelpOpen(false);
+      setOptionsOpen(false);
+      setDebugOpen(false);
+      await clockRef.current.loadBackingTrack({
+        trackId,
+        trackTitle: manifest?.title ?? trackId,
+        ...(manifest?.artist ? { trackArtist: manifest.artist } : {}),
+        beatMap,
+        ...(manifest?.activeContentHash ? { contentHash: manifest.activeContentHash } : {}),
+        originalPath: stemPaths.sourcePath,
+        noDrumsPath: stemPaths.noDrumsPath,
+        drumsPath: stemPaths.drumsPath,
+      });
+      navigate({ kind: 'live' });
+    },
+    [navigate, trackLibrary],
+  );
 
   const handleToggleHistory = useCallback(() => {
     if (historyOpen) {
@@ -205,11 +251,14 @@ export function App() {
     <KitPracticeShell
       midi={midi}
       wakeLockActive={practice.wakeLock.active}
+      tracksOpen={tracksOpen}
+      trackCount={trackLibrary.tracks.length}
       historyOpen={historyOpen}
       savedTakeCount={history.takes.length}
       helpOpen={helpOpen}
       optionsOpen={optionsOpen}
       debugOpen={debugOpen}
+      onToggleTracks={handleToggleTracks}
       onToggleHistory={handleToggleHistory}
       onToggleHelp={() => setHelpOpen((open) => !open)}
       onToggleOptions={() => setOptionsOpen((open) => !open)}
@@ -222,6 +271,23 @@ export function App() {
           onAnalyseTake={handleAnalyseCurrentTake}
           onOpenDemoSimulation={() => handleOpenSimulateTake(DEMO_TAKE_ID)}
         />
+      }
+      tracksSlot={
+        route.kind === 'track-click' ? (
+          <ClickApprovalStubView
+            trackId={route.trackId}
+            library={trackLibrary}
+            onBackToTracks={() => navigate({ kind: 'tracks' })}
+            onPracticeTrack={(trackId) => void handlePracticeTrack(trackId)}
+          />
+        ) : (
+          <TrackLibraryView
+            library={trackLibrary}
+            onBackToLive={() => navigate({ kind: 'live' })}
+            onPracticeTrack={(trackId) => void handlePracticeTrack(trackId)}
+            onVerifyClick={(trackId) => navigate({ kind: 'track-click', trackId })}
+          />
+        )
       }
       historySlot={
         <SessionHistoryView
@@ -268,6 +334,7 @@ export function App() {
           onSimulateTake={(take) => handleOpenSimulateTake(take.id)}
           canSimulate={simulation.canSimulate}
           simulateDisabledReason={simulation.blockedReason}
+          resolveBeatMap={trackLibrary.getBeatMap}
         />
       }
       helpSlot={<HelpDrawer onClose={() => setHelpOpen(false)} />}

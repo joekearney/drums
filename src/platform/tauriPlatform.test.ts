@@ -450,4 +450,150 @@ describe('tauriPlatform (M1 mock IPC)', () => {
     expect(calls).toContain('backing_set_click_style');
     expect(calls).toContain('backing_stop');
   });
+
+  it('wires TauriLocalTrackLibrary commands, job subscriptions, and Int8 peaks decoding', async () => {
+    const sampleBeatMap = {
+      schemaVersion: 1,
+      id: 'bm-lib-1',
+      trackId: 'trk-0123456789abcdef',
+      revision: 1,
+      status: 'draft',
+      durationSec: 4,
+      globalOffsetMs: 0,
+      extractionConfig: {
+        tracker: 'beat-this-final0',
+        solver: 'drift-guard-v1',
+        inputSource: 'full_mix',
+        resampler: 'soxr_hq',
+      },
+      solverKnobs: {
+        modeOverride: 'auto',
+        bpmHint: null,
+        octaveMode: 'auto',
+        meterOverride: 'auto',
+        downbeatPhaseOffset: 0,
+        stiffness: 140,
+        defaultClickStyle: {
+          accentDownbeat: false,
+          countInBars: 1,
+          muteInFlaggedSilence: true,
+          volume: 0.8,
+        },
+      },
+      gridInfo: {
+        autoMode: 'constant-grid',
+        chosenMode: 'constant-grid',
+        snappedBpm: 120,
+        snappedToInteger: true,
+        medianBpm: 120,
+        hcResMedMs: 2,
+        hcResP95Ms: 5,
+        driftBpmPerMin: 0,
+      },
+      downbeatInfo: { meter: 4, phase: 0, phaseMargin: 0.9, meterScores: { '4': 0.9 }, ambiguousBars: [] },
+      tempoCandidates: [],
+      sectionSplits: [],
+      timeSignatures: [{ startBeatIndex: 0, numerator: 4, denominator: 4 }],
+      beats: [0.5, 1.0, 1.5, 2.0].map((t, i) => ({
+        timeSec: t,
+        confidence: 1,
+        isDownbeat: i === 0,
+        barIndex: 0,
+        beatInBar: i,
+      })),
+      anchors: [],
+      flaggedRegions: [],
+      localBpmCurve1Hz: [120],
+    };
+
+    const mock = createMockIpc({
+      invoke: (cmd, args) => {
+        if (cmd === 'engine_ping') return 1000;
+        if (cmd === 'library_list_tracks') {
+          return [
+            {
+              trackId: 'trk-0123456789abcdef',
+              title: 'Home at Last',
+              durationSec: 334,
+              activeBeatMapRevision: 1,
+              activeBeatMapStatus: 'draft',
+              medianBpm: 127.6,
+              bpmMin: 127,
+              bpmMax: 128,
+              chosenMode: 'adaptive-tempo',
+              flagCount: 3,
+              hasNoDrumsStem: true,
+              hasDrumsStem: true,
+              hasSourceAudio: true,
+            },
+          ];
+        }
+        if (cmd === 'library_pick_local_file') return '/Music/Home.flac';
+        if (cmd === 'library_import_local_file') {
+          return {
+            schemaVersion: 1,
+            trackId: 'trk-0123456789abcdef',
+            title: 'Home at Last',
+            durationSec: 334,
+            sourceHash: '0123456789abcdef',
+            activeBeatMapRevision: 1,
+            activeBeatMapStatus: 'draft',
+          };
+        }
+        if (cmd === 'library_get_beatmap') return sampleBeatMap;
+        if (cmd === 'library_save_beatmap') {
+          return { ...(args?.beatMap as object), revision: 2, status: 'approved' };
+        }
+        if (cmd === 'library_resolve_beatmap') return sampleBeatMap;
+        if (cmd === 'library_start_separation') return 'job-sep-1';
+        if (cmd === 'library_export_v51_wav') return ['/tmp/Home_at_La.wav', '/tmp/Home_at_La_Click.wav'];
+        if (cmd === 'library_get_local_stem_paths') {
+          return { sourcePath: '/Music/Home.flac', noDrumsPath: '/cache/no_drums.flac', drumsPath: null };
+        }
+        if (cmd === 'library_read_peaks') return [12, 244, 60, 196];
+        return undefined;
+      },
+    });
+
+    const platform = await createTauriPlatform(mock.ipc);
+    expect(platform.trackLibrary.supportsLocalExtraction).toBe(true);
+
+    const tracks = await platform.trackLibrary.listTracks();
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0]?.title).toBe('Home at Last');
+
+    const imported = await platform.trackLibrary.pickAndImportLocalFile();
+    expect(imported?.trackId).toBe('trk-0123456789abcdef');
+
+    const bm = await platform.trackLibrary.getBeatMap('trk-0123456789abcdef');
+    expect(bm?.id).toBe('bm-lib-1');
+    const saved = await platform.trackLibrary.saveBeatMap({ ...bm!, status: 'approved' });
+    expect(saved.revision).toBe(2);
+    expect(saved.status).toBe('approved');
+
+    const jobId = await platform.trackLibrary.startStemSeparation('trk-0123456789abcdef', 'quality');
+    expect(jobId).toBe('job-sep-1');
+
+    const exported = await platform.trackLibrary.exportV51Wav('trk-0123456789abcdef', {
+      accentDownbeat: false,
+    });
+    expect(exported).toHaveLength(2);
+
+    const peaks = await platform.trackLibrary.readPeaks('trk-0123456789abcdef');
+    expect(Array.from(peaks ?? [])).toEqual([12, -12, 60, -60]);
+
+    const seenJobs: string[] = [];
+    const unsub = platform.trackLibrary.subscribeJobs((ev) => seenJobs.push(ev.message));
+    await Promise.resolve();
+    mock.emitEvent('track-extraction-job', {
+      jobId: 'job-sep-1',
+      trackId: 'trk-0123456789abcdef',
+      stage: 'separate-stems',
+      status: 'running',
+      progress01: 0.64,
+      message: 'Separating…',
+    });
+    expect(seenJobs).toEqual(['Separating…']);
+    unsub();
+  });
 });

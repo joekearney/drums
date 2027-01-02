@@ -12,6 +12,7 @@ import {
   LocalStorageSettingsStore,
 } from '../core/storage';
 import type { PlatformServices, TakeStorageHandle, WakeLockAdapter } from './types';
+import { WebLocalTrackLibrary } from './webTrackLibrary';
 
 function detectSupportsAudioOutputSelection(): boolean {
   if (typeof AudioContext === 'undefined') {
@@ -122,6 +123,7 @@ export function createWebPlatform(): PlatformServices {
   const supportsAudioOutputSelection = detectSupportsAudioOutputSelection();
   const wakeLock = createWebWakeLockAdapter();
   const audioOutputs = createWebAudioOutputProvider();
+  const trackLibrary = new WebLocalTrackLibrary();
   const settings = new LocalStorageSettingsStore();
 
   return {
@@ -139,6 +141,7 @@ export function createWebPlatform(): PlatformServices {
     createDrumSynth: (options) => new WebAudioDrumSynth(options),
     audioOutputs,
     createTakeStorage: createWebTakeStorage,
+    trackLibrary,
     settings,
     wakeLock,
   };

@@ -1,3 +1,5 @@
+mod track_library;
+
 use std::sync::Arc;
 
 use drums_engine::{
@@ -6,8 +8,10 @@ use drums_engine::{
     ClockIpcEvent, ClockStartResult, DrumsEngine, MidiIpcEvent, MidiPortDto, TimeSignature,
 };
 use serde::Serialize;
+use serde_json::Value;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, State};
+use track_library::{LocalStemPathsDto, TrackSummaryDto};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -219,6 +223,114 @@ fn wake_lock_release(engine: State<'_, Arc<DrumsEngine>>, token: u64) {
     engine.wake_lock_release(token);
 }
 
+#[tauri::command]
+async fn library_list_tracks() -> Result<Vec<TrackSummaryDto>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let root = track_library::resolve_tracks_root();
+        track_library::list_tracks_in_dir(&root)
+    })
+    .await
+    .map_err(|e| format!("library_list_tracks task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn library_get_track(track_id: String) -> Result<Option<Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = track_library::resolve_tracks_root();
+        track_library::get_track_in_dir(&root, &track_id)
+    })
+    .await
+    .map_err(|e| format!("library_get_track task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn library_pick_local_file() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(track_library::pick_local_audio_file)
+        .await
+        .map_err(|e| format!("library_pick_local_file task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn library_import_local_file(app: AppHandle, source_path: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || track_library::import_local_file(&app, &source_path))
+        .await
+        .map_err(|e| format!("library_import_local_file task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn library_get_beatmap(track_id: String, rev: Option<u32>) -> Result<Option<Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = track_library::resolve_tracks_root();
+        track_library::get_beatmap_in_dir(&root, &track_id, rev)
+    })
+    .await
+    .map_err(|e| format!("library_get_beatmap task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn library_save_beatmap(beat_map: Value) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = track_library::resolve_tracks_root();
+        track_library::save_beatmap_in_dir(&root, beat_map)
+    })
+    .await
+    .map_err(|e| format!("library_save_beatmap task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn library_resolve_beatmap(track_id: String, request: Value) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || track_library::resolve_beatmap(&track_id, &request))
+        .await
+        .map_err(|e| format!("library_resolve_beatmap task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn library_start_separation(
+    app: AppHandle,
+    track_id: String,
+    tier: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        track_library::start_stem_separation(&app, &track_id, &tier)
+    })
+    .await
+    .map_err(|e| format!("library_start_separation task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn library_get_local_stem_paths(track_id: String) -> Result<LocalStemPathsDto, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = track_library::resolve_tracks_root();
+        track_library::get_local_stem_paths_in_dir(&root, &track_id)
+    })
+    .await
+    .map_err(|e| format!("library_get_local_stem_paths task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn library_read_peaks(track_id: String) -> Result<Option<Vec<u8>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = track_library::resolve_tracks_root();
+        track_library::read_peaks_in_dir(&root, &track_id)
+    })
+    .await
+    .map_err(|e| format!("library_read_peaks task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn library_export_v51_wav(
+    app: AppHandle,
+    track_id: String,
+    accent_downbeat: bool,
+    out_dir: Option<String>,
+) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        track_library::export_v51_wav(&app, &track_id, accent_downbeat, out_dir.as_deref())
+    })
+    .await
+    .map_err(|e| format!("library_export_v51_wav task failed: {e}"))?
+}
+
 fn wire_device_listener(app: AppHandle, engine: Arc<DrumsEngine>) {
     engine.set_audio_devices_listener(Arc::new(move |payload| {
         let _ = app.emit("audio-outputs-changed", payload);
@@ -270,6 +382,17 @@ pub fn run() {
             clock_get_diagnostics,
             wake_lock_acquire,
             wake_lock_release,
+            library_list_tracks,
+            library_get_track,
+            library_pick_local_file,
+            library_import_local_file,
+            library_get_beatmap,
+            library_save_beatmap,
+            library_resolve_beatmap,
+            library_start_separation,
+            library_get_local_stem_paths,
+            library_read_peaks,
+            library_export_v51_wav,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Drums — Timing Coach desktop app");
