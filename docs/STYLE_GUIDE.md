@@ -38,7 +38,7 @@ Consistent conventions across all sessions and milestones.
 - Define all colors, surfaces, borders, text hierarchy, accents, statuses, timing feedback, instrument group colors, typography, radii, shadows, and transitions as semantic CSS custom properties in [src/styles/tokens.css](../src/styles/tokens.css) under `:root, [data-theme='dark']`.
 - Never hardcode hex/rgb/hsl palette values inside component `*.module.css` files or JSX; reference `var(--color-...)` tokens so switching themes (`dark`, `light`, `high-contrast`) only requires changing `data-theme` on `<html>`.
 - Reserve inline `style={{ ... }}` strictly for dynamic runtime values (e.g., meter bar widths or computed positions).
-- Default to high-contrast dark mode (`#0b0e14` canvas) with crisp tabular numerals (`font-variant-numeric: tabular-nums`) for BPM, ms, velocities, and note numbers.
+- Default to **Nordic Studio** dark mode (`#10151c` canvas) with crisp tabular numerals (`font-variant-numeric: tabular-nums`) for BPM, ms, velocities, and note numbers.
 - Keep the **Live Practice View** uncluttered and readable from several feet behind the kit: large beat indicator, clear early/late color coding, and a single aggregated live histogram.
 - Keep debug tooling (MIDI Inspector, Learn drawer, Audio & Latency settings) collapsible so it stays out of the way during normal practice.
 
