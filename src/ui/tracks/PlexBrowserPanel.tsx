@@ -130,7 +130,7 @@ export function PlexBrowserPanel({
                 className={styles.btn}
                 onClick={() => onVerifyClick(prepared.trackId)}
               >
-                Verify Click
+                Edit Click
               </button>
             </>
           ) : (

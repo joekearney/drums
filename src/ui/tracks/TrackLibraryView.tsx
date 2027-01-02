@@ -201,7 +201,7 @@ export function TrackLibraryView({
           <p className={styles.emptyTitle}>No backing tracks imported yet</p>
           <p className={styles.emptyText}>
             Import a local audio file (FLAC, M4A, WAV, or MP3) to extract its BeatMap in ~1.5 s so
-            you can verify click alignment right away while fast demucs-mlx builds drumless stems
+            you can edit click alignment right away while fast demucs-mlx builds drumless stems
             in the background (~6 s on Apple Silicon; optional High Quality BS-Roformer-SW upgrade
             available per track).
           </p>
@@ -345,7 +345,7 @@ export function TrackLibraryView({
                     onClick={() => onVerifyClick(track.trackId)}
                     className={styles.btn}
                   >
-                    Verify Click
+                    Edit Click
                   </button>
                   <button
                     type="button"
