@@ -231,6 +231,14 @@ fn backing_set_click_style(engine: State<'_, Arc<DrumsEngine>>, style: BackingCl
 }
 
 #[tauri::command]
+fn backing_update_beatmap(
+    engine: State<'_, Arc<DrumsEngine>>,
+    beat_map_json: String,
+) -> Result<(), String> {
+    engine.backing_update_beatmap(beat_map_json)
+}
+
+#[tauri::command]
 fn wake_lock_acquire(engine: State<'_, Arc<DrumsEngine>>) -> Result<u64, String> {
     engine.wake_lock_acquire()
 }
@@ -387,6 +395,7 @@ pub fn run() {
             backing_set_rate,
             backing_set_stem_mix,
             backing_set_click_style,
+            backing_update_beatmap,
             clock_subscribe,
             clock_start,
             clock_stop,

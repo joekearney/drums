@@ -288,17 +288,12 @@ Add/modify with zero React/DOM/I/O dependencies:
 - Added `TauriLocalTrackLibrary` (`src/platform/tauriTrackLibrary.ts`) and non-extracting `WebLocalTrackLibrary` fallback (`src/platform/webTrackLibrary.ts`), wired into `createTauriPlatform()` / `createWebPlatform()` with mock unit tests.
 - Added `/tracks` and `/tracks/:trackId/click` routes in `src/app/appRoute.ts`, `useTrackLibrary()` hook (`src/app/useTrackLibrary.ts`, `startStemSeparation` defaulting to `'preview'`), `Tracks` toolbar button in `KitPracticeShell.tsx`, `<TrackLibraryView />` (`src/ui/tracks/TrackLibraryView.tsx` + CSS Module using semantic tokens only, showing active stem tier badge and a `Re-separate (High Quality)` button for `BS-Roformer-SW`), and a `<ClickApprovalStubView />` placeholder on `/tracks/:trackId/click` pending I6 layout iteration. Wired `resolveBeatMap={trackLibrary.getBeatMap}` into `SessionHistoryView`.
 
-### I6 — Click Configuration & "30-Second Verify" Workbench (`/tracks/:trackId/click`)
+### I6 — Click Configuration & "30-Second Verify" Workbench (`/tracks/:trackId/click`) ✅
 
-> **UX note:** Treat the initial Click Approval mockup as a starting point — **iterate on layout and controls with the user before finalizing `I6` UI**.
-
-- Build `src/ui/tracks/ClickApprovalView.tsx` + `WaveformBeatCanvas.tsx` (CSS Modules + semantic `src/styles/tokens.css` variables only — no hardcoded hex values):
-  - Header: back to `/tracks`, title/source provenance, `DRAFT` / `APPROVED` pill, `Export V51 WAV…`, `Approve & Practice →`.
-  - Solver bar: Mode (`Auto | Constant Grid | Adaptive Tempo`), live BPM range, top-5 `tempoCandidates` chips (`½×` / `2×`), `Tap BPM`, `−5 ms / +5 ms` global nudge, conditional Meter + `Shift Beat 1 ←/→` (muted unless `Accent Beat 1` is on), `Split Section at Playhead`.
-  - Flagged-regions chip bar (jump + zoom + auto-loop; **`downbeat_uncertainty` hidden/de-emphasized while `accentDownbeat === false`**).
-  - 60 fps canvas: top `localBpmCurve1Hz` sparkline + bottom `peaks.bin` waveform + beat ticks + pinned anchor diamonds + split markers + playhead. Click waveform = pin/remove anchor (`<16 ms` local `drums-extract resolve`); Shift+Click = seek.
-  - Audition mixer: `Play / Space`, `Loop Region`, Speed (`0.5×–1.25×`), `Original` / `Drumless` / `Isolated Drums` / `Click` sliders (with live Stage 1 progress bar disabling Drumless/Drums until ready), **`Accent Beat 1` unchecked by default**, `Mute in flagged silence` checked, `Count-in: 1 bar`, `Stiffness` slider, `Undo`, `Clear Pins`.
-- **Verification:** Full repo gate + `cargo test` + verify approving `Love Story` in `<5 s`, switching `Four` to `90.1 "in-2"`, pinning anchors in `Queen Bee`'s drum solo, and splitting `Too Many Kicks` at `~3:35`.
+- Built Option A (**Compact + Collapsible Adjust Drawer**) in `src/ui/tracks/ClickApprovalView.tsx` + `ClickApprovalView.module.css` and `src/ui/tracks/WaveformBeatCanvas.tsx` (CSS Modules + semantic `src/styles/tokens.css` variables only, theme-aware canvas redrawing via `MutationObserver` + `ResizeObserver`).
+- Added instant live BeatMap hot-swap without re-decoding stems: `RtCommand::BackingUpdateTimeline` + `DrumsEngine::backing_update_beatmap` (`crates/drums-engine/src/engine.rs`), `backing_update_beatmap` Tauri command (`src-tauri/src/lib.rs`), `updateBeatMap` on `TauriBackingTrackClock` & `WebAudioBackingTrackClock`, and `useClock.updateActiveTrackBeatMap`.
+- Added pure, tested helpers in `src/app/clickApprovalHelpers.ts` (`clickApprovalHelpers.test.ts`): `computeTapBpm`, `filterVisibleFlags` (hides `downbeat_uncertainty` while `accentDownbeat === false`), `hasWarningFlags` (auto-expands Adjust drawer only for warning/critical non-downbeat flags), `computeFlagZoomWindow`, `clampViewWindow`, `toggleAnchorList`, `deleteAnchorNear`, and `computeAuditionPresetMix`.
+- Features: Mode (`Auto | Constant | Adaptive`), top tempo candidates (`½× / 2×`), `Click: Seek | Pin Mode`, collapsible `Adjust` drawer (`±5 ms` offset nudge, `Stiffness`, Meter + `Shift Beat 1` muted unless `Accent Beat 1` is on, `Split Section`, `Tap BPM` 4–8 tap prior, `Undo`, `Clear Pins`), flagged-region jump+zoom+loop chips, wheel zoom/pan waveform + `localBpmCurve1Hz` sparkline + anchor diamonds + split markers, live Stage 1 stem reload, keyboard shortcuts (`Space`, `L`, `P`, `[`, `]`, `Cmd/Ctrl+Z`), and bottom audition mixer (`Orig+Click` / `Drumless+Click` / `Drums+Click`, BPM/`%` speed steppers, `Accent Beat 1` unchecked by default, `Mute in silence` checked, `Count-in: 0|1|2`).
 
 ---
 

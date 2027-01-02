@@ -229,6 +229,7 @@ enum RtCommand {
         start_track_sec: f64,
     },
     BackingUpdateStems(BackingStems),
+    BackingUpdateTimeline(Box<BeatMapTimeline>),
     BackingUnload,
     BackingStart {
         start_engine_ms: f64,
@@ -488,6 +489,15 @@ impl RtRenderState {
                     let _ = queues.evt_rx.push(RtEvent::BackingResourcesDropped {
                         _stems: old_stems,
                         _timeline: None,
+                    });
+                }
+                RtCommand::BackingUpdateTimeline(tl) => {
+                    let next_beat = tl.beat_at_time_sec(self.backing_track_time_sec).ceil() as i64;
+                    let old_tl = self.backing_timeline.replace(tl);
+                    self.backing_next_beat_idx = next_beat;
+                    let _ = queues.evt_rx.push(RtEvent::BackingResourcesDropped {
+                        _stems: BackingStems::default(),
+                        _timeline: old_tl,
                     });
                 }
                 RtCommand::BackingUnload => {
@@ -1963,6 +1973,28 @@ impl DrumsEngine {
                 let _ = queues.cmd_tx.push(RtCommand::BackingSetClickStyle(style));
             }
         }
+    }
+
+    /// Hot-swap the active `BeatMapTimeline` without reloading stems or interrupting playback.
+    pub fn backing_update_beatmap(&self, beat_map_json: String) -> Result<(), String> {
+        let dto: BeatMapV1Dto = serde_json::from_str(&beat_map_json)
+            .map_err(|e| format!("Invalid BeatMapV1 JSON: {e}"))?;
+        let mut a = self.audio.lock().map_err(|_| "Audio lock poisoned".to_string())?;
+        let rate = a
+            .backing_staged
+            .as_ref()
+            .map(|s| s.0.playback_rate())
+            .unwrap_or(1.0);
+        let timeline = BeatMapTimeline::from_dto(&dto, rate)?;
+        if let Some(queues) = &a.queues {
+            let _ = queues
+                .cmd_tx
+                .push(RtCommand::BackingUpdateTimeline(Box::new(timeline.clone())));
+        }
+        if let Some(staged) = &mut a.backing_staged {
+            staged.0 = Box::new(timeline);
+        }
+        Ok(())
     }
 
     fn reopen_stream_for_running_clock(&self, routing: &BusRouteResolution) -> Result<(), String> {

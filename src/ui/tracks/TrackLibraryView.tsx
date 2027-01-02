@@ -1,9 +1,6 @@
-import { useEffect, useState } from 'react';
-import type { BeatMapV1 } from '../../core/clock';
 import type {
   ExtractionJobEvent,
   TrackLibraryControllerState,
-  TrackManifest,
   TrackSummary,
 } from '../../app/useTrackLibrary';
 import styles from './TrackLibraryView.module.css';
@@ -314,104 +311,6 @@ export function TrackLibraryView({
           })}
         </div>
       )}
-    </section>
-  );
-}
-
-export interface ClickApprovalStubViewProps {
-  readonly trackId: string;
-  readonly library: TrackLibraryControllerState;
-  readonly onBackToTracks: () => void;
-  readonly onPracticeTrack: (trackId: string) => void;
-}
-
-export function ClickApprovalStubView({
-  trackId,
-  library,
-  onBackToTracks,
-  onPracticeTrack,
-}: ClickApprovalStubViewProps) {
-  const [manifest, setManifest] = useState<TrackManifest | null>(null);
-  const [beatMap, setBeatMap] = useState<BeatMapV1 | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    void Promise.all([library.getTrack(trackId), library.getBeatMap(trackId, 'latest')])
-      .then(([m, bm]) => {
-        if (cancelled) return;
-        setManifest(m);
-        setBeatMap(bm);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [library, trackId]);
-
-  return (
-    <section className={styles.view} aria-label="Click Approval Preview">
-      <div className={styles.headerBar}>
-        <div className={styles.headerLeft}>
-          <button type="button" onClick={onBackToTracks} className={styles.btn}>
-            ← Track Library
-          </button>
-          <div>
-            <h1 className={styles.title}>{manifest?.title ?? trackId}</h1>
-            <p className={styles.subtitle}>
-              Click Approval Workbench (I6) — layout &amp; controls pending design iteration
-            </p>
-          </div>
-        </div>
-        <div className={styles.headerActions}>
-          <button
-            type="button"
-            onClick={() => onPracticeTrack(trackId)}
-            className={`${styles.btn} ${styles.btnPrimary}`}
-            disabled={!beatMap}
-          >
-            Practice Now
-          </button>
-        </div>
-      </div>
-
-      <div className={styles.stubCard}>
-        {loading ? (
-          <p className={styles.stubNote}>Loading BeatMap…</p>
-        ) : !beatMap ? (
-          <p className={styles.stubNote}>No BeatMap found for {trackId}.</p>
-        ) : (
-          <>
-            <div className={styles.stubMeta}>
-              <span
-                className={`${styles.pill} ${
-                  beatMap.status === 'approved' ? styles.pillApproved : styles.pillDraft
-                }`}
-              >
-                {beatMap.status === 'approved' ? 'APPROVED' : 'DRAFT'} r{beatMap.revision}
-              </span>
-              <span className={`${styles.pill} ${styles.pillMono}`}>
-                {beatMap.gridInfo.medianBpm.toFixed(1)} BPM ({beatMap.gridInfo.chosenMode})
-              </span>
-              <span className={styles.pill}>{beatMap.beats.length} beats</span>
-              <span className={styles.pill}>{beatMap.flaggedRegions.length} flags</span>
-              <span className={styles.pill}>
-                Accent Beat 1: {beatMap.solverKnobs.defaultClickStyle.accentDownbeat ? 'On' : 'Off'}
-              </span>
-            </div>
-            <p className={styles.stubNote}>
-              The full I6 waveform editor, anchor pinning, section split, and audition mixer will
-              be built after iterating on layout and control placement. You can already load and
-              practice this track in Live Practice.
-            </p>
-          </>
-        )}
-      </div>
     </section>
   );
 }

@@ -1,0 +1,193 @@
+import type {
+  BackingTrackStemMix,
+  BeatMapAnchor,
+  BeatMapFlaggedRegion,
+} from '../core/clock';
+
+export type AuditionPreset = 'orig' | 'drumless' | 'drums';
+
+export interface ViewWindow {
+  readonly startSec: number;
+  readonly endSec: number;
+}
+
+const TAP_RESET_GAP_MS = 2500;
+const MIN_TAPS = 4;
+
+/**
+ * Compute median BPM from recent tap timestamps.
+ * Resets automatically after pauses longer than 2.5 s and requires at least 4 taps.
+ */
+export function computeTapBpm(tapTimestampsMs: readonly number[]): number | null {
+  if (tapTimestampsMs.length < MIN_TAPS) {
+    return null;
+  }
+  const recent: number[] = [tapTimestampsMs[tapTimestampsMs.length - 1]!];
+  for (let i = tapTimestampsMs.length - 2; i >= 0; i -= 1) {
+    const prev = tapTimestampsMs[i]!;
+    const cur = recent[recent.length - 1]!;
+    if (cur - prev > TAP_RESET_GAP_MS) {
+      break;
+    }
+    if (cur > prev) {
+      recent.push(prev);
+    }
+  }
+  recent.reverse();
+  if (recent.length < MIN_TAPS) {
+    return null;
+  }
+  const intervalsMs: number[] = [];
+  for (let i = 1; i < recent.length; i += 1) {
+    const dt = recent[i]! - recent[i - 1]!;
+    if (dt >= 200 && dt <= 1600) {
+      intervalsMs.push(dt);
+    }
+  }
+  if (intervalsMs.length < MIN_TAPS - 1) {
+    return null;
+  }
+  intervalsMs.sort((a, b) => a - b);
+  const mid = Math.floor(intervalsMs.length / 2);
+  const medianMs =
+    intervalsMs.length % 2 === 1
+      ? intervalsMs[mid]!
+      : (intervalsMs[mid - 1]! + intervalsMs[mid]!) / 2;
+  const bpm = 60_000 / medianMs;
+  if (!Number.isFinite(bpm)) {
+    return null;
+  }
+  return Math.round(Math.max(40, Math.min(240, bpm)) * 10) / 10;
+}
+
+/**
+ * Hide `downbeat_uncertainty` flags while `accentDownbeat` is off unless explicitly requested.
+ */
+export function filterVisibleFlags(
+  flags: readonly BeatMapFlaggedRegion[],
+  accentDownbeat: boolean,
+  showDownbeatFlags: boolean,
+): readonly BeatMapFlaggedRegion[] {
+  if (accentDownbeat || showDownbeatFlags) {
+    return flags;
+  }
+  return flags.filter((f) => f.kind !== 'downbeat_uncertainty');
+}
+
+/**
+ * Determines whether the collapsible Adjust drawer should auto-expand on initial load.
+ */
+export function hasWarningFlags(flags: readonly BeatMapFlaggedRegion[]): boolean {
+  return flags.some(
+    (f) => f.kind !== 'downbeat_uncertainty' && (f.severity === 'warning' || f.severity === 'critical'),
+  );
+}
+
+/**
+ * Compute padded zoom window centered on a flagged region.
+ */
+export function computeFlagZoomWindow(
+  flag: BeatMapFlaggedRegion,
+  durationSec: number,
+): ViewWindow {
+  const safeDur = Math.max(1, durationSec);
+  const span = Math.max(0.5, flag.endSec - flag.startSec);
+  const pad = Math.max(8, span * 0.35);
+  const startSec = Math.max(0, flag.startSec - pad);
+  const endSec = Math.min(safeDur, flag.endSec + pad);
+  if (endSec <= startSec + 1) {
+    return { startSec: 0, endSec: safeDur };
+  }
+  return { startSec, endSec };
+}
+
+/**
+ * Clamp a waveform viewport window to `[0, durationSec]` respecting `minSpanSec`.
+ */
+export function clampViewWindow(
+  startSec: number,
+  endSec: number,
+  durationSec: number,
+  minSpanSec = 8,
+): ViewWindow {
+  const safeDur = Math.max(1, durationSec);
+  const effectiveMin = Math.min(safeDur, Math.max(1, minSpanSec));
+  let span = Math.max(effectiveMin, Math.min(safeDur, endSec - startSec));
+  let start = startSec;
+  if (!Number.isFinite(start) || !Number.isFinite(span)) {
+    return { startSec: 0, endSec: safeDur };
+  }
+  if (start < 0) start = 0;
+  if (start + span > safeDur) {
+    start = Math.max(0, safeDur - span);
+  }
+  span = Math.min(span, safeDur - start);
+  return { startSec: start, endSec: start + span };
+}
+
+/**
+ * Toggle an anchor pin near `timeSec`: removes existing pin within `toleranceSec`
+ * or adds a new sorted pin.
+ */
+export function toggleAnchorList(
+  anchors: readonly BeatMapAnchor[],
+  timeSec: number,
+  toleranceSec: number,
+): { readonly anchors: readonly BeatMapAnchor[]; readonly action: 'added' | 'removed' } {
+  const safeT = Math.max(0, timeSec);
+  const idx = anchors.findIndex((a) => Math.abs(a.timeSec - safeT) <= toleranceSec);
+  if (idx >= 0) {
+    return {
+      anchors: anchors.filter((_, i) => i !== idx),
+      action: 'removed',
+    };
+  }
+  const next = [...anchors, { timeSec: Math.round(safeT * 10000) / 10000 }].sort(
+    (a, b) => a.timeSec - b.timeSec,
+  );
+  return { anchors: next, action: 'added' };
+}
+
+/**
+ * Remove the nearest anchor within `toleranceSec` (used by right-click delete).
+ */
+export function deleteAnchorNear(
+  anchors: readonly BeatMapAnchor[],
+  timeSec: number,
+  toleranceSec: number,
+): { readonly anchors: readonly BeatMapAnchor[]; readonly removed: boolean } {
+  let bestIdx = -1;
+  let bestDist = Infinity;
+  for (let i = 0; i < anchors.length; i += 1) {
+    const d = Math.abs(anchors[i]!.timeSec - timeSec);
+    if (d <= toleranceSec && d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  if (bestIdx < 0) {
+    return { anchors, removed: false };
+  }
+  return {
+    anchors: anchors.filter((_, i) => i !== bestIdx),
+    removed: true,
+  };
+}
+
+/**
+ * Quick A/B audition preset mix.
+ */
+export function computeAuditionPresetMix(
+  preset: AuditionPreset,
+  clickLevel: number,
+): BackingTrackStemMix {
+  const click = Math.max(0, Math.min(1.25, clickLevel));
+  switch (preset) {
+    case 'orig':
+      return { original: 1, noDrums: 0, drums: 0, click };
+    case 'drumless':
+      return { original: 0, noDrums: 1, drums: 0, click };
+    case 'drums':
+      return { original: 0, noDrums: 0, drums: 1, click };
+  }
+}

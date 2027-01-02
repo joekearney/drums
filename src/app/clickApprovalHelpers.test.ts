@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import type { BeatMapFlaggedRegion } from '../core/clock';
+import {
+  clampViewWindow,
+  computeAuditionPresetMix,
+  computeFlagZoomWindow,
+  computeTapBpm,
+  deleteAnchorNear,
+  filterVisibleFlags,
+  hasWarningFlags,
+  toggleAnchorList,
+} from './clickApprovalHelpers';
+
+const SAMPLE_FLAGS: readonly BeatMapFlaggedRegion[] = [
+  {
+    id: 'f1',
+    kind: 'intro_silence',
+    severity: 'info',
+    startSec: 0,
+    endSec: 12,
+    reason: 'Intro silence',
+  },
+  {
+    id: 'f2',
+    kind: 'downbeat_uncertainty',
+    severity: 'warning',
+    startSec: 120,
+    endSec: 145,
+    reason: 'Ambiguous Beat 1',
+  },
+  {
+    id: 'f3',
+    kind: 'tempo_change',
+    severity: 'warning',
+    startSec: 200,
+    endSec: 240,
+    reason: 'Drum solo drift',
+  },
+];
+
+describe('clickApprovalHelpers', () => {
+  it('computes median Tap BPM from >= 4 recent taps and resets after pauses', () => {
+    expect(computeTapBpm([])).toBeNull();
+    expect(computeTapBpm([0, 500, 1000])).toBeNull();
+    expect(computeTapBpm([0, 500, 1000, 1500])).toBe(120);
+    // Pause of 5 s before a new 100 BPM (600 ms) run should ignore earlier taps.
+    expect(computeTapBpm([0, 500, 1000, 6000, 6600, 7200, 7800])).toBe(100);
+    // Outlier tap shouldn't break median.
+    expect(computeTapBpm([0, 500, 1000, 1500, 2200, 2700])).toBe(120);
+  });
+
+  it('filters downbeat_uncertainty flags when Accent Beat 1 is off', () => {
+    expect(filterVisibleFlags(SAMPLE_FLAGS, false, false).map((f) => f.id)).toEqual(['f1', 'f3']);
+    expect(filterVisibleFlags(SAMPLE_FLAGS, true, false).map((f) => f.id)).toEqual([
+      'f1',
+      'f2',
+      'f3',
+    ]);
+    expect(filterVisibleFlags(SAMPLE_FLAGS, false, true).map((f) => f.id)).toEqual([
+      'f1',
+      'f2',
+      'f3',
+    ]);
+  });
+
+  it('auto-expands Adjust drawer only for non-downbeat warning/critical flags', () => {
+    expect(hasWarningFlags([SAMPLE_FLAGS[0]!, SAMPLE_FLAGS[1]!])).toBe(false);
+    expect(hasWarningFlags(SAMPLE_FLAGS)).toBe(true);
+  });
+
+  it('computes padded zoom windows and clamps safely to duration', () => {
+    const win = computeFlagZoomWindow(SAMPLE_FLAGS[2]!, 300);
+    expect(win.startSec).toBeLessThan(200);
+    expect(win.endSec).toBeGreaterThan(240);
+    expect(win.endSec).toBeLessThanOrEqual(300);
+
+    expect(clampViewWindow(-10, 5, 100, 10)).toEqual({ startSec: 0, endSec: 15 });
+    expect(clampViewWindow(95, 120, 100, 10)).toEqual({ startSec: 75, endSec: 100 });
+  });
+
+  it('toggles and deletes pinned anchors with tolerance sorting', () => {
+    const added1 = toggleAnchorList([], 20.5, 0.5);
+    expect(added1.action).toBe('added');
+    const added2 = toggleAnchorList(added1.anchors, 10.2, 0.5);
+    expect(added2.anchors.map((a) => a.timeSec)).toEqual([10.2, 20.5]);
+
+    const removed = toggleAnchorList(added2.anchors, 20.7, 0.5);
+    expect(removed.action).toBe('removed');
+    expect(removed.anchors.map((a) => a.timeSec)).toEqual([10.2]);
+
+    const del = deleteAnchorNear(added2.anchors, 10.4, 0.5);
+    expect(del.removed).toBe(true);
+    expect(del.anchors.map((a) => a.timeSec)).toEqual([20.5]);
+
+    const miss = deleteAnchorNear(added2.anchors, 50, 0.5);
+    expect(miss.removed).toBe(false);
+  });
+
+  it('builds audition preset stem mixes cleanly', () => {
+    expect(computeAuditionPresetMix('orig', 0.8)).toEqual({
+      original: 1,
+      noDrums: 0,
+      drums: 0,
+      click: 0.8,
+    });
+    expect(computeAuditionPresetMix('drumless', 0.7)).toEqual({
+      original: 0,
+      noDrums: 1,
+      drums: 0,
+      click: 0.7,
+    });
+    expect(computeAuditionPresetMix('drums', 0.9)).toEqual({
+      original: 0,
+      noDrums: 0,
+      drums: 1,
+      click: 0.9,
+    });
+  });
+});

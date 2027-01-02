@@ -188,6 +188,15 @@ export class TauriBackingTrackClock implements BackingTrackClock {
     this.notifyState();
   }
 
+  async updateBeatMap(beatMap: BeatMapV1): Promise<void> {
+    this.timeline = new BeatMapTimeline(beatMap, this.playbackRate);
+    this.lastBpm = beatMap.gridInfo.medianBpm || this.lastBpm;
+    await this.ipc
+      .invoke('backing_update_beatmap', { beatMapJson: JSON.stringify(beatMap) })
+      .catch(() => {});
+    this.notifyState();
+  }
+
   unload(): void {
     this.stop();
     this.timeline = null;

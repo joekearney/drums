@@ -158,6 +158,14 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
     this.notifyState();
   }
 
+  updateBeatMap(beatMap: BeatMapV1): void {
+    this.timeline = new BeatMapTimeline(beatMap, this.playbackRate);
+    this.lastBpm = beatMap.gridInfo.medianBpm || this.lastBpm;
+    const t = this.getTrackTimeSec();
+    this.nextBeatIndex = Math.ceil(this.timeline.getBeatAtTimeSec(t));
+    this.notifyState();
+  }
+
   setBuffers(buffers: WebAudioBackingTrackBuffers): void {
     this.buffers = buffers;
     if (this.isRunning) {

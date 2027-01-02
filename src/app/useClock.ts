@@ -62,6 +62,7 @@ interface BackingClockAdapter extends BackingTrackClock {
     readonly startTrackSec?: number;
   }) => Promise<void>;
   loadBeatMap?: (beatMap: BeatMapV1, buffers?: ActiveBackingTrack['buffers']) => void;
+  updateBeatMap?: (beatMap: BeatMapV1) => Promise<void> | void;
   unload?: () => void;
   onLoadProgress?: (
     listener: (progress: {
@@ -122,6 +123,7 @@ export interface ClockControllerState extends ClockState {
   readonly playTestTone: (bus?: AudioTestToneBus) => Promise<void>;
   readonly refreshAudioOutputs: () => Promise<void>;
   readonly loadBackingTrack: (track: ActiveBackingTrack) => Promise<void>;
+  readonly updateActiveTrackBeatMap: (beatMap: BeatMapV1) => Promise<void>;
   readonly unloadBackingTrack: () => void;
   readonly seek: (trackTimeSec: number) => void;
   readonly setPlaybackRate: (rate: number) => void;
@@ -579,6 +581,19 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     [clockMode],
   );
 
+  const updateActiveTrackBeatMap = useCallback(async (beatMap: BeatMapV1) => {
+    const prev = activeTrackRef.current;
+    if (prev && prev.trackId === beatMap.trackId) {
+      const next: ActiveBackingTrack = { ...prev, beatMap };
+      activeTrackRef.current = next;
+      setActiveTrack(next);
+    }
+    const c = clockRef.current as BackingClockAdapter | null;
+    if (c?.updateBeatMap) {
+      await c.updateBeatMap(beatMap);
+    }
+  }, []);
+
   const unloadBackingTrack = useCallback(() => {
     const c = clockRef.current as BackingClockAdapter | null;
     if (c?.unload) {
@@ -868,6 +883,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     playTestTone,
     refreshAudioOutputs,
     loadBackingTrack,
+    updateActiveTrackBeatMap,
     unloadBackingTrack,
     seek,
     setPlaybackRate,

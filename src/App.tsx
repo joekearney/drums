@@ -14,7 +14,8 @@ import { KitPracticeShell } from './ui/KitPracticeShell';
 import { LivePracticePanel } from './ui/LivePracticePanel';
 import { OptionsDrawer } from './ui/OptionsDrawer';
 import { SessionHistoryView } from './ui/SessionHistoryView';
-import { ClickApprovalStubView, TrackLibraryView } from './ui/tracks/TrackLibraryView';
+import { ClickApprovalView } from './ui/tracks/ClickApprovalView';
+import { TrackLibraryView } from './ui/tracks/TrackLibraryView';
 
 export function App() {
   const { route, navigate } = useAppRoute();
@@ -141,14 +142,14 @@ export function App() {
     }
   }, [history.isLoading, history.takes, navigate, route, selectTake]);
 
-  // Stop any running clock or simulation cleanly when entering History or Tracks.
+  // Stop any running clock or simulation cleanly when entering History or Track Library index.
   const clockRef = useRef(clock);
   clockRef.current = clock;
   useEffect(() => {
-    if ((historyOpen || tracksOpen) && clockRef.current.isRunning) {
+    if ((historyOpen || route.kind === 'tracks') && clockRef.current.isRunning) {
       clockRef.current.stop();
     }
-  }, [historyOpen, tracksOpen]);
+  }, [historyOpen, route.kind]);
 
   const handleToggleTracks = useCallback(() => {
     if (tracksOpen) {
@@ -274,11 +275,15 @@ export function App() {
       }
       tracksSlot={
         route.kind === 'track-click' ? (
-          <ClickApprovalStubView
+          <ClickApprovalView
             trackId={route.trackId}
             library={trackLibrary}
-            onBackToTracks={() => navigate({ kind: 'tracks' })}
-            onPracticeTrack={(trackId) => void handlePracticeTrack(trackId)}
+            clock={clock}
+            onBackToTracks={() => {
+              clockRef.current.stop();
+              navigate({ kind: 'tracks' });
+            }}
+            onApprovedAndPractice={() => navigate({ kind: 'live' })}
           />
         ) : (
           <TrackLibraryView
