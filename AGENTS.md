@@ -16,6 +16,7 @@ Before planning or editing code, read these living documents:
 8. [docs/ADAPTIVE_PLACEMENT.md](docs/ADAPTIVE_PLACEMENT.md) — Adaptive phase-continuous beat placement (3-state Viterbi DP), drift-tolerant notation gating, tempo-drift segment detection & drift-compensated pocket analysis, bug fixes, and `DEMO_TAKE` empirical results.
 9. [docs/DRUMLESS_AND_BEATMAP.md](docs/DRUMLESS_AND_BEATMAP.md) — Empirical research & architecture reference for Apple Silicon GPU stem extraction (`soxr_hq` + `BS-Roformer-SW native_fp16`), `Beat This!` + `Drift-Guard` beat mapping, Click Approval UX, `BeatMapV1`, and Phase B Gen10 `DrumsHub` / Plex design.
 10. [docs/DRUMLESS_IMPLEMENTATION_PLAN.md](docs/DRUMLESS_IMPLEMENTATION_PLAN.md) — Handoff-ready Phase A implementation plan (`I1`–`I6`, local macOS only, no Gen10/Plex yet).
+11. [docs/LOOPBACK_IMPLEMENTATION_PLAN.md](docs/LOOPBACK_IMPLEMENTATION_PLAN.md) — Planned macOS loopback audio capture, live buffered drumless streaming, and retroactive save-to-library roadmap (`L1`–`L3`).
 
 ## Mandatory Documentation Maintenance
 
