@@ -1,4 +1,5 @@
 import type {
+  BeatTimeMap,
   RawBeatHit,
   SubdivisionDetectionResult,
   SubdivisionGrid,
@@ -17,6 +18,7 @@ export const SEXTUPLET_MAX_PCT_RMS = 22;
 function computeGridRms(
   hits: readonly RawBeatHit[],
   subdivision: SubdivisionGrid,
+  timeMap?: BeatTimeMap,
 ): { rmsMs: number; rmsPct: number } {
   if (hits.length === 0) {
     return { rmsMs: 0, rmsPct: 0 };
@@ -25,11 +27,15 @@ function computeGridRms(
   let sumSqPct = 0;
   for (const hit of hits) {
     const safeBpm = Number.isFinite(hit.bpmAtHit) && hit.bpmAtHit > 0 ? hit.bpmAtHit : 120;
-    const beatDurationMs = 60000 / safeBpm;
     const gridIndex = Math.round(hit.beatPosition * subdivision);
-    const errorBeats = hit.beatPosition - gridIndex / subdivision;
-    const errorMs = errorBeats * beatDurationMs;
-    const errorPct = errorBeats * subdivision * 100;
+    const gridBeat = gridIndex / subdivision;
+    const errorBeats = hit.beatPosition - gridBeat;
+    const beatDurationMs = timeMap ? timeMap.getBeatDurationMsAtBeat(gridBeat) : 60000 / safeBpm;
+    const errorMs = timeMap
+      ? timeMap.getTimeMsForBeat(hit.beatPosition) - timeMap.getTimeMsForBeat(gridBeat)
+      : errorBeats * beatDurationMs;
+    const subMs = beatDurationMs / subdivision;
+    const errorPct = timeMap ? (subMs > 0 ? (errorMs / subMs) * 100 : 0) : errorBeats * subdivision * 100;
     sumSqMs += errorMs * errorMs;
     sumSqPct += errorPct * errorPct;
   }
@@ -46,10 +52,11 @@ function computeGridRms(
 export function detectSubdivision(
   hits: readonly RawBeatHit[],
   mode: SubdivisionMode = 'auto',
+  timeMap?: BeatTimeMap,
 ): SubdivisionDetectionResult {
-  const rms4 = computeGridRms(hits, 4);
-  const rms3 = computeGridRms(hits, 3);
-  const rms6 = computeGridRms(hits, 6);
+  const rms4 = computeGridRms(hits, 4, timeMap);
+  const rms3 = computeGridRms(hits, 3, timeMap);
+  const rms6 = computeGridRms(hits, 6, timeMap);
 
   if (mode !== 'auto') {
     return {

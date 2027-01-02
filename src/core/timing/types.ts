@@ -178,6 +178,25 @@ export interface MusicalBoundary {
   readonly isSnapBoundary: boolean;
 }
 
+/**
+ * Structural beat↔time interface implemented by `BeatMapTimeline` (lives here so
+ * `src/core/timing` never imports from `src/core/clock`).
+ */
+export interface BeatTimeMap {
+  getTimeMsForBeat(beatPosition: number): number;
+  getBeatDurationMsAtBeat(beatPosition: number): number;
+  getBpmAtBeat(beatPosition: number): number;
+}
+
+/**
+ * Structural variable-meter bar table interface implemented by `BeatMapTimeline`.
+ */
+export interface BeatMeterMap {
+  getBarIndexForBeat(beatPosition: number): number;
+  getBarStartBeat(barIndex: number): number;
+  getBeatsInBar(barIndex: number): number;
+}
+
 export interface QuantizeOptions {
   readonly subdivisionMode?: SubdivisionMode;
   readonly beatsPerBar?: number;
@@ -190,6 +209,8 @@ export interface QuantizeOptions {
   readonly adaptivePlacement?: boolean;
   readonly minVelocity?: number;
   readonly flamMaxGapMs?: number;
+  readonly timeMap?: BeatTimeMap;
+  readonly meterMap?: BeatMeterMap;
 }
 
 export type DriftDirection = 'rushing' | 'dragging';

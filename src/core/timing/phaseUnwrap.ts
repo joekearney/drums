@@ -4,7 +4,7 @@ import {
   DEFAULT_OUTLIER_THRESHOLD_MS,
   normalizeZero,
 } from './quantizer';
-import type { QuantizedHit } from './types';
+import type { BeatMeterMap, BeatTimeMap, QuantizedHit } from './types';
 
 export const UNWRAP_MAX_PCT = 90;
 export const UNWRAP_ANCHOR_WEIGHT = 1.2;
@@ -32,6 +32,8 @@ export interface PhaseUnwrapOptions {
   readonly outlierPctThreshold?: number;
   readonly minVelocity?: number;
   readonly flamMaxGapMs?: number;
+  readonly timeMap?: BeatTimeMap;
+  readonly meterMap?: BeatMeterMap;
 }
 
 function padKey(qHit: QuantizedHit): string {
@@ -128,17 +130,34 @@ function applyUnwrapShift(
   beatsPerBar: number,
   outlierThresholdMs: number,
   outlierPctThreshold: number,
+  timeMap?: BeatTimeMap,
+  meterMap?: BeatMeterMap,
 ): QuantizedHit {
   if (shift === 0) {
     return q;
   }
-  const beatDurationMs = q.subdivisionDurationMs * q.subdivision;
   const gridIndex = normalizeZero(q.gridIndex + shift);
   const gridBeatPosition = normalizeZero(gridIndex / q.subdivision);
   const errorBeats = q.hit.beatPosition - gridBeatPosition;
-  const errorMs = normalizeZero(errorBeats * beatDurationMs);
-  const errorPctOfSubdivision = normalizeZero(errorBeats * q.subdivision * 100);
-  const barIndex = Math.floor(gridBeatPosition / beatsPerBar);
+  const beatDurationMs = timeMap
+    ? timeMap.getBeatDurationMsAtBeat(gridBeatPosition)
+    : q.subdivisionDurationMs * q.subdivision;
+  const subdivisionDurationMs = beatDurationMs / q.subdivision;
+  const errorMs = normalizeZero(
+    timeMap
+      ? timeMap.getTimeMsForBeat(q.hit.beatPosition) - timeMap.getTimeMsForBeat(gridBeatPosition)
+      : errorBeats * beatDurationMs,
+  );
+  const errorPctOfSubdivision = normalizeZero(
+    timeMap
+      ? subdivisionDurationMs > 0
+        ? (errorMs / subdivisionDurationMs) * 100
+        : 0
+      : errorBeats * q.subdivision * 100,
+  );
+  const barIndex = meterMap
+    ? meterMap.getBarIndexForBeat(gridBeatPosition)
+    : Math.floor(gridBeatPosition / beatsPerBar);
   const isOutlier =
     Math.abs(errorMs) > outlierThresholdMs ||
     Math.abs(errorPctOfSubdivision) >= outlierPctThreshold;
@@ -150,6 +169,7 @@ function applyUnwrapShift(
     errorBeats,
     errorMs,
     errorPctOfSubdivision,
+    subdivisionDurationMs,
     barIndex,
     isOutlier,
     unwrapShift: shift,
@@ -164,6 +184,8 @@ function normalizeOptions(options?: PhaseUnwrapOptions): {
   readonly outlierPctThreshold: number;
   readonly minVelocity: number;
   readonly flamMaxGapMs: number;
+  readonly timeMap?: BeatTimeMap;
+  readonly meterMap?: BeatMeterMap;
 } {
   const beatsPerBar =
     options?.beatsPerBar !== undefined &&
@@ -181,7 +203,15 @@ function normalizeOptions(options?: PhaseUnwrapOptions): {
     options?.flamMaxGapMs !== undefined && Number.isFinite(options.flamMaxGapMs)
       ? Math.max(0, options.flamMaxGapMs)
       : UNWRAP_COLLISION_MIN_MS;
-  return { beatsPerBar, outlierThresholdMs, outlierPctThreshold, minVelocity, flamMaxGapMs };
+  return {
+    beatsPerBar,
+    outlierThresholdMs,
+    outlierPctThreshold,
+    minVelocity,
+    flamMaxGapMs,
+    timeMap: options?.timeMap,
+    meterMap: options?.meterMap,
+  };
 }
 
 /**
@@ -199,8 +229,15 @@ export function unwrapQuantizedHits(
     return hits.slice();
   }
 
-  const { beatsPerBar, outlierThresholdMs, outlierPctThreshold, minVelocity, flamMaxGapMs } =
-    normalizeOptions(options);
+  const {
+    beatsPerBar,
+    outlierThresholdMs,
+    outlierPctThreshold,
+    minVelocity,
+    flamMaxGapMs,
+    timeMap,
+    meterMap,
+  } = normalizeOptions(options);
 
   const activeOrder = hits
     .map((qHit, originalIndex) => ({ qHit, originalIndex }))
@@ -256,6 +293,8 @@ export function unwrapQuantizedHits(
       beatsPerBar,
       outlierThresholdMs,
       outlierPctThreshold,
+      timeMap,
+      meterMap,
     );
   }
 
@@ -275,6 +314,8 @@ export class IncrementalPhaseUnwrapper {
   private readonly outlierPctThreshold: number;
   private readonly minVelocity: number;
   private readonly flamMaxGapMs: number;
+  private readonly timeMap?: BeatTimeMap;
+  private readonly meterMap?: BeatMeterMap;
   private seqCounter = 0;
   private frozenEntries: Array<{ seq: number; hit: QuantizedHit }> = [];
   private bypassedEntries: Array<{ seq: number; hit: QuantizedHit }> = [];
@@ -294,6 +335,8 @@ export class IncrementalPhaseUnwrapper {
     this.outlierPctThreshold = normalized.outlierPctThreshold;
     this.minVelocity = normalized.minVelocity;
     this.flamMaxGapMs = normalized.flamMaxGapMs;
+    this.timeMap = normalized.timeMap;
+    this.meterMap = normalized.meterMap;
   }
 
   push(qHit: QuantizedHit): void {
@@ -351,6 +394,8 @@ export class IncrementalPhaseUnwrapper {
             this.beatsPerBar,
             this.outlierThresholdMs,
             this.outlierPctThreshold,
+            this.timeMap,
+            this.meterMap,
           ),
         });
       }

@@ -1,4 +1,4 @@
-export type ClockMode = 'web-audio' | 'midi-clock-out' | 'midi-clock-in';
+export type ClockMode = 'web-audio' | 'midi-clock-out' | 'midi-clock-in' | 'backing-track';
 
 export type MidiClockInStatus = 'idle' | 'free-running' | 'locked';
 
@@ -37,6 +37,10 @@ export interface BeatSnapshot {
   readonly bpm: number;
   readonly beatDurationMs: number;
   readonly timeSignature: TimeSignature;
+  /** Present in backing-track mode: unscaled song playback position in seconds. */
+  readonly trackTimeSec?: number;
+  /** Present in backing-track mode: true during synthetic count-in prior to beat 0. */
+  readonly isCountIn?: boolean;
 }
 
 export type ClickChannelAssignment =
@@ -143,4 +147,24 @@ export interface ClockSource {
   onBeat(listener: BeatListener): () => void;
   onBpmChange(listener: BpmChangeListener): () => void;
   onStateChange(listener: ClockStateListener): () => void;
+}
+
+export interface BackingTrackStemMix {
+  readonly original: number;
+  readonly noDrums: number;
+  readonly drums: number;
+  readonly click: number;
+}
+
+export interface BackingTrackLoopRange {
+  readonly startBeat: number;
+  readonly endBeat: number;
+}
+
+export interface BackingTrackClock extends ClockSource {
+  seek(trackTimeSec: number): void;
+  setPlaybackRate(rate: number): void;
+  setLoop(loop: BackingTrackLoopRange | null): void;
+  setStemMix(mix: Partial<BackingTrackStemMix>): void;
+  getTrackTimeSec(): number;
 }

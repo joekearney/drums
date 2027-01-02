@@ -215,7 +215,10 @@ export function transcribeSingleBar(
   barHits: readonly QuantizedHit[],
   options: TranscribeOptions,
 ): DrumBar {
-  const { timeSignature, subdivision, wrapReport } = options;
+  const { subdivision, wrapReport } = options;
+  const timeSignature = options.getTimeSignatureForBar
+    ? options.getTimeSignatureForBar(barIndex)
+    : options.timeSignature;
   const minVelocity =
     options.minVelocity !== undefined && Number.isFinite(options.minVelocity)
       ? Math.max(0, options.minVelocity)
@@ -284,7 +287,10 @@ export function transcribeSingleBar(
     };
   }
 
-  const barStartGridIndex = barIndex * beatsPerBar * subdivision;
+  const barStartBeat = options.getBarStartBeat
+    ? options.getBarStartBeat(barIndex)
+    : barIndex * beatsPerBar;
+  const barStartGridIndex = Math.round(barStartBeat * subdivision);
   const handsSlots: DrumBeatSlot[] = [];
   const feetSlots: DrumBeatSlot[] = [];
   let unknownBeatCount = 0;

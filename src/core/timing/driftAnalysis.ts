@@ -11,6 +11,7 @@ import {
   computeTimingStats,
 } from './stats';
 import type {
+  BeatMeterMap,
   DriftCompensationSummary,
   DriftDirection,
   DriftPhaseAnchor,
@@ -36,6 +37,7 @@ const MAX_BAR_GAP = 2;
 
 export interface DriftCompensationOptions {
   readonly beatsPerBar?: number;
+  readonly meterMap?: BeatMeterMap;
   readonly outlierThresholdMs?: number;
   readonly outlierPctThreshold?: number;
   readonly onTimeHalfWidthMs?: number;
@@ -49,6 +51,7 @@ export interface LiveDriftOptions {
   readonly steadyMsPerBar?: number;
   readonly steadyBpm?: number;
   readonly maxWindowBars?: number;
+  readonly meterMap?: BeatMeterMap;
 }
 
 function medianOf(values: readonly number[]): number {
@@ -70,17 +73,24 @@ function formatSignedMs(value: number): string {
 export function buildDriftPhaseAnchors(
   driftByBar: readonly DriftPoint[],
   beatsPerBar = DEFAULT_BEATS_PER_BAR,
+  meterMap?: BeatMeterMap,
 ): DriftPhaseAnchor[] {
   const safeBeatsPerBar =
     Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : DEFAULT_BEATS_PER_BAR;
   return driftByBar
     .filter((d) => d.barIndex >= 0 && d.count >= DRIFT_MIN_BAR_HITS)
     .sort((a, b) => a.barIndex - b.barIndex)
-    .map((d) => ({
-      barIndex: d.barIndex,
-      centerBeat: d.barIndex * safeBeatsPerBar + safeBeatsPerBar / 2,
-      medianMs: d.medianMs,
-    }));
+    .map((d) => {
+      const startBeat = meterMap
+        ? meterMap.getBarStartBeat(d.barIndex)
+        : d.barIndex * safeBeatsPerBar;
+      const barBeats = meterMap ? meterMap.getBeatsInBar(d.barIndex) : safeBeatsPerBar;
+      return {
+        barIndex: d.barIndex,
+        centerBeat: startBeat + barBeats / 2,
+        medianMs: d.medianMs,
+      };
+    });
 }
 
 export function evaluatePhaseOffsetMs(
@@ -100,9 +110,10 @@ export function computeAdaptivePctWithinMs(
   driftByBar: readonly DriftPoint[],
   beatsPerBar: number,
   thresholdMs: number,
+  meterMap?: BeatMeterMap,
 ): number {
   if (hits.length === 0) return 0;
-  const anchors = buildDriftPhaseAnchors(driftByBar, beatsPerBar);
+  const anchors = buildDriftPhaseAnchors(driftByBar, beatsPerBar, meterMap);
   if (hits.length < ADAPTIVE_REF_MIN_HITS || anchors.length === 0) {
     return computePctWithinMs(hits, thresholdMs);
   }
@@ -316,7 +327,7 @@ export function computeDriftCompensation(
   const barHits = hits.filter((h) => h.barIndex >= 0);
   const mainHits = barHits.length > 0 ? barHits : hits;
 
-  const anchors = buildDriftPhaseAnchors(driftByBar, safeBeatsPerBar);
+  const anchors = buildDriftPhaseAnchors(driftByBar, safeBeatsPerBar, options?.meterMap);
 
   const compensatedHits: QuantizedHit[] = mainHits.map((q) => {
     if (anchors.length === 0) {
@@ -446,6 +457,7 @@ export function computeLiveDrift(
   const steadyBpm = options?.steadyBpm ?? LIVE_DRIFT_STEADY_BPM;
   const maxWindowBars =
     options?.maxWindowBars !== undefined ? options.maxWindowBars : LIVE_DRIFT_WINDOW_BARS;
+  const meterMap = options?.meterMap;
 
   const usable = hits.filter((h) => h.barIndex >= 0);
   const list = usable.length > 0 ? usable : hits;
@@ -453,8 +465,10 @@ export function computeLiveDrift(
 
   let sorted: QuantizedHit[];
   if (maxWindowBars > 0 && allSorted.length > 0) {
-    const maxBeatAll = allSorted[allSorted.length - 1]!.gridBeatPosition;
-    const cutoffBeat = maxBeatAll - maxWindowBars * safeBeatsPerBar;
+    const lastHit = allSorted[allSorted.length - 1]!;
+    const cutoffBeat = meterMap
+      ? meterMap.getBarStartBeat(Math.max(0, lastHit.barIndex - maxWindowBars + 1))
+      : lastHit.gridBeatPosition - maxWindowBars * safeBeatsPerBar;
     sorted = allSorted.filter((h) => h.gridBeatPosition >= cutoffBeat - 1e-6);
   } else {
     sorted = allSorted;

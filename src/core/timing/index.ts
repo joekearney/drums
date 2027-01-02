@@ -121,7 +121,9 @@ export {
 } from './dynamics';
 export type {
   BarWrapFlag,
+  BeatMeterMap,
   BeatPositionDynamics,
+  BeatTimeMap,
   DetectedSubdivisionFeel,
   DriftCompensationSummary,
   DriftDirection,

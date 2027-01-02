@@ -138,6 +138,8 @@ export interface TranscribeOptions {
   readonly outlierPctThreshold?: number;
   readonly minVelocity?: number;
   readonly flamMaxGapMs?: number;
+  readonly getTimeSignatureForBar?: (barIndex: number) => TimeSignature;
+  readonly getBarStartBeat?: (barIndex: number) => number;
 }
 
 export interface RollingNotationOptions {
@@ -156,6 +158,9 @@ export interface RollingNotationOptions {
   readonly minVelocity?: number;
   readonly flamMaxGapMs?: number;
   readonly startBarOverride?: number | null;
+  readonly getTimeSignatureForBar?: (barIndex: number) => TimeSignature;
+  readonly getBarStartBeat?: (barIndex: number) => number;
+  readonly getBarIndexForBeat?: (beatPosition: number) => number;
 }
 
 export interface RollingNotationBarSlot {

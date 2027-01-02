@@ -49,8 +49,13 @@ export function computeRollingWindowBounds(input: RollingWindowBoundsInput): Rol
     activeBarIndex = 0;
     frozenBeforeBarIndex = 0;
   } else {
-    activeBarIndex = Math.floor(input.currentTakeBeat / beatsPerBar);
-    const beatWithinBar = input.currentTakeBeat - activeBarIndex * beatsPerBar;
+    activeBarIndex = input.getBarIndexForBeat
+      ? input.getBarIndexForBeat(input.currentTakeBeat)
+      : Math.floor(input.currentTakeBeat / beatsPerBar);
+    const barStartBeat = input.getBarStartBeat
+      ? input.getBarStartBeat(activeBarIndex)
+      : activeBarIndex * beatsPerBar;
+    const beatWithinBar = input.currentTakeBeat - barStartBeat;
     const msWithinBar =
       input.beatDurationMs > 0 && Number.isFinite(input.beatDurationMs)
         ? beatWithinBar * input.beatDurationMs
@@ -110,6 +115,9 @@ export function buildRollingNotationWindow(
     isRunning: options.isRunning,
     settleGraceMs: options.settleGraceMs,
     startBarOverride: options.startBarOverride,
+    getTimeSignatureForBar: options.getTimeSignatureForBar,
+    getBarStartBeat: options.getBarStartBeat,
+    getBarIndexForBeat: options.getBarIndexForBeat,
     lastHitBarIndex,
   });
 
@@ -135,13 +143,16 @@ export function buildRollingNotationWindow(
     }
 
     const barHits = hitsByBar.get(barIndex) ?? [];
+    const barTimeSignature = options.getTimeSignatureForBar
+      ? options.getTimeSignatureForBar(barIndex)
+      : options.timeSignature;
     let bar: DrumBar;
     if (barHits.length === 0) {
-      bar = createEmptyTranscribedBar(barIndex, options.timeSignature, options.subdivision);
+      bar = createEmptyTranscribedBar(barIndex, barTimeSignature, options.subdivision);
     } else {
       const wrapReport = detectWrapAround(barHits);
       bar = transcribeSingleBar(barIndex, barHits, {
-        timeSignature: options.timeSignature,
+        timeSignature: barTimeSignature,
         subdivision: options.subdivision,
         wrapReport,
         maxBarOutlierRatio: options.maxBarOutlierRatio,
@@ -151,6 +162,8 @@ export function buildRollingNotationWindow(
         outlierPctThreshold: options.outlierPctThreshold,
         minVelocity: options.minVelocity,
         flamMaxGapMs: options.flamMaxGapMs,
+        getTimeSignatureForBar: options.getTimeSignatureForBar,
+        getBarStartBeat: options.getBarStartBeat,
       });
     }
     slots.push({ barIndex, isFrozen, isActive, bar });

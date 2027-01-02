@@ -12,6 +12,19 @@ export const SESSION_SCHEMA_VERSION = 1 as const;
 
 export type TimeSignatureTuple = readonly [3 | 4 | 5 | 6, 4 | 8];
 
+export interface StoredTrackRef {
+  readonly trackId: string;
+  readonly trackTitle: string;
+  readonly trackArtist?: string;
+  readonly beatMapId: string;
+  readonly beatMapRevision: number;
+  readonly beatMapStatus: 'draft' | 'approved';
+  readonly playbackRate: number;
+  readonly startBarIndex?: number;
+  readonly endBarIndex?: number;
+  readonly contentHash?: string;
+}
+
 export interface StoredTakeV1 {
   readonly schemaVersion: 1;
   readonly id: string;
@@ -22,6 +35,7 @@ export interface StoredTakeV1 {
   readonly timeSignature: TimeSignatureTuple;
   readonly subdivisionOverride: SubdivisionGrid | null;
   readonly beatOffset?: number;
+  readonly trackRef?: StoredTrackRef;
   readonly t: readonly number[];
   readonly b: readonly number[];
   readonly bpm: readonly number[];
@@ -41,6 +55,7 @@ export interface TakeSummary {
   readonly clockMode: ClockMode;
   readonly timeSignature: TimeSignatureTuple;
   readonly subdivisionOverride: SubdivisionGrid | null;
+  readonly trackRef?: StoredTrackRef;
   readonly hitCount: number;
   readonly durationSec: number;
   readonly medianBpm: number;

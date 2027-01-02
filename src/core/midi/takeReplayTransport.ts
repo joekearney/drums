@@ -72,6 +72,7 @@ export interface TakeReplayTransportOptions {
 
 export interface TakeReplayStartOptions {
   readonly clockAnchor?: ReplayClockAnchor;
+  readonly getPerfTimeForBeat?: (beat: number) => number;
   readonly trimLeadingEmptyBars?: boolean;
   readonly channel?: number;
   readonly tailBeats?: number;
@@ -134,6 +135,7 @@ export class TakeReplayMidiTransport implements MidiTransport {
   private standaloneStartMs = 0;
   private standaloneEndMs = 0;
   private clockAnchor: ReplayClockAnchor | null = null;
+  private getPerfTimeForBeat: ((beat: number) => number) | null = null;
   private onComplete: (() => void) | null = null;
 
   private lookaheadTimer: ReturnType<typeof setInterval> | null = null;
@@ -306,6 +308,7 @@ export class TakeReplayMidiTransport implements MidiTransport {
       Math.ceil(Math.max(lastScheduledBeat, 0) / beatsPerBar) * beatsPerBar + tailBeats,
     );
     this.clockAnchor = options?.clockAnchor ?? null;
+    this.getPerfTimeForBeat = options?.getPerfTimeForBeat ?? null;
     this.standaloneStartMs = this.now();
     this.standaloneEndMs = this.standaloneStartMs + lastStandaloneOffsetMs + standaloneTailMs;
     this.onComplete = options?.onComplete ?? null;
@@ -335,6 +338,7 @@ export class TakeReplayMidiTransport implements MidiTransport {
     this.emittedHits = 0;
     this.lastEmittedHiHatCc4 = null;
     this.clockAnchor = null;
+    this.getPerfTimeForBeat = null;
     this.onComplete = null;
     this.parser.reset();
 
@@ -375,7 +379,9 @@ export class TakeReplayMidiTransport implements MidiTransport {
       while (this.nextHitIndex < this.scheduledHits.length) {
         const entry = this.scheduledHits[this.nextHitIndex];
         if (!entry) break;
-        const targetPerfMs = nowMs + (entry.scheduledBeat - snap.beatPosition) * beatDurationMs;
+        const targetPerfMs = this.getPerfTimeForBeat
+          ? this.getPerfTimeForBeat(entry.scheduledBeat)
+          : nowMs + (entry.scheduledBeat - snap.beatPosition) * beatDurationMs;
         if (targetPerfMs > nowMs + SCHEDULE_AHEAD_MS) {
           break;
         }

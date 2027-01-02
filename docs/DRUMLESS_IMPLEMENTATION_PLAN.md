@@ -239,7 +239,7 @@ Execute in order. Each milestone is independently testable and shippable.
   - `05 Home at Last.flac` (96 kHz): clean `soxr_hq` resampling, `127.632 BPM`, `maxJ = 0.55%`, `3` flags. `BS-Roformer-SW` `use_native_fp16=True` `overlap=2` completed in `100.12 s` (`0.299×` RTF); `no_drums.flac` `23.84 MB`, `drums.flac` `23.77 MB`, `bass.flac` `8.41 MB` (all 44.1 kHz 24-bit 2ch FLAC); `export-v51-wav` produced `Home_at_La.wav` + `Home_at_La_Click.wav` (`56.36 MB` each, `PCM_16`, flat `1001.3 Hz`).
   - `07 Too Many Kicks.flac`: `130.352 BPM`, `maxJ = 2.26%`, emits `phase_mismatch` flags starting at `220.0–228.0 s` (`med p = 0.0001`).
 
-### I2 — Pure Variable-Tempo Core (`src/core/`)
+### I2 — Pure Variable-Tempo Core (`src/core/`) ✅
 
 Add/modify with zero React/DOM/I/O dependencies:
 

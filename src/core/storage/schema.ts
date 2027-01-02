@@ -10,6 +10,7 @@ import {
 import {
   SESSION_SCHEMA_VERSION,
   type StoredTake,
+  type StoredTrackRef,
   type TakeSummary,
   type TakesExportBundleV1,
   type TimeSignatureTuple,
@@ -46,7 +47,81 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isValidClockMode(value: unknown): value is ClockMode {
-  return value === 'web-audio' || value === 'midi-clock-out' || value === 'midi-clock-in';
+  return (
+    value === 'web-audio' ||
+    value === 'midi-clock-out' ||
+    value === 'midi-clock-in' ||
+    value === 'backing-track'
+  );
+}
+
+function validateTrackRef(raw: unknown): ValidationResult<StoredTrackRef> {
+  if (!isPlainObject(raw)) {
+    return { ok: false, error: 'Take "trackRef" must be an object.' };
+  }
+  if (typeof raw.trackId !== 'string' || raw.trackId.trim().length === 0) {
+    return { ok: false, error: 'Take "trackRef.trackId" must be a non-empty string.' };
+  }
+  if (typeof raw.trackTitle !== 'string' || raw.trackTitle.trim().length === 0) {
+    return { ok: false, error: 'Take "trackRef.trackTitle" must be a non-empty string.' };
+  }
+  if (raw.trackArtist !== undefined && typeof raw.trackArtist !== 'string') {
+    return { ok: false, error: 'Take "trackRef.trackArtist" must be a string.' };
+  }
+  if (typeof raw.beatMapId !== 'string' || raw.beatMapId.trim().length === 0) {
+    return { ok: false, error: 'Take "trackRef.beatMapId" must be a non-empty string.' };
+  }
+  if (
+    typeof raw.beatMapRevision !== 'number' ||
+    !Number.isInteger(raw.beatMapRevision) ||
+    raw.beatMapRevision < 1
+  ) {
+    return { ok: false, error: 'Take "trackRef.beatMapRevision" must be a positive integer.' };
+  }
+  if (raw.beatMapStatus !== 'draft' && raw.beatMapStatus !== 'approved') {
+    return {
+      ok: false,
+      error: `Invalid "trackRef.beatMapStatus": ${String(raw.beatMapStatus)}.`,
+    };
+  }
+  if (
+    typeof raw.playbackRate !== 'number' ||
+    !Number.isFinite(raw.playbackRate) ||
+    raw.playbackRate <= 0
+  ) {
+    return { ok: false, error: 'Take "trackRef.playbackRate" must be a positive finite number.' };
+  }
+  if (
+    raw.startBarIndex !== undefined &&
+    (typeof raw.startBarIndex !== 'number' || !Number.isInteger(raw.startBarIndex))
+  ) {
+    return { ok: false, error: 'Take "trackRef.startBarIndex" must be an integer.' };
+  }
+  if (
+    raw.endBarIndex !== undefined &&
+    (typeof raw.endBarIndex !== 'number' || !Number.isInteger(raw.endBarIndex))
+  ) {
+    return { ok: false, error: 'Take "trackRef.endBarIndex" must be an integer.' };
+  }
+  if (raw.contentHash !== undefined && typeof raw.contentHash !== 'string') {
+    return { ok: false, error: 'Take "trackRef.contentHash" must be a string.' };
+  }
+
+  return {
+    ok: true,
+    value: {
+      trackId: raw.trackId,
+      trackTitle: raw.trackTitle,
+      ...(raw.trackArtist !== undefined ? { trackArtist: raw.trackArtist } : {}),
+      beatMapId: raw.beatMapId,
+      beatMapRevision: raw.beatMapRevision,
+      beatMapStatus: raw.beatMapStatus,
+      playbackRate: raw.playbackRate,
+      ...(raw.startBarIndex !== undefined ? { startBarIndex: raw.startBarIndex } : {}),
+      ...(raw.endBarIndex !== undefined ? { endBarIndex: raw.endBarIndex } : {}),
+      ...(raw.contentHash !== undefined ? { contentHash: raw.contentHash } : {}),
+    },
+  };
 }
 
 function isValidSubdivisionGrid(value: unknown): value is SubdivisionGrid {
@@ -178,6 +253,7 @@ export function summarizeTake(take: StoredTake): TakeSummary {
     clockMode: take.clockMode,
     timeSignature: take.timeSignature,
     subdivisionOverride: take.subdivisionOverride,
+    ...(take.trackRef ? { trackRef: take.trackRef } : {}),
     hitCount,
     durationSec,
     medianBpm,
@@ -323,6 +399,12 @@ export function validateStoredTake(raw: unknown): ValidationResult<StoredTake> {
       return { ok: false, error: 'Take "beatOffset" must be an integer.' };
     }
   }
+  let trackRef: StoredTrackRef | undefined;
+  if (raw.trackRef !== undefined) {
+    const refRes = validateTrackRef(raw.trackRef);
+    if (!refRes.ok) return refRes;
+    trackRef = refRes.value;
+  }
   if (!Array.isArray(raw.t)) {
     return { ok: false, error: 'Take column "t" must be an array.' };
   }
@@ -371,6 +453,7 @@ export function validateStoredTake(raw: unknown): ValidationResult<StoredTake> {
       ...(typeof raw.beatOffset === 'number' && raw.beatOffset !== 0
         ? { beatOffset: raw.beatOffset }
         : {}),
+      ...(trackRef ? { trackRef } : {}),
       t: tRes.value,
       b: bRes.value,
       bpm: bpmRes.value,

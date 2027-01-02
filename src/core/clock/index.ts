@@ -1,4 +1,11 @@
 export {
+  BeatMapTimeline,
+  MAX_PLAYBACK_RATE,
+  MIN_PLAYBACK_RATE,
+  clampPlaybackRate,
+} from './beatMapTimeline';
+export { DEFAULT_BEATMAP_CLICK_STYLE, validateBeatMapV1 } from './beatMapTypes';
+export {
   BeatTimeline,
   DEFAULT_BPM,
   DEFAULT_TIME_SIGNATURE,
@@ -17,9 +24,35 @@ export { MIDI_CLOCK_PPQN, MidiClockOut, type MidiClockOutOptions } from './midiC
 export { MockClock, type MockClockOptions } from './mockClock';
 export { WebAudioClock, type WebAudioClockOptions } from './webAudioClock';
 export type {
+  BeatMapAnchor,
+  BeatMapBeat,
+  BeatMapClickStyle,
+  BeatMapDownbeatInfo,
+  BeatMapExtractionConfig,
+  BeatMapFlagKind,
+  BeatMapFlagSeverity,
+  BeatMapFlaggedRegion,
+  BeatMapGridInfo,
+  BeatMapMeterOverride,
+  BeatMapMeterValue,
+  BeatMapMode,
+  BeatMapModeOverride,
+  BeatMapOctaveMode,
+  BeatMapSectionSplit,
+  BeatMapSolverKnobs,
+  BeatMapStatus,
+  BeatMapTempoCandidate,
+  BeatMapTimeSignature,
+  BeatMapV1,
+  BeatMapValidationResult,
+} from './beatMapTypes';
+export type {
   AudioClockOptions,
   AudioOutputDeviceInfo,
   AudioOutputProvider,
+  BackingTrackClock,
+  BackingTrackLoopRange,
+  BackingTrackStemMix,
   BeatAccent,
   BeatEvent,
   BeatListener,

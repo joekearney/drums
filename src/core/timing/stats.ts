@@ -540,13 +540,15 @@ export function analyzeTimingHits(
   const outlierPctThreshold = options?.outlierPctThreshold ?? DEFAULT_OUTLIER_PCT_THRESHOLD;
   const adaptivePlacement = options?.adaptivePlacement ?? true;
 
-  const detection = detectSubdivision(hits, mode);
+  const detection = detectSubdivision(hits, mode, options?.timeMap);
   const rawQuantized = quantizeHits(
     hits,
     detection.subdivision,
     beatsPerBar,
     outlierThresholdMs,
     outlierPctThreshold,
+    options?.timeMap,
+    options?.meterMap,
   );
   const quantized = adaptivePlacement
     ? unwrapQuantizedHits(rawQuantized, {
@@ -555,6 +557,8 @@ export function analyzeTimingHits(
         outlierPctThreshold,
         minVelocity: options?.minVelocity,
         flamMaxGapMs: options?.flamMaxGapMs,
+        timeMap: options?.timeMap,
+        meterMap: options?.meterMap,
       })
     : rawQuantized;
 

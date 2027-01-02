@@ -244,6 +244,7 @@ export default tseslint.config(
               group: [
                 '**/core/midi/webMidiTransport*',
                 '**/core/clock/webAudioClock*',
+                '**/core/clock/webAudioBackingTrackClock*',
                 '**/core/storage/indexedDb*',
                 '**/core/storage/localStorageSettingsStore*',
                 '**/core/audio/drumSynth*',
@@ -261,9 +262,9 @@ export default tseslint.config(
             },
             {
               name: '../core/clock',
-              importNames: ['WebAudioClock'],
+              importNames: ['WebAudioClock', 'WebAudioBackingTrackClock'],
               message:
-                'Use platform.createAudioClock() from usePlatform() instead of WebAudioClock.',
+                'Use platform.createAudioClock() from usePlatform() instead of concrete Web Audio clocks.',
             },
             {
               name: '../core/audio',
@@ -308,6 +309,7 @@ export default tseslint.config(
                 '**/core/midi/webMidiTransport*',
                 '**/core/storage/indexedDb*',
                 '**/core/clock/webAudioClock*',
+                '**/core/clock/webAudioBackingTrackClock*',
                 '**/core/clock/midiClock*',
                 '**/core/audio/drumSynth*',
               ],

@@ -54,6 +54,7 @@ export {
   type StoredPracticePreferences,
   type StoredTake,
   type StoredTakeV1,
+  type StoredTrackRef,
   type TakeSummary,
   type TakesExportBundleV1,
   type TimeSignatureTuple,
