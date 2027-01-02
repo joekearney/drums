@@ -5,7 +5,11 @@ import type { PracticeSessionState } from '../app/usePracticeSession';
 import type { TakeSimulationState } from '../app/useTakeSimulation';
 import styles from './ClockControlBar.module.css';
 
-const PLAYBACK_RATES: readonly number[] = [0.5, 0.75, 0.85, 0.9, 1.0, 1.1, 1.25];
+function formatEta(sec: number | null): string {
+  if (sec === null || !Number.isFinite(sec) || sec <= 0.05) return '';
+  if (sec < 10) return ` · ~${sec.toFixed(1)} s`;
+  return ` · ~${Math.round(sec)} s`;
+}
 
 function formatTrackTime(sec: number): string {
   const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
@@ -116,8 +120,26 @@ export function ClockControlBar({
   }
 
   const isArmedSimulation = Boolean(simulation?.armedTake);
+  const isTrackLoading = Boolean(isBackingTrack && clock.backingLoadProgress?.isLoading);
   const beaconAction = isArmedSimulation ? simulation!.toggleSimulation : clock.toggle;
-  const beaconDisabled = isArmedSimulation && !simulation!.canSimulate;
+  const beaconDisabled = (isArmedSimulation && !simulation!.canSimulate) || isTrackLoading;
+
+  const baseBpm =
+    isBackingTrack && clock.activeTrack
+      ? (clock.activeTrack.beatMap.gridInfo.snappedBpm ??
+        clock.activeTrack.beatMap.gridInfo.medianBpm ??
+        120)
+      : 120;
+  const isAdaptiveTrack =
+    isBackingTrack && clock.activeTrack?.beatMap.gridInfo.chosenMode === 'adaptive-tempo';
+  const targetBpm = Math.max(1, Math.round(baseBpm * clock.playbackRate));
+  const minTargetBpm = Math.max(20, Math.round(baseBpm * 0.5));
+  const maxTargetBpm = Math.round(baseBpm * 1.25);
+  const ratePct = Math.round(clock.playbackRate * 100);
+  const setTargetBpm = (nextBpm: number) => {
+    if (!Number.isFinite(nextBpm) || nextBpm <= 0 || baseBpm <= 0) return;
+    clock.setPlaybackRate(nextBpm / baseBpm);
+  };
 
   return (
     <section className={styles.panel} aria-label="Metronome and live timing cockpit">
@@ -235,39 +257,59 @@ export function ClockControlBar({
       )}
 
       {isBackingTrack && clock.activeTrack && (
-        <div className={`${styles.syncBanner} ${styles.syncBannerAccent}`} role="status">
-          <div className={styles.trackBannerInfo}>
-            <span>
-              <strong>{clock.activeTrack.trackTitle}</strong>
-              {clock.activeTrack.trackArtist ? ` · ${clock.activeTrack.trackArtist}` : ''}
-            </span>
-            <span
-              className={`${styles.trackStatusPill} ${
-                clock.activeTrack.beatMap.status === 'approved'
-                  ? styles.trackStatusApproved
-                  : styles.trackStatusDraft
-              }`}
-            >
-              {clock.activeTrack.beatMap.status.toUpperCase()}
-            </span>
+        <div className={styles.trackBannerWrap}>
+          <div className={`${styles.syncBanner} ${styles.syncBannerAccent}`} role="status">
+            <div className={styles.trackBannerInfo}>
+              <span>
+                <strong>{clock.activeTrack.trackTitle}</strong>
+                {clock.activeTrack.trackArtist ? ` · ${clock.activeTrack.trackArtist}` : ''}
+              </span>
+              <span
+                className={`${styles.trackStatusPill} ${
+                  clock.activeTrack.beatMap.status === 'approved'
+                    ? styles.trackStatusApproved
+                    : styles.trackStatusDraft
+                }`}
+              >
+                {clock.activeTrack.beatMap.status.toUpperCase()}
+              </span>
+              {!isTrackLoading && clock.backingLoadProgress?.secondaryLoading && (
+                <span className={styles.loadingPill}>Loading other stems…</span>
+              )}
+            </div>
+            <div className={styles.simBannerActions}>
+              <button
+                type="button"
+                onClick={() => setMixOpen((open) => !open)}
+                aria-expanded={mixOpen}
+                className={styles.simSoundBtn}
+              >
+                Mix
+              </button>
+              <button
+                type="button"
+                onClick={clock.unloadBackingTrack}
+                className={styles.simSoundBtn}
+              >
+                Exit Track
+              </button>
+            </div>
           </div>
-          <div className={styles.simBannerActions}>
-            <button
-              type="button"
-              onClick={() => setMixOpen((open) => !open)}
-              aria-expanded={mixOpen}
-              className={styles.simSoundBtn}
-            >
-              Mix
-            </button>
-            <button
-              type="button"
-              onClick={clock.unloadBackingTrack}
-              className={styles.simSoundBtn}
-            >
-              Exit Track
-            </button>
-          </div>
+          {isTrackLoading && clock.backingLoadProgress && (
+            <div className={styles.trackLoadBar} role="progressbar" aria-valuenow={Math.round(clock.backingLoadProgress.progress01 * 100)}>
+              <div className={styles.trackLoadTrack}>
+                <div
+                  className={styles.trackLoadFill}
+                  style={{ width: `${Math.round(Math.max(2, clock.backingLoadProgress.progress01 * 100))}%` }}
+                />
+              </div>
+              <span className={styles.trackLoadText}>
+                {clock.backingLoadProgress.phase}{' '}
+                {Math.round(clock.backingLoadProgress.progress01 * 100)}%
+                {formatEta(clock.backingLoadProgress.etaSec)}
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -506,24 +548,70 @@ export function ClockControlBar({
         <div className={styles.bpmZone}>
           {isBackingTrack ? (
             <>
-              <span aria-label="Live track tempo bpm" className={styles.bpmReadout}>
-                {clock.bpm.toFixed(1)}
-              </span>
-              <div className={styles.backingRateRow}>
-                <span className={styles.bpmUnit}>bpm</span>
-                <select
-                  aria-label="Playback speed"
-                  value={clock.playbackRate}
-                  onChange={(e) => clock.setPlaybackRate(Number(e.target.value))}
-                  className={styles.rateSelect}
-                >
-                  {PLAYBACK_RATES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}×
-                    </option>
-                  ))}
-                </select>
+              <div className={styles.bpmTargetWrap}>
+                {isAdaptiveTrack && (
+                  <span className={styles.bpmApprox} title="Adaptive-tempo track (scales proportionally around median BPM)">
+                    ~
+                  </span>
+                )}
+                <input
+                  type="number"
+                  aria-label="Target track tempo bpm"
+                  min={minTargetBpm}
+                  max={maxTargetBpm}
+                  step={1}
+                  value={targetBpm}
+                  onChange={(e) => setTargetBpm(Number(e.target.value))}
+                  className={styles.bpmInput}
+                />
               </div>
+              <div className={styles.backingRateRow}>
+                <button
+                  type="button"
+                  onClick={() => setTargetBpm(targetBpm - 5)}
+                  className={styles.rateStepBtn}
+                  aria-label="Decrease target BPM by 5"
+                >
+                  −5
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTargetBpm(targetBpm - 1)}
+                  className={styles.rateStepBtn}
+                  aria-label="Decrease target BPM by 1"
+                >
+                  −1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => clock.setPlaybackRate(1)}
+                  className={`${styles.ratePctBtn} ${ratePct !== 100 ? styles.ratePctBtnModified : ''}`}
+                  title={ratePct !== 100 ? 'Click to reset to 100%' : 'Original track speed'}
+                >
+                  {ratePct}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTargetBpm(targetBpm + 1)}
+                  className={styles.rateStepBtn}
+                  aria-label="Increase target BPM by 1"
+                >
+                  +1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTargetBpm(targetBpm + 5)}
+                  className={styles.rateStepBtn}
+                  aria-label="Increase target BPM by 5"
+                >
+                  +5
+                </button>
+              </div>
+              {isAdaptiveTrack && (
+                <span className={styles.bpmUnit} title="Current instantaneous tempo at playhead">
+                  now {clock.bpm.toFixed(1)} bpm
+                </span>
+              )}
             </>
           ) : isExternalClock ? (
             <>

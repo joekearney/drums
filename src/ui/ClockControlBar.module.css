@@ -643,6 +643,113 @@
   font-size: 0.75rem;
 }
 
+.trackBannerWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.loadingPill {
+  padding: 0.12rem 0.5rem;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border-default);
+  background-color: var(--color-bg-control);
+  color: var(--color-text-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.trackLoadBar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-bg-inset);
+}
+
+.trackLoadTrack {
+  flex: 1;
+  min-width: 8rem;
+  height: 0.35rem;
+  border-radius: var(--radius-full);
+  background-color: var(--color-bg-track);
+  overflow: hidden;
+}
+
+.trackLoadFill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background-color: var(--color-accent);
+  transition: width 120ms ease;
+}
+
+.trackLoadText {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.bpmTargetWrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.1rem;
+}
+
+.bpmApprox {
+  font-family: var(--font-mono);
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.backingRateRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.rateStepBtn {
+  min-width: 1.9rem;
+  min-height: 1.65rem;
+  padding: 0.15rem 0.3rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-default);
+  background-color: var(--color-bg-control);
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.rateStepBtn:hover {
+  background-color: var(--color-bg-control-hover);
+  color: var(--color-text-primary);
+}
+
+.ratePctBtn {
+  min-width: 3rem;
+  min-height: 1.65rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-default);
+  background-color: transparent;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ratePctBtnModified {
+  border-color: var(--color-accent-border);
+  background-color: var(--color-accent-bg);
+  color: var(--color-accent-text);
+}
+
 .backingTransportWrap {
   display: flex;
   flex-direction: column;

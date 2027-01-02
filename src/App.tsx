@@ -177,7 +177,7 @@ export function App() {
       setHelpOpen(false);
       setOptionsOpen(false);
       setDebugOpen(false);
-      await clockRef.current.loadBackingTrack({
+      void clockRef.current.loadBackingTrack({
         trackId,
         trackTitle: manifest?.title ?? trackId,
         ...(manifest?.artist ? { trackArtist: manifest.artist } : {}),

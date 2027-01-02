@@ -1,3 +1,34 @@
 [workspace]
 members = ["crates/drums-engine", "src-tauri"]
 resolver = "2"
+
+# Optimize pure-Rust audio decoding in dev builds so FLAC/AAC/MP3 track loading is ~10-20x faster.
+[profile.dev.package.symphonia]
+opt-level = 3
+
+[profile.dev.package.symphonia-core]
+opt-level = 3
+
+[profile.dev.package.symphonia-bundle-flac]
+opt-level = 3
+
+[profile.dev.package.symphonia-bundle-mp3]
+opt-level = 3
+
+[profile.dev.package.symphonia-codec-aac]
+opt-level = 3
+
+[profile.dev.package.symphonia-codec-pcm]
+opt-level = 3
+
+[profile.dev.package.symphonia-format-isomp4]
+opt-level = 3
+
+[profile.dev.package.symphonia-format-riff]
+opt-level = 3
+
+[profile.dev.package.symphonia-metadata]
+opt-level = 3
+
+[profile.dev.package.symphonia-utils-xiph]
+opt-level = 3

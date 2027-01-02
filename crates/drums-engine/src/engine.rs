@@ -1,15 +1,15 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use crate::backing_audio::{
-    decode_audio_file, render_backing_stereo_block, BackingClickStyle, BackingLoopRange,
-    BackingStemMix, BackingStems,
+    decode_audio_file_with_progress, BackingClickStyle, BackingLoopRange, BackingStemMix,
+    BackingStems,
 };
 use crate::beat_map::{clamp_playback_rate, BeatMapTimeline, BeatMapV1Dto};
 use crate::click_synth::ClickSynthState;
@@ -24,6 +24,7 @@ use crate::router::{
     BusRouteResolution, ChannelAssignment,
 };
 use crate::spsc::SpscQueue;
+use crate::time_stretch::BackingTimeStretcher;
 use crate::timebase::MachTimebase;
 use crate::timeline::{
     clamp_bpm, clamp_manual_offset_ms, clamp_subdivision, clamp_volume, classify_beat_accent,
@@ -131,6 +132,16 @@ pub struct BackingLoadResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BackingLoadProgressDto {
+    pub phase: String,
+    pub progress01: f64,
+    pub eta_sec: Option<f64>,
+    pub ready_to_play: bool,
+    pub secondary_loading: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BackingStartResult {
     pub start_engine_ms: f64,
     pub start_track_sec: f64,
@@ -217,6 +228,7 @@ enum RtCommand {
         click_style: BackingClickStyle,
         start_track_sec: f64,
     },
+    BackingUpdateStems(BackingStems),
     BackingUnload,
     BackingStart {
         start_engine_ms: f64,
@@ -314,6 +326,7 @@ struct RtRenderState {
     backing_track_time_sec: f64,
     backing_next_beat_idx: i64,
     backing_last_pos_emit_ms: f64,
+    backing_stretcher: BackingTimeStretcher,
     was_test_tone_active: bool,
 }
 
@@ -352,6 +365,7 @@ impl RtRenderState {
             backing_track_time_sec: 0.0,
             backing_next_beat_idx: 0,
             backing_last_pos_emit_ms: 0.0,
+            backing_stretcher: BackingTimeStretcher::new(48_000.0),
             was_test_tone_active: false,
         }
     }
@@ -465,10 +479,19 @@ impl RtRenderState {
                     self.backing_track_time_sec = start_track_sec;
                     self.backing_running = false;
                     self.backing_pending_start = false;
+                    self.backing_stretcher.reset();
+                }
+                RtCommand::BackingUpdateStems(stems) => {
+                    let old_stems = std::mem::replace(&mut self.backing_stems, stems);
+                    let _ = queues.evt_rx.push(RtEvent::BackingResourcesDropped {
+                        _stems: old_stems,
+                        _timeline: None,
+                    });
                 }
                 RtCommand::BackingUnload => {
                     self.backing_running = false;
                     self.backing_pending_start = false;
+                    self.backing_stretcher.reset();
                     let old_stems = std::mem::take(&mut self.backing_stems);
                     let old_tl = self.backing_timeline.take();
                     let _ = queues.evt_rx.push(RtEvent::BackingResourcesDropped {
@@ -490,6 +513,7 @@ impl RtRenderState {
                     self.backing_track_time_sec = start_track_sec;
                     self.backing_pending_start = true;
                     self.backing_running = false;
+                    self.backing_stretcher.reset();
                 }
                 RtCommand::BackingStop => {
                     self.backing_pending_start = false;
@@ -500,6 +524,7 @@ impl RtRenderState {
                 }
                 RtCommand::BackingSeek(track_time_sec) => {
                     self.backing_track_time_sec = track_time_sec;
+                    self.backing_stretcher.reset();
                     if let Some(tl) = &self.backing_timeline {
                         self.backing_next_beat_idx = tl.beat_at_time_sec(track_time_sec).ceil() as i64;
                     }
@@ -674,13 +699,12 @@ impl RtRenderState {
             }
 
             let prev_t = self.backing_track_time_sec;
-            render_backing_stereo_block(
+            self.backing_stretcher.render(
                 &self.backing_stems,
                 &self.backing_mix,
                 self.backing_loop,
                 &mut self.backing_track_time_sec,
                 rate,
-                sample_rate,
                 &mut self.backing_left[..render_len],
                 &mut self.backing_right[..render_len],
             );
@@ -897,6 +921,7 @@ pub struct DrumsEngine {
     midi: Arc<Mutex<MidiState>>,
     audio: Arc<Mutex<AudioState>>,
     wake_locks: Mutex<WakeLockManager>,
+    backing_load_generation: Arc<AtomicU64>,
     dispatcher_stop: Arc<AtomicBool>,
     dispatcher_thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -914,6 +939,7 @@ impl DrumsEngine {
             midi,
             audio,
             wake_locks: Mutex::new(WakeLockManager::new()),
+            backing_load_generation: Arc::new(AtomicU64::new(0)),
             dispatcher_stop,
             dispatcher_thread: Mutex::new(None),
         });
@@ -1509,55 +1535,219 @@ impl DrumsEngine {
     }
 
     pub fn backing_load(&self, req: BackingLoadRequest) -> Result<BackingLoadResult, String> {
+        self.backing_load_with_progress(req, |_| {})
+    }
+
+    /// Primary-stem-first backing load with real decode progress/ETA and parallel background
+    /// decoding for secondary (muted) stems so entering Live Practice feels near-instant.
+    pub fn backing_load_with_progress<F>(
+        &self,
+        req: BackingLoadRequest,
+        on_progress: F,
+    ) -> Result<BackingLoadResult, String>
+    where
+        F: Fn(BackingLoadProgressDto) + Send + Sync + 'static,
+    {
+        let on_progress = Arc::new(on_progress);
+        let gen = self.backing_load_generation.fetch_add(1, Ordering::SeqCst) + 1;
+
         let dto: BeatMapV1Dto = serde_json::from_str(&req.beat_map_json)
             .map_err(|e| format!("Invalid BeatMapV1 JSON: {e}"))?;
         let rate = clamp_playback_rate(req.playback_rate.unwrap_or(1.0));
         let timeline = BeatMapTimeline::from_dto(&dto, rate)?;
 
-        let original = match req.original_path.as_deref().filter(|s| !s.is_empty()) {
-            Some(p) => Some(decode_audio_file(&PathBuf::from(p))?),
-            None => None,
-        };
-        let no_drums = match req.no_drums_path.as_deref().filter(|s| !s.is_empty()) {
-            Some(p) => Some(decode_audio_file(&PathBuf::from(p))?),
-            None => None,
-        };
-        let drums = match req.drums_path.as_deref().filter(|s| !s.is_empty()) {
-            Some(p) => Some(decode_audio_file(&PathBuf::from(p))?),
-            None => None,
-        };
-
-        let result = BackingLoadResult {
-            duration_sec: timeline.duration_sec(),
-            beat_count: timeline.beat_count(),
-            has_original: original.is_some(),
-            has_no_drums: no_drums.is_some(),
-            has_drums: drums.is_some(),
-        };
-        let stems = BackingStems {
-            original,
-            no_drums,
-            drums,
-        };
         let mix = req.stem_mix.unwrap_or_default().clamped();
         let click_style = req.click_style.unwrap_or_default();
         let start_track_sec = req.start_track_sec.unwrap_or(0.0);
 
-        let mut a = self.audio.lock().map_err(|_| "Audio lock poisoned".to_string())?;
-        if let Some(queues) = &a.queues {
-            let _ = queues.cmd_tx.push(RtCommand::BackingLoad {
-                timeline: Box::new(timeline.clone()),
-                stems: stems.clone(),
-                mix,
-                click_style,
-                start_track_sec,
+        let orig_path = req
+            .original_path
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+        let no_drums_path = req
+            .no_drums_path
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+        let drums_path = req
+            .drums_path
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum StemSlot {
+            NoDrums,
+            Original,
+            Drums,
+        }
+
+        let primary_slot = if no_drums_path.is_some() && (mix.no_drums > 0.0 || orig_path.is_none()) {
+            Some(StemSlot::NoDrums)
+        } else if orig_path.is_some() {
+            Some(StemSlot::Original)
+        } else if drums_path.is_some() {
+            Some(StemSlot::Drums)
+        } else {
+            None
+        };
+
+        let secondary_orig = if primary_slot != Some(StemSlot::Original) {
+            orig_path.clone()
+        } else {
+            None
+        };
+        let secondary_no_drums = if primary_slot != Some(StemSlot::NoDrums) {
+            no_drums_path.clone()
+        } else {
+            None
+        };
+        let secondary_drums = if primary_slot != Some(StemSlot::Drums) {
+            drums_path.clone()
+        } else {
+            None
+        };
+        let has_secondary =
+            secondary_orig.is_some() || secondary_no_drums.is_some() || secondary_drums.is_some();
+
+        let mut stems = BackingStems::default();
+        if let Some(slot) = primary_slot {
+            let (path_ref, phase_label) = match slot {
+                StemSlot::NoDrums => (no_drums_path.as_ref().unwrap(), "Loading drumless audio…"),
+                StemSlot::Original => (orig_path.as_ref().unwrap(), "Loading track audio…"),
+                StemSlot::Drums => (drums_path.as_ref().unwrap(), "Loading drums stem…"),
+            };
+            let t0 = Instant::now();
+            let prog_cb = Arc::clone(&on_progress);
+            prog_cb(BackingLoadProgressDto {
+                phase: phase_label.to_string(),
+                progress01: 0.0,
+                eta_sec: None,
+                ready_to_play: false,
+                secondary_loading: has_secondary,
+            });
+            let decoded = decode_audio_file_with_progress(path_ref, |p| {
+                let elapsed = t0.elapsed().as_secs_f64();
+                let eta_sec = if p >= 0.08 && elapsed >= 0.15 {
+                    Some(((elapsed * (1.0 - p)) / p).max(0.0))
+                } else {
+                    None
+                };
+                prog_cb(BackingLoadProgressDto {
+                    phase: phase_label.to_string(),
+                    progress01: p.clamp(0.0, 1.0),
+                    eta_sec,
+                    ready_to_play: false,
+                    secondary_loading: has_secondary,
+                });
+            })?;
+            match slot {
+                StemSlot::NoDrums => stems.no_drums = Some(decoded),
+                StemSlot::Original => stems.original = Some(decoded),
+                StemSlot::Drums => stems.drums = Some(decoded),
+            }
+        }
+
+        let result = BackingLoadResult {
+            duration_sec: timeline.duration_sec(),
+            beat_count: timeline.beat_count(),
+            has_original: orig_path.is_some(),
+            has_no_drums: no_drums_path.is_some(),
+            has_drums: drums_path.is_some(),
+        };
+
+        {
+            let mut a = self.audio.lock().map_err(|_| "Audio lock poisoned".to_string())?;
+            if self.backing_load_generation.load(Ordering::SeqCst) == gen {
+                if let Some(queues) = &a.queues {
+                    let _ = queues.cmd_tx.push(RtCommand::BackingLoad {
+                        timeline: Box::new(timeline.clone()),
+                        stems: stems.clone(),
+                        mix,
+                        click_style,
+                        start_track_sec,
+                    });
+                }
+                a.backing_staged =
+                    Some((Box::new(timeline), stems, mix, click_style, start_track_sec));
+            }
+        }
+
+        on_progress(BackingLoadProgressDto {
+            phase: if has_secondary {
+                "Loading other stems…".to_string()
+            } else {
+                "Ready".to_string()
+            },
+            progress01: 1.0,
+            eta_sec: None,
+            ready_to_play: true,
+            secondary_loading: has_secondary,
+        });
+
+        if has_secondary {
+            let audio_arc = Arc::clone(&self.audio);
+            let gen_arc = Arc::clone(&self.backing_load_generation);
+            let prog_bg = Arc::clone(&on_progress);
+            thread::spawn(move || {
+                let (bg_orig, bg_no_drums, bg_drums) = thread::scope(|s| {
+                    let h_orig = secondary_orig
+                        .as_ref()
+                        .map(|p| s.spawn(move || decode_audio_file_with_progress(p, |_| {}).ok()));
+                    let h_nd = secondary_no_drums
+                        .as_ref()
+                        .map(|p| s.spawn(move || decode_audio_file_with_progress(p, |_| {}).ok()));
+                    let h_dr = secondary_drums
+                        .as_ref()
+                        .map(|p| s.spawn(move || decode_audio_file_with_progress(p, |_| {}).ok()));
+                    (
+                        h_orig.and_then(|h| h.join().ok().flatten()),
+                        h_nd.and_then(|h| h.join().ok().flatten()),
+                        h_dr.and_then(|h| h.join().ok().flatten()),
+                    )
+                });
+
+                if gen_arc.load(Ordering::SeqCst) != gen {
+                    return;
+                }
+
+                if let Ok(mut a) = audio_arc.lock() {
+                    if gen_arc.load(Ordering::SeqCst) != gen {
+                        return;
+                    }
+                    if let Some(staged) = &mut a.backing_staged {
+                        if let Some(s) = bg_orig {
+                            staged.1.original = Some(s);
+                        }
+                        if let Some(s) = bg_no_drums {
+                            staged.1.no_drums = Some(s);
+                        }
+                        if let Some(s) = bg_drums {
+                            staged.1.drums = Some(s);
+                        }
+                        let merged = staged.1.clone();
+                        if let Some(queues) = &a.queues {
+                            let _ = queues.cmd_tx.push(RtCommand::BackingUpdateStems(merged));
+                        }
+                    }
+                }
+
+                prog_bg(BackingLoadProgressDto {
+                    phase: "All stems ready".to_string(),
+                    progress01: 1.0,
+                    eta_sec: None,
+                    ready_to_play: true,
+                    secondary_loading: false,
+                });
             });
         }
-        a.backing_staged = Some((Box::new(timeline), stems, mix, click_style, start_track_sec));
+
         Ok(result)
     }
 
     pub fn backing_unload(&self) {
+        self.backing_load_generation.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut a) = self.audio.lock() {
             a.backing_running = false;
             a.backing_staged = None;
@@ -1949,17 +2139,22 @@ mod tests {
         }];
         rt.process_block(&queues, &mut descs, 48_000.0, 0, 2.0);
 
-        // Ch 0 (L) = +0.5, Ch 1 (R) = -0.5, Ch 2 & 3 = click pulse (non-zero at beat 0!)
-        assert!((interleaved[0] - 0.5).abs() < 1e-5);
-        assert!((interleaved[1] + 0.5).abs() < 1e-5);
+        // Ch 0 (L) and Ch 1 (R) receive opposite-polarity backing signal through STFT stretcher,
+        // while Ch 2 & 3 carry identical click pulses with zero bleed onto backing channels.
+        let left_peak = (0..n_frames)
+            .map(|i| interleaved[i * 4])
+            .fold(0.0_f32, |a, b| if b.abs() > a.abs() { b } else { a });
+        let right_peak = (0..n_frames)
+            .map(|i| interleaved[i * 4 + 1])
+            .fold(0.0_f32, |a, b| if b.abs() > a.abs() { b } else { a });
+        assert!(left_peak > 0.2, "expected positive backing L peak, got {left_peak}");
+        assert!(right_peak < -0.2, "expected negative backing R peak, got {right_peak}");
         let click_peak = (0..n_frames)
             .map(|i| interleaved[i * 4 + 2].abs())
             .fold(0.0_f32, f32::max);
         assert!(click_peak > 0.1, "expected click pulse on ch 2/3, got {click_peak}");
-        // Verify ch 2 and ch 3 match identically and ch 0 never includes click bleed
         for i in 0..n_frames {
-            assert!((interleaved[i * 4] - 0.5).abs() < 1e-5);
-            assert!((interleaved[i * 4 + 1] + 0.5).abs() < 1e-5);
+            assert!((interleaved[i * 4] + interleaved[i * 4 + 1]).abs() < 1e-4, "expected L == -R");
             assert_eq!(interleaved[i * 4 + 2], interleaved[i * 4 + 3]);
         }
     }

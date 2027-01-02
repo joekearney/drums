@@ -163,11 +163,19 @@ fn audio_set_backing_assignment(
 }
 
 #[tauri::command]
-fn backing_load(
+async fn backing_load(
+    app: AppHandle,
     engine: State<'_, Arc<DrumsEngine>>,
     request: BackingLoadRequest,
 ) -> Result<BackingLoadResult, String> {
-    engine.backing_load(request)
+    let eng = Arc::clone(&engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        eng.backing_load_with_progress(request, move |progress| {
+            let _ = app.emit("backing-load-progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| format!("backing_load task failed: {e}"))?
 }
 
 #[tauri::command]

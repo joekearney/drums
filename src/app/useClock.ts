@@ -42,6 +42,14 @@ export interface ActiveBackingTrack {
   };
 }
 
+export interface BackingLoadProgressState {
+  readonly isLoading: boolean;
+  readonly phase: string;
+  readonly progress01: number;
+  readonly etaSec: number | null;
+  readonly secondaryLoading: boolean;
+}
+
 interface BackingClockAdapter extends BackingTrackClock {
   loadTrack?: (req: {
     readonly beatMap: BeatMapV1;
@@ -54,6 +62,15 @@ interface BackingClockAdapter extends BackingTrackClock {
   }) => Promise<void>;
   loadBeatMap?: (beatMap: BeatMapV1, buffers?: ActiveBackingTrack['buffers']) => void;
   unload?: () => void;
+  onLoadProgress?: (
+    listener: (progress: {
+      readonly phase: string;
+      readonly progress01: number;
+      readonly etaSec: number | null;
+      readonly readyToPlay: boolean;
+      readonly secondaryLoading: boolean;
+    }) => void,
+  ) => () => void;
 }
 
 const DEFAULT_STEM_MIX: BackingTrackStemMix = {
@@ -68,6 +85,7 @@ export interface ClockControllerState extends ClockState {
   readonly multiChannelAudio: boolean;
   readonly supportsBackingTrack: boolean;
   readonly activeTrack: ActiveBackingTrack | null;
+  readonly backingLoadProgress: BackingLoadProgressState | null;
   readonly backingTimeline: BeatMapTimeline | null;
   readonly trackTimeSec: number;
   readonly playbackRate: number;
@@ -147,6 +165,9 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
   >(initialPrefs.clickChannelMappings ?? {});
 
   const [activeTrack, setActiveTrack] = useState<ActiveBackingTrack | null>(null);
+  const [backingLoadProgress, setBackingLoadProgress] = useState<BackingLoadProgressState | null>(
+    null,
+  );
   const [playbackRate, setPlaybackRateState] = useState<number>(1);
   const [trackTimeSec, setTrackTimeSec] = useState<number>(0);
   const [loopRange, setLoopRangeState] = useState<BackingTrackLoopRange | null>(null);
@@ -228,22 +249,72 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
       backing.setPlaybackRate(playbackRateRef.current);
       backing.setStemMix(stemMixRef.current);
       backing.setMuteInFlaggedSilence?.(muteSilenceRef.current);
+      let unsubLoadProgress: (() => void) | null = null;
+      if (backing.onLoadProgress) {
+        unsubLoadProgress = backing.onLoadProgress((p) => {
+          setBackingLoadProgress({
+            isLoading: !p.readyToPlay,
+            phase: p.phase,
+            progress01: p.progress01,
+            etaSec: p.etaSec,
+            secondaryLoading: p.secondaryLoading,
+          });
+        });
+      }
       const track = activeTrackRef.current;
       if (track) {
         if (backing.loadTrack) {
-          void backing.loadTrack({
-            beatMap: track.beatMap,
-            originalPath: track.originalPath,
-            noDrumsPath: track.noDrumsPath,
-            drumsPath: track.drumsPath,
-            playbackRate: playbackRateRef.current,
-            stemMix: stemMixRef.current,
+          setBackingLoadProgress({
+            isLoading: true,
+            phase: 'Loading audio…',
+            progress01: 0,
+            etaSec: null,
+            secondaryLoading: false,
           });
+          void backing
+            .loadTrack({
+              beatMap: track.beatMap,
+              originalPath: track.originalPath,
+              noDrumsPath: track.noDrumsPath,
+              drumsPath: track.drumsPath,
+              playbackRate: playbackRateRef.current,
+              stemMix: stemMixRef.current,
+            })
+            .then(() => {
+              setBackingLoadProgress((prev) =>
+                prev ? { ...prev, isLoading: false, progress01: 1, etaSec: null } : null,
+              );
+            })
+            .catch((err) => {
+              setBackingLoadProgress(null);
+              setClockError(err instanceof Error ? err.message : String(err));
+            });
         } else if (backing.loadBeatMap) {
           backing.loadBeatMap(track.beatMap, track.buffers);
+          setBackingLoadProgress(null);
         }
       }
       clock = backing;
+      clockRef.current = clock;
+      setState(clock.getState());
+      setLastBeatEvent(null);
+      setClockError(null);
+      setSinkError(null);
+      const unsubState = clock.onStateChange(() => {
+        setState(clock.getState());
+      });
+      const unsubBeat = clock.onBeat((event) => {
+        setLastBeatEvent(event);
+      });
+      return () => {
+        unsubLoadProgress?.();
+        unsubState();
+        unsubBeat();
+        clock.dispose?.();
+        if (clockRef.current === clock) {
+          clockRef.current = null;
+        }
+      };
     } else if (clockMode === 'midi-clock-out' && transport) {
       clock = new MidiClockOut({
         transport,
@@ -463,16 +534,32 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
       c.setMuteInFlaggedSilence?.(muteSilenceRef.current);
       c.setAccentDownbeat(track.beatMap.solverKnobs.defaultClickStyle.accentDownbeat);
       if (c.loadTrack) {
-        await c.loadTrack({
-          beatMap: track.beatMap,
-          originalPath: track.originalPath,
-          noDrumsPath: track.noDrumsPath,
-          drumsPath: track.drumsPath,
-          playbackRate: playbackRateRef.current,
-          stemMix: nextMix,
+        setBackingLoadProgress({
+          isLoading: true,
+          phase: 'Loading audio…',
+          progress01: 0,
+          etaSec: null,
+          secondaryLoading: false,
         });
+        try {
+          await c.loadTrack({
+            beatMap: track.beatMap,
+            originalPath: track.originalPath,
+            noDrumsPath: track.noDrumsPath,
+            drumsPath: track.drumsPath,
+            playbackRate: playbackRateRef.current,
+            stemMix: nextMix,
+          });
+          setBackingLoadProgress((prev) =>
+            prev ? { ...prev, isLoading: false, progress01: 1, etaSec: null } : null,
+          );
+        } catch (err) {
+          setBackingLoadProgress(null);
+          setClockError(err instanceof Error ? err.message : String(err));
+        }
       } else if (c.loadBeatMap) {
         c.loadBeatMap(track.beatMap, track.buffers);
+        setBackingLoadProgress(null);
       }
     },
     [clockMode],
@@ -487,6 +574,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     }
     activeTrackRef.current = null;
     setActiveTrack(null);
+    setBackingLoadProgress(null);
     setLoopRangeState(null);
     setTrackTimeSec(0);
     setClockModeState(prevNonBackingModeRef.current);
@@ -716,6 +804,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     multiChannelAudio: platform.capabilities.multiChannelAudio,
     supportsBackingTrack: platform.capabilities.supportsBackingTrack,
     activeTrack,
+    backingLoadProgress,
     backingTimeline,
     trackTimeSec,
     playbackRate,

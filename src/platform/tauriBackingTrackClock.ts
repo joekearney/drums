@@ -38,6 +38,16 @@ interface NativeBackingStartResultDto {
   readonly hardwareLatencyMs: number;
 }
 
+export interface NativeBackingLoadProgressDto {
+  readonly phase: string;
+  readonly progress01: number;
+  readonly etaSec: number | null;
+  readonly readyToPlay: boolean;
+  readonly secondaryLoading: boolean;
+}
+
+export type BackingLoadProgressListener = (progress: NativeBackingLoadProgressDto) => void;
+
 /**
  * Thin desktop IPC adapter driving `crates/drums-engine/` multi-bus backing playback
  * (`Playback 1–2` backing track + `Playback 3–4` / mono click) on shared `mach_absolute_time`.
@@ -50,6 +60,8 @@ export class TauriBackingTrackClock implements BackingTrackClock {
   private readonly beatListeners = new Set<BeatListener>();
   private readonly bpmListeners = new Set<BpmChangeListener>();
   private readonly stateListeners = new Set<ClockStateListener>();
+  private readonly loadProgressListeners = new Set<BackingLoadProgressListener>();
+  private unlistenLoadProgress: (() => void) | null = null;
 
   private timeline: BeatMapTimeline | null = null;
   private isRunning = false;
@@ -165,6 +177,15 @@ export class TauriBackingTrackClock implements BackingTrackClock {
   dispose(): void {
     this.disposed = true;
     this.stop();
+    this.unlistenLoadProgress?.();
+    this.unlistenLoadProgress = null;
+  }
+
+  onLoadProgress(listener: BackingLoadProgressListener): () => void {
+    this.loadProgressListeners.add(listener);
+    return () => {
+      this.loadProgressListeners.delete(listener);
+    };
   }
 
   seek(trackTimeSec: number): void {
@@ -416,6 +437,24 @@ export class TauriBackingTrackClock implements BackingTrackClock {
     this.subscribedPromise = this.ipc.invoke<void>('clock_subscribe', { onEvent }).catch(() => {
       this.subscribedPromise = null;
     });
+
+    if (!this.unlistenLoadProgress) {
+      void this.ipc
+        .listen<NativeBackingLoadProgressDto>('backing-load-progress', (payload) => {
+          if (this.disposed) return;
+          for (const listener of this.loadProgressListeners) {
+            listener(payload);
+          }
+        })
+        .then((fn) => {
+          if (this.disposed) {
+            fn();
+          } else {
+            this.unlistenLoadProgress = fn;
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   private notifyState(): void {

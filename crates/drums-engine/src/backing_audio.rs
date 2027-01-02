@@ -58,6 +58,18 @@ impl DecodedStem {
 
 /// Decodes FLAC, WAV, AAC/M4A, or MP3 audio files off the RT thread into interleaved stereo `f32`.
 pub fn decode_audio_file(path: &Path) -> Result<Arc<DecodedStem>, String> {
+    decode_audio_file_with_progress(path, |_| {})
+}
+
+/// Decodes an audio file off the RT thread, reporting monotonic `0.0..=1.0` progress.
+pub fn decode_audio_file_with_progress<F>(
+    path: &Path,
+    mut on_progress: F,
+) -> Result<Arc<DecodedStem>, String>
+where
+    F: FnMut(f64),
+{
+    let file_len_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let file = File::open(path).map_err(|e| format!("Failed to open {}: {e}", path.display()))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
@@ -87,13 +99,20 @@ pub fn decode_audio_file(path: &Path) -> Result<Arc<DecodedStem>, String> {
         .codec_params
         .sample_rate
         .ok_or_else(|| format!("Missing sample rate in {}", path.display()))? as f64;
+    let total_frames = track.codec_params.n_frames.unwrap_or(0);
 
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| format!("Failed to create decoder for {}: {e}", path.display()))?;
 
     let mut interleaved_stereo = Vec::<f32>::new();
+    if total_frames > 0 {
+        interleaved_stereo.reserve((total_frames as usize).saturating_mul(2));
+    }
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
+    let mut packet_count = 0u64;
+    let mut last_reported = -1.0_f64;
+    let mut approx_bytes_read = 0u64;
 
     loop {
         let packet = match format.next_packet() {
@@ -107,6 +126,8 @@ pub fn decode_audio_file(path: &Path) -> Result<Arc<DecodedStem>, String> {
         if packet.track_id() != track_id {
             continue;
         }
+        approx_bytes_read = approx_bytes_read.saturating_add(packet.buf().len() as u64);
+        packet_count = packet_count.wrapping_add(1);
         let decoded = match decoder.decode(&packet) {
             Ok(buf) => buf,
             Err(SymphoniaError::DecodeError(_)) => continue,
@@ -153,8 +174,23 @@ pub fn decode_audio_file(path: &Path) -> Result<Arc<DecodedStem>, String> {
                 }
             }
         }
+
+        if packet_count % 32 == 0 {
+            let p = if total_frames > 0 {
+                ((interleaved_stereo.len() / 2) as f64 / total_frames as f64).clamp(0.0, 0.99)
+            } else if file_len_bytes > 0 {
+                (approx_bytes_read as f64 / file_len_bytes as f64).clamp(0.0, 0.99)
+            } else {
+                0.0
+            };
+            if p - last_reported >= 0.02 {
+                last_reported = p;
+                on_progress(p);
+            }
+        }
     }
 
+    on_progress(1.0);
     let frames = interleaved_stereo.len() / 2;
     Ok(Arc::new(DecodedStem {
         sample_rate,

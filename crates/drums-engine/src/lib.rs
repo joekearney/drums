@@ -5,6 +5,7 @@ pub mod engine;
 pub mod midi_framing;
 pub mod router;
 pub mod spsc;
+pub mod time_stretch;
 pub mod timebase;
 pub mod timeline;
 
@@ -18,9 +19,11 @@ pub mod macos;
 pub use backing_audio::{BackingClickStyle, BackingLoopRange, BackingStemMix, BackingStems, DecodedStem};
 pub use beat_map::{BeatMapTimeline, BeatMapV1Dto};
 pub use engine::{
-    AudioOutputsChangedDto, BackingLoadRequest, BackingLoadResult, BackingStartResult,
-    ClockDiagnosticsDto, ClockIpcEvent, ClockStartResult, DrumsEngine, MidiIpcEvent, MidiPortDto,
+    AudioOutputsChangedDto, BackingLoadProgressDto, BackingLoadRequest, BackingLoadResult,
+    BackingStartResult, ClockDiagnosticsDto, ClockIpcEvent, ClockStartResult, DrumsEngine,
+    MidiIpcEvent, MidiPortDto,
 };
 pub use router::{AudioBusId, AudioBusRouter, AudioOutputDevice, BusRouteResolution, ChannelAssignment};
+pub use time_stretch::BackingTimeStretcher;
 pub use timebase::MachTimebase;
 pub use timeline::{BeatAccent, BeatSnapshot, BeatTimeline, TempoSegment, TimeSignature};

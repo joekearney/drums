@@ -45,6 +45,12 @@ export interface WebAudioBackingTrackBuffers {
   readonly drums?: AudioBuffer | null;
 }
 
+export interface WebAudioBackingTrackMediaUrls {
+  readonly original?: string | null;
+  readonly noDrums?: string | null;
+  readonly drums?: string | null;
+}
+
 export interface WebAudioBackingTrackClockOptions extends AudioClockOptions {
   readonly playbackRate?: number;
   readonly muteInFlaggedSilence?: boolean;
@@ -55,6 +61,24 @@ interface ActiveStemNodes {
   original?: { source: AudioBufferSourceNode; gain: GainNode };
   noDrums?: { source: AudioBufferSourceNode; gain: GainNode };
   drums?: { source: AudioBufferSourceNode; gain: GainNode };
+}
+
+interface PitchPreservingAudioElement extends HTMLAudioElement {
+  preservesPitch: boolean;
+  webkitPreservesPitch?: boolean;
+  mozPreservesPitch?: boolean;
+}
+
+interface ActiveMediaStem {
+  readonly el: PitchPreservingAudioElement;
+  readonly source: MediaElementAudioSourceNode;
+  readonly gain: GainNode;
+}
+
+interface ActiveMediaStems {
+  original?: ActiveMediaStem;
+  noDrums?: ActiveMediaStem;
+  drums?: ActiveMediaStem;
 }
 
 /**
@@ -75,7 +99,9 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
 
   private timeline: BeatMapTimeline | null = null;
   private buffers: WebAudioBackingTrackBuffers = {};
+  private mediaUrls: WebAudioBackingTrackMediaUrls = {};
   private activeNodes: ActiveStemNodes = {};
+  private activeMedia: ActiveMediaStems = {};
 
   private isRunning = false;
   private playbackRate: number;
@@ -115,13 +141,18 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
     };
   }
 
-  loadBeatMap(beatMap: BeatMapV1, buffers?: WebAudioBackingTrackBuffers): void {
+  loadBeatMap(
+    beatMap: BeatMapV1,
+    buffers?: WebAudioBackingTrackBuffers,
+    mediaUrls?: WebAudioBackingTrackMediaUrls,
+  ): void {
     const wasRunning = this.isRunning;
     if (wasRunning) {
       this.stop();
     }
     this.timeline = new BeatMapTimeline(beatMap, this.playbackRate);
     this.buffers = buffers ?? {};
+    this.mediaUrls = mediaUrls ?? {};
     this.anchorTrackSec = 0;
     this.lastBpm = beatMap.gridInfo.medianBpm || 120;
     this.notifyState();
@@ -229,6 +260,14 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
         node.source.playbackRate.setValueAtTime(next, this.ctx?.currentTime ?? 0);
       }
     }
+    for (const media of [this.activeMedia.original, this.activeMedia.noDrums, this.activeMedia.drums]) {
+      if (media) {
+        media.el.preservesPitch = true;
+        media.el.webkitPreservesPitch = true;
+        media.el.mozPreservesPitch = true;
+        media.el.playbackRate = next;
+      }
+    }
     this.notifyState();
   }
 
@@ -253,6 +292,15 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
     }
     if (this.activeNodes.drums) {
       this.activeNodes.drums.gain.gain.setValueAtTime(this.stemMix.drums, now);
+    }
+    if (this.activeMedia.original) {
+      this.activeMedia.original.gain.gain.setValueAtTime(this.stemMix.original, now);
+    }
+    if (this.activeMedia.noDrums) {
+      this.activeMedia.noDrums.gain.gain.setValueAtTime(this.stemMix.noDrums, now);
+    }
+    if (this.activeMedia.drums) {
+      this.activeMedia.drums.gain.gain.setValueAtTime(this.stemMix.drums, now);
     }
     this.notifyState();
   }
@@ -473,6 +521,52 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
       return { source, gain };
     };
 
+    const startMedia = (
+      url: string | null | undefined,
+      gainVal: number,
+    ): ActiveMediaStem | undefined => {
+      if (!url || typeof Audio === 'undefined' || typeof ctx.createMediaElementSource !== 'function') {
+        return undefined;
+      }
+      const el = new Audio(url) as PitchPreservingAudioElement;
+      el.crossOrigin = 'anonymous';
+      el.preload = 'auto';
+      el.preservesPitch = true;
+      el.webkitPreservesPitch = true;
+      el.mozPreservesPitch = true;
+      el.playbackRate = this.playbackRate;
+      el.currentTime = Math.max(0, startTrackSec);
+      const source = ctx.createMediaElementSource(el);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(gainVal, startAudioTimeSec);
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      const delayMs = Math.max(0, (startAudioTimeSec - ctx.currentTime) * 1000);
+      if (delayMs <= 2) {
+        void el.play().catch(() => {});
+      } else {
+        const timer = setTimeout(() => {
+          this.visualTimers.delete(timer);
+          if (this.isRunning) {
+            void el.play().catch(() => {});
+          }
+        }, delayMs);
+        this.visualTimers.add(timer);
+      }
+      return { el, source, gain };
+    };
+
+    const hasMediaUrls = Boolean(this.mediaUrls.original || this.mediaUrls.noDrums || this.mediaUrls.drums);
+    if (hasMediaUrls && typeof Audio !== 'undefined') {
+      this.activeMedia = {
+        original: startMedia(this.mediaUrls.original, this.stemMix.original),
+        noDrums: startMedia(this.mediaUrls.noDrums, this.stemMix.noDrums),
+        drums: startMedia(this.mediaUrls.drums, this.stemMix.drums),
+      };
+      this.activeNodes = {};
+      return;
+    }
+
     this.activeNodes = {
       original: startOne(this.buffers.original, this.stemMix.original),
       noDrums: startOne(this.buffers.noDrums, this.stemMix.noDrums),
@@ -492,6 +586,18 @@ export class WebAudioBackingTrackClock implements BackingTrackClock {
       }
     }
     this.activeNodes = {};
+    for (const media of [this.activeMedia.original, this.activeMedia.noDrums, this.activeMedia.drums]) {
+      if (!media) continue;
+      try {
+        media.el.pause();
+        media.source.disconnect();
+        media.gain.disconnect();
+        media.el.src = '';
+      } catch {
+        // Ignore teardown errors.
+      }
+    }
+    this.activeMedia = {};
   }
 
   private wrapLoopTime(trackTimeSec: number): number {
