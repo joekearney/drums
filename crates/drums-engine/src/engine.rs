@@ -332,7 +332,7 @@ struct RtRenderState {
 }
 
 impl RtRenderState {
-    fn new(timebase: MachTimebase, assignment: ChannelAssignment) -> Self {
+    fn new(timebase: MachTimebase, assignment: ChannelAssignment, sample_rate: f64) -> Self {
         Self {
             timebase,
             timeline: BeatTimeline::new(),
@@ -366,7 +366,7 @@ impl RtRenderState {
             backing_track_time_sec: 0.0,
             backing_next_beat_idx: 0,
             backing_last_pos_emit_ms: 0.0,
-            backing_stretcher: BackingTimeStretcher::new(48_000.0),
+            backing_stretcher: BackingTimeStretcher::new(sample_rate),
             was_test_tone_active: false,
             test_tone_assignment_override: None,
         }
@@ -708,6 +708,7 @@ impl RtRenderState {
                 self.backing_loop,
                 &mut self.backing_track_time_sec,
                 rate,
+                sample_rate,
                 &mut self.backing_left[..render_len],
                 &mut self.backing_right[..render_len],
             );
@@ -1329,10 +1330,22 @@ impl DrumsEngine {
         };
 
         if need_stream {
+            let dev_sr = self
+                .audio
+                .lock()
+                .ok()
+                .and_then(|a| {
+                    a.devices
+                        .iter()
+                        .find(|d| d.device_id == routing.resolved_device_id)
+                        .map(|d| d.sample_rate)
+                })
+                .unwrap_or(48_000.0);
             let (stream, queues) = open_audio_stream(
                 &routing.resolved_device_id,
                 self.timebase,
                 routing.resolved_assignment,
+                dev_sr,
             )?;
             let _ = queues
                 .cmd_tx
@@ -1375,10 +1388,22 @@ impl DrumsEngine {
             return Err("No CoreAudio output device available.".to_string());
         }
 
+        let dev_sr = self
+            .audio
+            .lock()
+            .ok()
+            .and_then(|a| {
+                a.devices
+                    .iter()
+                    .find(|d| d.device_id == routing.resolved_device_id)
+                    .map(|d| d.sample_rate)
+            })
+            .unwrap_or(48_000.0);
         let (stream, queues) = open_audio_stream(
             &routing.resolved_device_id,
             self.timebase,
             routing.resolved_assignment,
+            dev_sr,
         )?;
         let sample_rate = stream.sample_rate;
         let hardware_latency_ms = stream.hardware_latency_ms;
@@ -1806,10 +1831,22 @@ impl DrumsEngine {
             return Err("No CoreAudio output device available.".to_string());
         }
 
+        let dev_sr = self
+            .audio
+            .lock()
+            .ok()
+            .and_then(|a| {
+                a.devices
+                    .iter()
+                    .find(|d| d.device_id == backing_routing.resolved_device_id)
+                    .map(|d| d.sample_rate)
+            })
+            .unwrap_or(48_000.0);
         let (stream, queues) = open_audio_stream(
             &backing_routing.resolved_device_id,
             self.timebase,
             click_routing.resolved_assignment,
+            dev_sr,
         )?;
         let sample_rate = stream.sample_rate;
         let hardware_latency_ms = stream.hardware_latency_ms;
@@ -1944,10 +1981,22 @@ impl DrumsEngine {
                 a.control.manual_offset_ms,
             )
         };
+        let dev_sr = self
+            .audio
+            .lock()
+            .ok()
+            .and_then(|a| {
+                a.devices
+                    .iter()
+                    .find(|d| d.device_id == routing.resolved_device_id)
+                    .map(|d| d.sample_rate)
+            })
+            .unwrap_or(48_000.0);
         let (stream, queues) = open_audio_stream(
             &routing.resolved_device_id,
             self.timebase,
             routing.resolved_assignment,
+            dev_sr,
         )?;
         let start_engine_ms = self.timebase.now_engine_ms() + START_LEAD_MS;
         let _ = queues.cmd_tx.push(RtCommand::Start {
@@ -1991,13 +2040,14 @@ fn open_audio_stream(
     device_id: &str,
     timebase: MachTimebase,
     assignment: ChannelAssignment,
+    initial_sample_rate: f64,
 ) -> Result<(NativeAudioStreamHandle, Arc<RtSharedQueues>), String> {
     let queues = Arc::new(RtSharedQueues {
         cmd_tx: SpscQueue::new(),
         evt_rx: SpscQueue::new(),
     });
     let queues_rt = Arc::clone(&queues);
-    let rt_state = Mutex::new(RtRenderState::new(timebase, assignment));
+    let rt_state = Mutex::new(RtRenderState::new(timebase, assignment, initial_sample_rate));
 
     let stream = NativeAudioStreamHandle::start(
         device_id,
@@ -2049,7 +2099,12 @@ fn handle_audio_devices_changed(audio_arc: &Arc<Mutex<AudioState>>, timebase: Ma
     };
 
     if let Some((dev_id, assign, bpm, ts, sub, accent, vol, muted, off)) = reopen_info {
-        if let Ok((stream, queues)) = open_audio_stream(&dev_id, timebase, assign) {
+        let dev_sr = devices
+            .iter()
+            .find(|d| d.device_id == dev_id)
+            .map(|d| d.sample_rate)
+            .unwrap_or(48_000.0);
+        if let Ok((stream, queues)) = open_audio_stream(&dev_id, timebase, assign, dev_sr) {
             let start_engine_ms = timebase.now_engine_ms() + START_LEAD_MS;
             let _ = queues.cmd_tx.push(RtCommand::Start {
                 start_engine_ms,
@@ -2097,7 +2152,7 @@ mod tests {
     #[test]
     fn rt_render_keeps_backing_and_click_on_disjoint_channels() {
         let tb = MachTimebase::new(0, 1, 1);
-        let mut rt = RtRenderState::new(tb, ChannelAssignment::Stereo { left: 2, right: 3 });
+        let mut rt = RtRenderState::new(tb, ChannelAssignment::Stereo { left: 2, right: 3 }, 48_000.0);
         let queues = RtSharedQueues {
             cmd_tx: SpscQueue::new(),
             evt_rx: SpscQueue::new(),
@@ -2192,7 +2247,7 @@ mod tests {
     #[test]
     fn test_tone_override_routes_to_backing_channels_without_bleeding_to_click() {
         let tb = MachTimebase::new(0, 1, 1);
-        let mut rt = RtRenderState::new(tb, ChannelAssignment::Stereo { left: 2, right: 3 });
+        let mut rt = RtRenderState::new(tb, ChannelAssignment::Stereo { left: 2, right: 3 }, 48_000.0);
         let queues = RtSharedQueues {
             cmd_tx: SpscQueue::new(),
             evt_rx: SpscQueue::new(),

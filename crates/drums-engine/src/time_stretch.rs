@@ -106,6 +106,38 @@ impl BackingTimeStretcher {
         self.output_latency_frames
     }
 
+    /// Reconfigure the stretcher when the output device sample rate differs from the current rate.
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        if !sample_rate.is_finite() || sample_rate <= 0.0 {
+            return;
+        }
+        if (sample_rate - self.sample_rate).abs() <= 1.0 {
+            return;
+        }
+        if !self.handle.is_null() {
+            unsafe {
+                drums_stretch_destroy(self.handle);
+            }
+        }
+        let handle = unsafe { drums_stretch_create(2, sample_rate as f32) };
+        let (in_lat, out_lat) = if !handle.is_null() {
+            unsafe {
+                (
+                    drums_stretch_input_latency(handle).max(0) as usize,
+                    drums_stretch_output_latency(handle).max(0) as usize,
+                )
+            }
+        } else {
+            (0, 0)
+        };
+        self.handle = handle;
+        self.sample_rate = sample_rate;
+        self.input_latency_frames = in_lat;
+        self.output_latency_frames = out_lat;
+        self.primed = false;
+        self.input_frac_frames = 0.0;
+    }
+
     /// Re-arm stretcher for the next audible start/seek position (zero allocations).
     pub fn reset(&mut self) {
         self.primed = false;
@@ -209,12 +241,16 @@ impl BackingTimeStretcher {
         loop_range: Option<BackingLoopRange>,
         track_time_sec: &mut f64,
         playback_rate: f64,
+        sample_rate: f64,
         out_l: &mut [f32],
         out_r: &mut [f32],
     ) {
         let out_frames = out_l.len().min(out_r.len());
-        if out_frames == 0 || self.sample_rate <= 0.0 {
+        if out_frames == 0 || !sample_rate.is_finite() || sample_rate <= 0.0 {
             return;
+        }
+        if (sample_rate - self.sample_rate).abs() > 1.0 {
+            self.set_sample_rate(sample_rate);
         }
         let rate = playback_rate.clamp(0.5, 1.25);
 
@@ -373,7 +409,7 @@ mod tests {
             let mut cursor = 0usize;
             while cursor < total_out_frames {
                 let n = block.min(total_out_frames - cursor);
-                stretcher.render(&stems, &mix, None, &mut track_t, rate, &mut out_l[..n], &mut out_r[..n]);
+                stretcher.render(&stems, &mix, None, &mut track_t, rate, sr, &mut out_l[..n], &mut out_r[..n]);
                 rendered_l[cursor..cursor + n].copy_from_slice(&out_l[..n]);
                 cursor += n;
             }
@@ -421,7 +457,7 @@ mod tests {
             let mut cursor = 0usize;
             while cursor < total_out_frames {
                 let n = 512.min(total_out_frames - cursor);
-                stretcher.render(&stems, &mix, None, &mut track_t, rate, &mut out_l[..n], &mut out_r[..n]);
+                stretcher.render(&stems, &mix, None, &mut track_t, rate, sr, &mut out_l[..n], &mut out_r[..n]);
                 rendered[cursor..cursor + n].copy_from_slice(&out_l[..n]);
                 cursor += n;
             }
@@ -454,12 +490,97 @@ mod tests {
                 track_t = 0.7;
                 stretcher.reset();
             }
-            stretcher.render(&stems, &mix, lp, &mut track_t, 0.85, &mut out_l, &mut out_r);
+            stretcher.render(&stems, &mix, lp, &mut track_t, 0.85, sr, &mut out_l, &mut out_r);
             for (&l, &r) in out_l.iter().zip(out_r.iter()) {
                 assert!(l.is_finite() && r.is_finite(), "NaN/Inf in stretched output");
                 assert!(l.abs() < 2.0 && r.abs() < 2.0, "runaway amplitude: {l}, {r}");
             }
         }
         assert!(track_t >= 0.5 && track_t < 1.0);
+    }
+
+    #[test]
+    fn preserves_pitch_and_timing_across_mismatched_stem_and_output_sample_rates() {
+        let stem_sr = 44_100.0;
+        let impulses = [0.5, 1.0, 1.5];
+        let impulse_stems = make_impulse_stem(stem_sr, 2.5, &impulses);
+        let sine_stems = make_sine_stem(stem_sr, 2.5, 440.0);
+        let mix = BackingStemMix::default();
+
+        for &out_sr in &[44_100.0_f64, 48_000.0, 96_000.0] {
+            for &rate in &[1.0_f64, 0.75] {
+                // Intentionally initialize at 48 kHz to verify dynamic rate matching works too.
+                let mut stretcher = BackingTimeStretcher::new(48_000.0);
+                let mut track_t = 0.0_f64;
+                let total_out_frames = ((2.0 / rate) * out_sr) as usize;
+                let mut rendered_imp = vec![0.0_f32; total_out_frames];
+                let mut out_l = [0.0_f32; 512];
+                let mut out_r = [0.0_f32; 512];
+                let mut cursor = 0usize;
+                while cursor < total_out_frames {
+                    let n = 512.min(total_out_frames - cursor);
+                    stretcher.render(
+                        &impulse_stems,
+                        &mix,
+                        None,
+                        &mut track_t,
+                        rate,
+                        out_sr,
+                        &mut out_l[..n],
+                        &mut out_r[..n],
+                    );
+                    rendered_imp[cursor..cursor + n].copy_from_slice(&out_l[..n]);
+                    cursor += n;
+                }
+                for &imp_t in &impulses {
+                    let expected_out_sec = imp_t / rate;
+                    let win_start = ((expected_out_sec - 0.12).max(0.0) * out_sr) as usize;
+                    let win_end =
+                        ((expected_out_sec + 0.12) * out_sr).min(total_out_frames as f64) as usize;
+                    let mut peak_idx = win_start;
+                    let mut peak_val = 0.0_f32;
+                    for (i, &s) in rendered_imp[win_start..win_end].iter().enumerate() {
+                        if s.abs() > peak_val {
+                            peak_val = s.abs();
+                            peak_idx = win_start + i;
+                        }
+                    }
+                    let actual_out_sec = peak_idx as f64 / out_sr;
+                    let err_ms = (actual_out_sec - expected_out_sec) * 1000.0;
+                    assert!(
+                        err_ms.abs() <= 2.5,
+                        "timing error {err_ms:.2} ms for stem={stem_sr} out={out_sr} rate={rate} imp={imp_t}s"
+                    );
+                }
+
+                let mut sine_stretcher = BackingTimeStretcher::new(out_sr);
+                let mut sine_t = 0.0_f64;
+                let sine_frames = (1.2 * out_sr) as usize;
+                let mut rendered_sine = vec![0.0_f32; sine_frames];
+                cursor = 0;
+                while cursor < sine_frames {
+                    let n = 512.min(sine_frames - cursor);
+                    sine_stretcher.render(
+                        &sine_stems,
+                        &mix,
+                        None,
+                        &mut sine_t,
+                        rate,
+                        out_sr,
+                        &mut out_l[..n],
+                        &mut out_r[..n],
+                    );
+                    rendered_sine[cursor..cursor + n].copy_from_slice(&out_l[..n]);
+                    cursor += n;
+                }
+                let start = (0.3 * out_sr) as usize;
+                let end = (1.0 * out_sr) as usize;
+                let hz = estimate_freq_zero_crossings(&rendered_sine[start..end], out_sr);
+                assert!(
+                    (hz - 440.0).abs() <= 8.0,
+                    "expected ~440 Hz for stem={stem_sr} out={out_sr} rate={rate}, got {hz:.2} Hz"
+                );
+            }
+        }
     }
 }

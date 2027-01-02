@@ -533,16 +533,41 @@ static bool get_device_string_prop(AudioDeviceID dev, AudioObjectPropertySelecto
 }
 
 static double get_device_sample_rate(AudioDeviceID dev) {
-    AudioObjectPropertyAddress addr = {
-        kAudioDevicePropertyNominalSampleRate,
-        kAudioObjectPropertyScopeOutput,
-        kAudioObjectPropertyElementMain
-    };
+    // Prefer Global scope nominal sample rate (canonical on macOS; some drivers reject ScopeOutput).
     Float64 sr = 0.0;
     UInt32 size = sizeof(sr);
-    if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &sr) == noErr && sr > 0.0) {
+    AudioObjectPropertyAddress global_addr = {
+        kAudioDevicePropertyNominalSampleRate,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectGetPropertyData(dev, &global_addr, 0, NULL, &size, &sr) == noErr && sr > 0.0) {
         return (double)sr;
     }
+
+    sr = 0.0;
+    size = sizeof(sr);
+    AudioObjectPropertyAddress out_addr = {
+        kAudioDevicePropertyNominalSampleRate,
+        kAudioDevicePropertyScopeOutput,
+        kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectGetPropertyData(dev, &out_addr, 0, NULL, &size, &sr) == noErr && sr > 0.0) {
+        return (double)sr;
+    }
+
+    AudioStreamBasicDescription desc;
+    memset(&desc, 0, sizeof(desc));
+    size = sizeof(desc);
+    AudioObjectPropertyAddress fmt_addr = {
+        kAudioDevicePropertyStreamFormat,
+        kAudioDevicePropertyScopeOutput,
+        kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectGetPropertyData(dev, &fmt_addr, 0, NULL, &size, &desc) == noErr && desc.mSampleRate > 0.0) {
+        return (double)desc.mSampleRate;
+    }
+
     return 48000.0;
 }
 
