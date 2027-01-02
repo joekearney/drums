@@ -1,6 +1,20 @@
-import { useEffect, useRef, type MouseEvent, type WheelEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import type { BeatMapFlaggedRegion, BeatMapV1 } from '../../core/clock';
-import { clampViewWindow, type ViewWindow } from '../../app/clickApprovalHelpers';
+import {
+  normalizeLoopRangeSec,
+  panViewWindow,
+  zoomViewWindow,
+  type ViewWindow,
+  type WaveformToolMode,
+} from '../../app/clickApprovalHelpers';
+import styles from './WaveformBeatCanvas.module.css';
 
 export interface WaveformBeatCanvasProps {
   readonly beatMap: BeatMapV1;
@@ -12,8 +26,9 @@ export interface WaveformBeatCanvasProps {
   readonly loopStartSec: number | null;
   readonly loopEndSec: number | null;
   readonly accentDownbeat: boolean;
-  readonly pinMode: boolean;
+  readonly toolMode: WaveformToolMode;
   readonly onSeek: (timeSec: number) => void;
+  readonly onSetLoopRange: (startSec: number, endSec: number) => void;
   readonly onToggleAnchor: (timeSec: number) => void;
   readonly onDeleteAnchor: (timeSec: number) => void;
   readonly onChangeViewWindow: (next: ViewWindow) => void;
@@ -25,6 +40,58 @@ const SPARK_TOP = 14;
 const SPARK_H = 44;
 const WAVE_TOP = SPARK_TOP + SPARK_H + 20;
 const AXIS_H = 22;
+const DRAG_THRESHOLD_PX = 4;
+const LOOP_EDGE_HIT_PX = 7;
+const HANDLE_W = 6;
+const HANDLE_H = 14;
+const MIN_LOOP_SPAN_SEC = 0.5;
+const MIN_ZOOM_SPAN_SEC = 2;
+
+type DragCursor = 'grab' | 'grabbing' | 'ew-resize' | 'crosshair' | 'cell';
+
+interface DraftLoop {
+  readonly startSec: number;
+  readonly endSec: number;
+}
+
+type DragSession =
+  | {
+      readonly kind: 'pan';
+      readonly pointerId: number;
+      readonly button: number;
+      readonly startClientX: number;
+      readonly startSec: number;
+      readonly startWindow: ViewWindow;
+      moved: boolean;
+    }
+  | {
+      readonly kind: 'loop-create';
+      readonly pointerId: number;
+      readonly startClientX: number;
+      readonly anchorSec: number;
+      moved: boolean;
+    }
+  | {
+      readonly kind: 'loop-resize-start' | 'loop-resize-end';
+      readonly pointerId: number;
+      readonly startClientX: number;
+      readonly fixedSec: number;
+      moved: boolean;
+    }
+  | {
+      readonly kind: 'pin';
+      readonly pointerId: number;
+      readonly startClientX: number;
+      readonly timeSec: number;
+      readonly shiftKey: boolean;
+      moved: boolean;
+    };
+
+interface OverviewDragSession {
+  readonly pointerId: number;
+  readonly startClientX: number;
+  readonly startWindow: ViewWindow;
+}
 
 function formatAxisTime(sec: number): string {
   const safe = Math.max(0, Math.floor(sec));
@@ -33,9 +100,27 @@ function formatAxisTime(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+function formatRangeTime(sec: number): string {
+  const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
+  const m = Math.floor(safe / 60);
+  const r = safe % 60;
+  return `${m}:${r.toFixed(1).padStart(4, '0')}`;
+}
+
 function readToken(style: CSSStyleDeclaration, name: string, fallback: string): string {
   const val = style.getPropertyValue(name).trim();
   return val || fallback;
+}
+
+function defaultCursorForMode(toolMode: WaveformToolMode): DragCursor {
+  switch (toolMode) {
+    case 'seek':
+      return 'grab';
+    case 'loop':
+      return 'crosshair';
+    case 'pin':
+      return 'cell';
+  }
 }
 
 export function WaveformBeatCanvas({
@@ -48,25 +133,114 @@ export function WaveformBeatCanvas({
   loopStartSec,
   loopEndSec,
   accentDownbeat,
-  pinMode,
+  toolMode,
   onSeek,
+  onSetLoopRange,
   onToggleAnchor,
   onDeleteAnchor,
   onChangeViewWindow,
 }: WaveformBeatCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overviewRef = useRef<HTMLDivElement | null>(null);
   const themeVersionRef = useRef(0);
+  const dragRef = useRef<DragSession | null>(null);
+  const overviewDragRef = useRef<OverviewDragSession | null>(null);
+  const lastDragEndedAtRef = useRef(0);
 
-  const timeFromEvent = (ev: MouseEvent<HTMLCanvasElement>): number => {
-    const canvas = canvasRef.current;
-    if (!canvas) return 0;
-    const rect = canvas.getBoundingClientRect();
-    const plotW = Math.max(1, rect.width - PAD_X * 2);
-    const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left - PAD_X) / plotW));
-    const span = Math.max(1, viewWindow.endSec - viewWindow.startSec);
-    return Math.max(0, Math.min(beatMap.durationSec, viewWindow.startSec + frac * span));
+  const [draftLoop, setDraftLoop] = useState<DraftLoop | null>(null);
+  const [hoverCursor, setHoverCursor] = useState<DragCursor>(() => defaultCursorForMode(toolMode));
+  const [isOverviewDragging, setIsOverviewDragging] = useState(false);
+
+  // Keep latest values in a ref for the non-passive native wheel listener.
+  const latestRef = useRef({
+    viewWindow,
+    durationSec: beatMap.durationSec,
+    onChangeViewWindow,
+  });
+  latestRef.current = {
+    viewWindow,
+    durationSec: beatMap.durationSec,
+    onChangeViewWindow,
   };
+
+  useEffect(() => {
+    if (!dragRef.current) {
+      setHoverCursor(defaultCursorForMode(toolMode));
+    }
+  }, [toolMode]);
+
+  const timeFromClientX = useCallback(
+    (clientX: number, win: ViewWindow = viewWindow): number => {
+      const canvas = canvasRef.current;
+      if (!canvas) return 0;
+      const rect = canvas.getBoundingClientRect();
+      const plotW = Math.max(1, rect.width - PAD_X * 2);
+      const frac = Math.max(0, Math.min(1, (clientX - rect.left - PAD_X) / plotW));
+      const span = Math.max(0.5, win.endSec - win.startSec);
+      return Math.max(0, Math.min(beatMap.durationSec, win.startSec + frac * span));
+    },
+    [beatMap.durationSec, viewWindow],
+  );
+
+  const hitTestLoopEdge = useCallback(
+    (clientX: number): 'start' | 'end' | null => {
+      if (loopStartSec === null || loopEndSec === null || loopEndSec <= loopStartSec) return null;
+      const canvas = canvasRef.current;
+      if (!canvas) return null;
+      const rect = canvas.getBoundingClientRect();
+      const plotW = Math.max(1, rect.width - PAD_X * 2);
+      const span = Math.max(0.5, viewWindow.endSec - viewWindow.startSec);
+      const xStart = rect.left + PAD_X + ((loopStartSec - viewWindow.startSec) / span) * plotW;
+      const xEnd = rect.left + PAD_X + ((loopEndSec - viewWindow.startSec) / span) * plotW;
+      const dStart = Math.abs(clientX - xStart);
+      const dEnd = Math.abs(clientX - xEnd);
+      const nearStart = dStart <= LOOP_EDGE_HIT_PX;
+      const nearEnd = dEnd <= LOOP_EDGE_HIT_PX;
+      if (!nearStart && !nearEnd) return null;
+      if (nearStart && nearEnd) {
+        return dStart <= dEnd ? 'start' : 'end';
+      }
+      return nearStart ? 'start' : 'end';
+    },
+    [loopEndSec, loopStartSec, viewWindow.endSec, viewWindow.startSec],
+  );
+
+  // Native non-passive wheel listener for smooth exponential zoom & trackpad pan.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const handleWheel = (ev: WheelEvent) => {
+      ev.preventDefault();
+      const { viewWindow: win, durationSec, onChangeViewWindow: changeWin } = latestRef.current;
+      const rect = canvas.getBoundingClientRect();
+      const plotW = Math.max(1, rect.width - PAD_X * 2);
+      const span = Math.max(0.5, win.endSec - win.startSec);
+
+      const scale = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 240 : 1;
+      const dx = ev.deltaX * scale;
+      const dy = ev.deltaY * scale;
+
+      if (ev.ctrlKey || (!ev.shiftKey && Math.abs(dy) >= Math.abs(dx))) {
+        const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left - PAD_X) / plotW));
+        const anchorSec = Math.max(0, Math.min(durationSec, win.startSec + frac * span));
+        const sensitivity = ev.ctrlKey ? 0.01 : 0.0025;
+        const clamped = Math.max(-180, Math.min(180, dy));
+        const factor = Math.exp(clamped * sensitivity);
+        changeWin(zoomViewWindow(win, anchorSec, factor, durationSec, MIN_ZOOM_SPAN_SEC));
+      } else {
+        const deltaPx = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+        const deltaSec = (deltaPx / plotW) * span;
+        changeWin(panViewWindow(win, deltaSec, durationSec));
+      }
+    };
+
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      canvas.removeEventListener('wheel', handleWheel);
+    };
+  }, []);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -90,6 +264,8 @@ export function WaveformBeatCanvas({
       const muted = readToken(cs, '--color-text-muted', 'gray');
       const border = readToken(cs, '--color-border-subtle', 'gray');
       const accent = readToken(cs, '--color-accent', 'deepskyblue');
+      const accentText = readToken(cs, '--color-accent-text', fg);
+      const surface = readToken(cs, '--color-bg-surface-elevated', 'black');
       const warning = readToken(cs, '--color-warning', 'orange');
       const success = readToken(cs, '--color-success', 'mediumseagreen');
       const custom = readToken(cs, '--color-custom', 'mediumpurple');
@@ -99,7 +275,7 @@ export function WaveformBeatCanvas({
       const waveH = CANVAS_HEIGHT - WAVE_TOP - AXIS_H;
       const waveMid = WAVE_TOP + waveH / 2;
       const plotW = width - PAD_X * 2;
-      const span = Math.max(1, viewWindow.endSec - viewWindow.startSec);
+      const span = Math.max(0.5, viewWindow.endSec - viewWindow.startSec);
       const xForTime = (t: number) => PAD_X + ((t - viewWindow.startSec) / span) * plotW;
 
       // Divider between BPM sparkline and waveform.
@@ -122,19 +298,61 @@ export function WaveformBeatCanvas({
         ctx.restore();
       }
 
-      // Loop region highlight.
-      if (loopStartSec !== null && loopEndSec !== null && loopEndSec > loopStartSec) {
-        const lx1 = Math.max(PAD_X, xForTime(loopStartSec));
-        const lx2 = Math.min(width - PAD_X, xForTime(loopEndSec));
+      // Loop region highlight (live draft preview takes priority).
+      const displayLoop =
+        draftLoop ??
+        (loopStartSec !== null && loopEndSec !== null && loopEndSec > loopStartSec
+          ? { startSec: loopStartSec, endSec: loopEndSec }
+          : null);
+      if (displayLoop && displayLoop.endSec > displayLoop.startSec) {
+        const rawX1 = xForTime(displayLoop.startSec);
+        const rawX2 = xForTime(displayLoop.endSec);
+        const lx1 = Math.max(PAD_X, rawX1);
+        const lx2 = Math.min(width - PAD_X, rawX2);
         if (lx2 > lx1) {
           ctx.save();
           ctx.fillStyle = accent;
-          ctx.globalAlpha = 0.12;
+          ctx.globalAlpha = draftLoop ? 0.18 : 0.12;
           ctx.fillRect(lx1, SPARK_TOP, lx2 - lx1, CANVAS_HEIGHT - SPARK_TOP - AXIS_H);
-          ctx.globalAlpha = 0.85;
+          ctx.globalAlpha = draftLoop ? 0.95 : 0.85;
           ctx.strokeStyle = accent;
+          ctx.lineWidth = draftLoop ? 1.5 : 1;
           ctx.setLineDash([4, 3]);
           ctx.strokeRect(lx1, SPARK_TOP, lx2 - lx1, CANVAS_HEIGHT - SPARK_TOP - AXIS_H);
+          ctx.restore();
+        }
+
+        // Draggable handle tabs at both loop edges when visible.
+        ctx.save();
+        ctx.fillStyle = accent;
+        if (rawX1 >= PAD_X - HANDLE_W && rawX1 <= width - PAD_X + HANDLE_W) {
+          ctx.fillRect(rawX1 - HANDLE_W / 2, SPARK_TOP, HANDLE_W, HANDLE_H);
+        }
+        if (rawX2 >= PAD_X - HANDLE_W && rawX2 <= width - PAD_X + HANDLE_W) {
+          ctx.fillRect(rawX2 - HANDLE_W / 2, SPARK_TOP, HANDLE_W, HANDLE_H);
+        }
+        ctx.restore();
+
+        // Compact time-range pill while dragging a loop selection or resize.
+        if (draftLoop) {
+          const durLabel = `${(displayLoop.endSec - displayLoop.startSec).toFixed(1)}s`;
+          const text = `${formatRangeTime(displayLoop.startSec)} – ${formatRangeTime(displayLoop.endSec)} (${durLabel})`;
+          ctx.save();
+          ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+          const tw = ctx.measureText(text).width;
+          const pillW = tw + 12;
+          const pillH = 18;
+          const center = (lx1 + lx2) / 2;
+          const px = Math.max(PAD_X + 2, Math.min(width - PAD_X - pillW - 2, center - pillW / 2));
+          const py = SPARK_TOP + 2;
+          ctx.fillStyle = surface;
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 1;
+          ctx.fillRect(px, py, pillW, pillH);
+          ctx.strokeRect(px, py, pillW, pillH);
+          ctx.fillStyle = accentText;
+          ctx.textAlign = 'left';
+          ctx.fillText(text, px + 6, py + 12.5);
           ctx.restore();
         }
       }
@@ -342,6 +560,7 @@ export function WaveformBeatCanvas({
     accentDownbeat,
     activeFlagId,
     beatMap,
+    draftLoop,
     loopEndSec,
     loopStartSec,
     peaks,
@@ -350,46 +569,323 @@ export function WaveformBeatCanvas({
     visibleFlags,
   ]);
 
-  const handleWheel = (ev: WheelEvent<HTMLCanvasElement>) => {
-    const span = Math.max(1, viewWindow.endSec - viewWindow.startSec);
-    const dur = Math.max(1, beatMap.durationSec);
-    if (ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) {
-      const deltaPx = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
-      const shiftSec = (deltaPx / 400) * span;
-      onChangeViewWindow(clampViewWindow(viewWindow.startSec + shiftSec, viewWindow.endSec + shiftSec, dur));
+  const safeCapture = (target: Element, pointerId: number) => {
+    try {
+      target.setPointerCapture(pointerId);
+    } catch {
+      // Ignore synthetic events where pointer capture is unavailable.
+    }
+  };
+
+  const safeRelease = (target: Element, pointerId: number) => {
+    try {
+      if (target.hasPointerCapture(pointerId)) {
+        target.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // Ignore already-released pointers.
+    }
+  };
+
+  const handlePointerDown = (ev: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (ev.button === 2) return;
+    const canvas = ev.currentTarget;
+    const t = timeFromClientX(ev.clientX);
+
+    // 1. Loop edge resize handles work in any tool mode.
+    if (ev.button === 0 && loopStartSec !== null && loopEndSec !== null) {
+      const edge = hitTestLoopEdge(ev.clientX);
+      if (edge) {
+        dragRef.current = {
+          kind: edge === 'start' ? 'loop-resize-start' : 'loop-resize-end',
+          pointerId: ev.pointerId,
+          startClientX: ev.clientX,
+          fixedSec: edge === 'start' ? loopEndSec : loopStartSec,
+          moved: true,
+        };
+        setDraftLoop({ startSec: loopStartSec, endSec: loopEndSec });
+        setHoverCursor('ew-resize');
+        safeCapture(canvas, ev.pointerId);
+        return;
+      }
+    }
+
+    // 2. Drag-to-pan: middle button, Alt+Drag, or Seek mode without Shift.
+    if (ev.button === 1 || ev.altKey || (toolMode === 'seek' && !ev.shiftKey)) {
+      if (ev.button === 1) ev.preventDefault();
+      dragRef.current = {
+        kind: 'pan',
+        pointerId: ev.pointerId,
+        button: ev.button,
+        startClientX: ev.clientX,
+        startSec: t,
+        startWindow: viewWindow,
+        moved: false,
+      };
+      setHoverCursor('grabbing');
+      safeCapture(canvas, ev.pointerId);
       return;
     }
-    const anchorSec = timeFromEvent(ev as unknown as MouseEvent<HTMLCanvasElement>);
-    const factor = ev.deltaY > 0 ? 1.25 : 0.8;
-    const nextSpan = Math.max(8, Math.min(dur, span * factor));
-    const frac = (anchorSec - viewWindow.startSec) / span;
-    const nextStart = anchorSec - frac * nextSpan;
-    onChangeViewWindow(clampViewWindow(nextStart, nextStart + nextSpan, dur));
+
+    // 3. Drag-to-select loop range: Loop tool or Shift+Drag in Seek mode.
+    if (toolMode === 'loop' || (toolMode === 'seek' && ev.shiftKey)) {
+      dragRef.current = {
+        kind: 'loop-create',
+        pointerId: ev.pointerId,
+        startClientX: ev.clientX,
+        anchorSec: t,
+        moved: false,
+      };
+      setHoverCursor('crosshair');
+      safeCapture(canvas, ev.pointerId);
+      return;
+    }
+
+    // 4. Pin mode.
+    dragRef.current = {
+      kind: 'pin',
+      pointerId: ev.pointerId,
+      startClientX: ev.clientX,
+      timeSec: t,
+      shiftKey: ev.shiftKey,
+      moved: false,
+    };
+    safeCapture(canvas, ev.pointerId);
+  };
+
+  const handlePointerMove = (ev: ReactPointerEvent<HTMLCanvasElement>) => {
+    const drag = dragRef.current;
+    if (!drag) {
+      if (hitTestLoopEdge(ev.clientX)) {
+        setHoverCursor('ew-resize');
+      } else if (ev.altKey) {
+        setHoverCursor('grab');
+      } else if (toolMode === 'seek' && ev.shiftKey) {
+        setHoverCursor('crosshair');
+      } else {
+        setHoverCursor(defaultCursorForMode(toolMode));
+      }
+      return;
+    }
+    if (drag.pointerId !== ev.pointerId) return;
+
+    const dx = ev.clientX - drag.startClientX;
+    if (!drag.moved && Math.abs(dx) >= DRAG_THRESHOLD_PX) {
+      drag.moved = true;
+    }
+
+    if (drag.kind === 'pan' && drag.moved) {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const plotW = Math.max(1, rect.width - PAD_X * 2);
+      const startSpan = Math.max(0.5, drag.startWindow.endSec - drag.startWindow.startSec);
+      const deltaSec = -(dx / plotW) * startSpan;
+      onChangeViewWindow(panViewWindow(drag.startWindow, deltaSec, beatMap.durationSec));
+      return;
+    }
+
+    if (drag.kind === 'loop-create' && drag.moved) {
+      const curT = timeFromClientX(ev.clientX);
+      setDraftLoop({
+        startSec: Math.min(drag.anchorSec, curT),
+        endSec: Math.max(drag.anchorSec, curT),
+      });
+      return;
+    }
+
+    if (drag.kind === 'loop-resize-start' || drag.kind === 'loop-resize-end') {
+      const curT = timeFromClientX(ev.clientX);
+      setDraftLoop({
+        startSec: Math.min(drag.fixedSec, curT),
+        endSec: Math.max(drag.fixedSec, curT),
+      });
+    }
+  };
+
+  const finishCanvasDrag = (ev: ReactPointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== ev.pointerId) return;
+    dragRef.current = null;
+    safeRelease(ev.currentTarget, ev.pointerId);
+
+    if (drag.moved) {
+      lastDragEndedAtRef.current = performance.now();
+    }
+
+    if (!cancelled) {
+      if (drag.kind === 'pan') {
+        if (!drag.moved && drag.button === 0) {
+          onSeek(drag.startSec);
+        }
+      } else if (drag.kind === 'loop-create') {
+        if (drag.moved) {
+          const curT = timeFromClientX(ev.clientX);
+          const normalized = normalizeLoopRangeSec(
+            drag.anchorSec,
+            curT,
+            beatMap.durationSec,
+            MIN_LOOP_SPAN_SEC,
+          );
+          if (normalized) {
+            onSetLoopRange(normalized.startSec, normalized.endSec);
+          }
+        } else {
+          onSeek(drag.anchorSec);
+        }
+      } else if (drag.kind === 'loop-resize-start' || drag.kind === 'loop-resize-end') {
+        const curT = timeFromClientX(ev.clientX);
+        const normalized = normalizeLoopRangeSec(
+          drag.fixedSec,
+          curT,
+          beatMap.durationSec,
+          MIN_LOOP_SPAN_SEC,
+        );
+        if (normalized) {
+          onSetLoopRange(normalized.startSec, normalized.endSec);
+        }
+      } else if (drag.kind === 'pin' && !drag.moved) {
+        if (drag.shiftKey) {
+          onSeek(drag.timeSec);
+        } else {
+          onToggleAnchor(drag.timeSec);
+        }
+      }
+    }
+
+    setDraftLoop(null);
+    setHoverCursor(hitTestLoopEdge(ev.clientX) ? 'ew-resize' : defaultCursorForMode(toolMode));
+  };
+
+  const handleDoubleClick = (ev: MouseEvent<HTMLCanvasElement>) => {
+    if (toolMode === 'loop') return;
+    if (performance.now() - lastDragEndedAtRef.current <= 250) return;
+    onToggleAnchor(timeFromClientX(ev.clientX));
+  };
+
+  // Overview pan bar handlers.
+  const safeDur = Math.max(1, beatMap.durationSec);
+  const thumbLeftPct = Math.max(0, Math.min(100, (viewWindow.startSec / safeDur) * 100));
+  const thumbWidthPct = Math.max(
+    1.5,
+    Math.min(100 - thumbLeftPct, ((viewWindow.endSec - viewWindow.startSec) / safeDur) * 100),
+  );
+  const playheadPct = Math.max(0, Math.min(100, (playheadSec / safeDur) * 100));
+  const displayLoopForBar =
+    draftLoop ??
+    (loopStartSec !== null && loopEndSec !== null && loopEndSec > loopStartSec
+      ? { startSec: loopStartSec, endSec: loopEndSec }
+      : null);
+
+  const handleOverviewPointerDown = (ev: ReactPointerEvent<HTMLDivElement>) => {
+    if (ev.button !== 0) return;
+    const bar = overviewRef.current;
+    if (!bar) return;
+    const rect = bar.getBoundingClientRect();
+    const width = Math.max(1, rect.width);
+    const clickSec = Math.max(0, Math.min(safeDur, ((ev.clientX - rect.left) / width) * safeDur));
+    const span = Math.min(safeDur, Math.max(0.5, viewWindow.endSec - viewWindow.startSec));
+
+    let nextWin = viewWindow;
+    if (clickSec < viewWindow.startSec || clickSec > viewWindow.endSec) {
+      nextWin = panViewWindow(
+        { startSec: clickSec - span / 2, endSec: clickSec + span / 2 },
+        0,
+        safeDur,
+      );
+      onChangeViewWindow(nextWin);
+    }
+
+    overviewDragRef.current = {
+      pointerId: ev.pointerId,
+      startClientX: ev.clientX,
+      startWindow: nextWin,
+    };
+    setIsOverviewDragging(true);
+    safeCapture(bar, ev.pointerId);
+  };
+
+  const handleOverviewPointerMove = (ev: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = overviewDragRef.current;
+    if (!drag || drag.pointerId !== ev.pointerId) return;
+    const bar = overviewRef.current;
+    if (!bar) return;
+    const width = Math.max(1, bar.getBoundingClientRect().width);
+    const deltaSec = ((ev.clientX - drag.startClientX) / width) * safeDur;
+    onChangeViewWindow(panViewWindow(drag.startWindow, deltaSec, safeDur));
+  };
+
+  const finishOverviewDrag = (ev: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = overviewDragRef.current;
+    if (!drag || drag.pointerId !== ev.pointerId) return;
+    overviewDragRef.current = null;
+    setIsOverviewDragging(false);
+    safeRelease(ev.currentTarget, ev.pointerId);
   };
 
   return (
-    <div ref={containerRef} style={{ width: '100%' }}>
+    <div ref={containerRef} className={styles.wrapper}>
       <canvas
         ref={canvasRef}
         aria-label="Tempo curve and waveform beat editor"
-        style={{ display: 'block', width: '100%', cursor: pinMode ? 'cell' : 'crosshair' }}
-        onClick={(ev) => {
-          const t = timeFromEvent(ev);
-          if (pinMode && !ev.shiftKey) {
-            onToggleAnchor(t);
-          } else {
-            onSeek(t);
-          }
-        }}
-        onDoubleClick={(ev) => {
-          onToggleAnchor(timeFromEvent(ev));
-        }}
+        className={styles.canvas}
+        style={{ cursor: hoverCursor }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(ev) => finishCanvasDrag(ev, false)}
+        onPointerCancel={(ev) => finishCanvasDrag(ev, true)}
+        onDoubleClick={handleDoubleClick}
         onContextMenu={(ev) => {
           ev.preventDefault();
-          onDeleteAnchor(timeFromEvent(ev));
+          onDeleteAnchor(timeFromClientX(ev.clientX));
         }}
-        onWheel={handleWheel}
       />
+
+      <div
+        ref={overviewRef}
+        role="slider"
+        tabIndex={-1}
+        aria-label="Waveform overview window navigator"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(safeDur)}
+        aria-valuenow={Math.round(viewWindow.startSec)}
+        title="Drag to pan window · Double-click to fit full track"
+        className={styles.overviewBar}
+        onPointerDown={handleOverviewPointerDown}
+        onPointerMove={handleOverviewPointerMove}
+        onPointerUp={finishOverviewDrag}
+        onPointerCancel={finishOverviewDrag}
+        onDoubleClick={() => onChangeViewWindow({ startSec: 0, endSec: beatMap.durationSec })}
+      >
+        {visibleFlags.map((flag) => {
+          const left = Math.max(0, Math.min(100, (flag.startSec / safeDur) * 100));
+          const widthPct = Math.max(0.4, Math.min(100 - left, ((flag.endSec - flag.startSec) / safeDur) * 100));
+          return (
+            <div
+              key={flag.id}
+              className={`${styles.overviewFlag} ${flag.severity === 'info' ? styles.overviewFlagInfo : ''}`}
+              style={{ left: `${left}%`, width: `${widthPct}%` }}
+            />
+          );
+        })}
+
+        {displayLoopForBar && displayLoopForBar.endSec > displayLoopForBar.startSec && (
+          <div
+            className={styles.overviewLoop}
+            style={{
+              left: `${Math.max(0, Math.min(100, (displayLoopForBar.startSec / safeDur) * 100))}%`,
+              width: `${Math.max(0.5, Math.min(100, ((displayLoopForBar.endSec - displayLoopForBar.startSec) / safeDur) * 100))}%`,
+            }}
+          />
+        )}
+
+        <div
+          className={`${styles.overviewThumb} ${isOverviewDragging ? styles.overviewThumbDragging : ''}`}
+          style={{ left: `${thumbLeftPct}%`, width: `${thumbWidthPct}%` }}
+        />
+
+        <div className={styles.overviewPlayhead} style={{ left: `${playheadPct}%` }} />
+      </div>
     </div>
   );
 }

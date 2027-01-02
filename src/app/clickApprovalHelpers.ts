@@ -6,6 +6,7 @@ import type {
 } from '../core/clock';
 
 export type AuditionPreset = 'orig' | 'drumless' | 'drums';
+export type WaveformToolMode = 'seek' | 'loop' | 'pin';
 
 export interface ViewWindow {
   readonly startSec: number;
@@ -148,6 +149,66 @@ export function clampViewWindow(
   }
   span = Math.min(span, safeDur - start);
   return { startSec: start, endSec: start + span };
+}
+
+/**
+ * Zoom a waveform viewport window around `anchorSec` while keeping `anchorSec`
+ * at its relative horizontal position within the viewport.
+ */
+export function zoomViewWindow(
+  current: ViewWindow,
+  anchorSec: number,
+  factor: number,
+  durationSec: number,
+  minSpanSec = 2,
+): ViewWindow {
+  const safeDur = Math.max(1, durationSec);
+  const span = Math.max(0.1, current.endSec - current.startSec);
+  const effectiveMin = Math.min(safeDur, Math.max(0.5, minSpanSec));
+  const safeFactor = Number.isFinite(factor) && factor > 0 ? factor : 1;
+  const nextSpan = Math.max(effectiveMin, Math.min(safeDur, span * safeFactor));
+  const frac = Math.max(0, Math.min(1, (anchorSec - current.startSec) / span));
+  const nextStart = anchorSec - frac * nextSpan;
+  return clampViewWindow(nextStart, nextStart + nextSpan, safeDur, effectiveMin);
+}
+
+/**
+ * Shift a waveform viewport window by `deltaSec` while keeping its span strictly constant.
+ */
+export function panViewWindow(
+  current: ViewWindow,
+  deltaSec: number,
+  durationSec: number,
+): ViewWindow {
+  const safeDur = Math.max(1, durationSec);
+  const span = Math.min(safeDur, Math.max(0.5, current.endSec - current.startSec));
+  const safeDelta = Number.isFinite(deltaSec) ? deltaSec : 0;
+  const maxStart = Math.max(0, safeDur - span);
+  const startSec = Math.max(0, Math.min(maxStart, current.startSec + safeDelta));
+  return { startSec, endSec: startSec + span };
+}
+
+/**
+ * Order and clamp a dragged loop selection to `[0, durationSec]`, rejecting spans below `minSpanSec`.
+ */
+export function normalizeLoopRangeSec(
+  aSec: number,
+  bSec: number,
+  durationSec: number,
+  minSpanSec = 0.5,
+): { readonly startSec: number; readonly endSec: number } | null {
+  const safeDur = Math.max(0, durationSec);
+  if (!Number.isFinite(aSec) || !Number.isFinite(bSec)) {
+    return null;
+  }
+  const ca = Math.max(0, Math.min(safeDur, aSec));
+  const cb = Math.max(0, Math.min(safeDur, bSec));
+  const startSec = Math.min(ca, cb);
+  const endSec = Math.max(ca, cb);
+  if (endSec - startSec < minSpanSec) {
+    return null;
+  }
+  return { startSec, endSec };
 }
 
 /**

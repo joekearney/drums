@@ -6,7 +6,6 @@ import type {
   BeatMapV1,
 } from '../../core/clock';
 import {
-  clampViewWindow,
   computeAuditionPresetMix,
   computeFlagZoomWindow,
   computeTapBpm,
@@ -15,8 +14,10 @@ import {
   formatFlagKindLabel,
   hasWarningFlags,
   toggleAnchorList,
+  zoomViewWindow,
   type AuditionPreset,
   type ViewWindow,
+  type WaveformToolMode,
 } from '../../app/clickApprovalHelpers';
 import type { ClockControllerState } from '../../app/useClock';
 import type {
@@ -76,7 +77,7 @@ export function ClickApprovalView({
 
   const [helpEnabled, setHelpEnabled] = useState(false);
   const [fineTuneOpen, setFineTuneOpen] = useState(false);
-  const [pinMode, setPinMode] = useState(false);
+  const [toolMode, setToolMode] = useState<WaveformToolMode>('seek');
   const [showDownbeatFlags, setShowDownbeatFlags] = useState(false);
   const [activeFlagId, setActiveFlagId] = useState<string | null>(null);
   const [viewWindow, setViewWindow] = useState<ViewWindow>({ startSec: 0, endSec: 60 });
@@ -419,6 +420,20 @@ export function ClickApprovalView({
       endBeat: tl.getBeatAtTimeSec(endSec),
     });
   }, [beatMap]);
+
+  const handleSetLoopRange = useCallback((startSec: number, endSec: number) => {
+    const tl = clockRef.current.backingTimeline;
+    if (!tl) return;
+    const startBeat = tl.getBeatAtTimeSec(startSec);
+    const endBeat = tl.getBeatAtTimeSec(endSec);
+    if (!(endBeat > startBeat)) return;
+    clockRef.current.setLoop({ startBeat, endBeat });
+    setActiveFlagId(null);
+    const curSec = clockRef.current.trackTimeSec;
+    if (curSec < startSec || curSec > endSec) {
+      clockRef.current.seek(startSec);
+    }
+  }, []);
 
   const handleTapBpm = useCallback(() => {
     const now = performance.now();
@@ -956,21 +971,39 @@ export function ClickApprovalView({
               <div className={styles.segmented} role="group" aria-label="Waveform click tool">
                 <button
                   type="button"
-                  aria-pressed={!pinMode}
-                  onClick={() => setPinMode(false)}
-                  className={`${styles.segBtn} ${!pinMode ? styles.segBtnActive : ''}`}
+                  aria-pressed={toolMode === 'seek'}
+                  onClick={() => setToolMode('seek')}
+                  className={`${styles.segBtn} ${toolMode === 'seek' ? styles.segBtnActive : ''}`}
                 >
                   Seek
                 </button>
                 <button
                   type="button"
-                  aria-pressed={pinMode}
-                  onClick={() => setPinMode(true)}
-                  className={`${styles.segBtn} ${pinMode ? styles.segBtnActive : ''}`}
+                  aria-pressed={toolMode === 'loop'}
+                  onClick={() => setToolMode('loop')}
+                  className={`${styles.segBtn} ${toolMode === 'loop' ? styles.segBtnActive : ''}`}
+                >
+                  Loop Range
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={toolMode === 'pin'}
+                  onClick={() => setToolMode('pin')}
+                  className={`${styles.segBtn} ${toolMode === 'pin' ? styles.segBtnActive : ''}`}
                 >
                   Pin Beats
                 </button>
               </div>
+              {loopBoundsSec.startSec !== null && loopBoundsSec.endSec !== null && (
+                <button
+                  type="button"
+                  onClick={() => clock.setLoop(null)}
+                  title="Clear active loop range"
+                  className={`${styles.chip} ${styles.chipMono} ${styles.chipActive}`}
+                >
+                  Loop: {formatTime(loopBoundsSec.startSec)}–{formatTime(loopBoundsSec.endSec)} ×
+                </button>
+              )}
               <button
                 type="button"
                 disabled={isResolving}
@@ -1014,11 +1047,8 @@ export function ClickApprovalView({
                 type="button"
                 aria-label="Zoom out waveform"
                 onClick={() => {
-                  const span = viewWindow.endSec - viewWindow.startSec;
                   const center = (viewWindow.startSec + viewWindow.endSec) / 2;
-                  setViewWindow(
-                    clampViewWindow(center - span, center + span, beatMap.durationSec),
-                  );
+                  setViewWindow(zoomViewWindow(viewWindow, center, 2, beatMap.durationSec, 2));
                 }}
                 className={`${styles.btn} ${styles.btnSmall}`}
               >
@@ -1035,7 +1065,6 @@ export function ClickApprovalView({
                 type="button"
                 aria-label="Zoom in waveform"
                 onClick={() => {
-                  const half = (viewWindow.endSec - viewWindow.startSec) * 0.25;
                   const center = Math.max(
                     viewWindow.startSec,
                     Math.min(
@@ -1043,9 +1072,7 @@ export function ClickApprovalView({
                       clock.trackTimeSec || (viewWindow.startSec + viewWindow.endSec) / 2,
                     ),
                   );
-                  setViewWindow(
-                    clampViewWindow(center - half, center + half, beatMap.durationSec),
-                  );
+                  setViewWindow(zoomViewWindow(viewWindow, center, 0.5, beatMap.durationSec, 2));
                 }}
                 className={`${styles.btn} ${styles.btnSmall}`}
               >
@@ -1064,8 +1091,9 @@ export function ClickApprovalView({
             loopStartSec={loopBoundsSec.startSec}
             loopEndSec={loopBoundsSec.endSec}
             accentDownbeat={clock.accentDownbeat}
-            pinMode={pinMode}
+            toolMode={toolMode}
             onSeek={(t) => clock.seek(t)}
+            onSetLoopRange={handleSetLoopRange}
             onToggleAnchor={handleToggleAnchor}
             onDeleteAnchor={handleDeleteAnchor}
             onChangeViewWindow={setViewWindow}
@@ -1096,17 +1124,21 @@ export function ClickApprovalView({
                 </span>
               </div>
               <span>
-                Click to seek (or pin in Pin Beats) · Double-click to pin/unpin · Right-click pin to
-                delete · Scroll to zoom · Shift+Scroll to pan
+                Drag in Seek mode (or Alt+Drag / middle-drag / bottom overview bar) to pan · Drag in
+                Loop Range mode (or Shift+Drag in Seek mode) to set a loop · Drag loop edge tabs to
+                resize · Scroll or pinch to zoom around cursor · Shift+Scroll to pan · Double-click
+                to pin/unpin · Right-click pin to delete
               </span>
             </div>
           )}
 
           <div className={styles.canvasFooter}>
             <span>
-              {pinMode
-                ? 'Pin Beats active: click waveform to drop/remove a beat anchor (Shift+Click to seek)'
-                : 'Seek active: click to move playhead · Double-click to pin a beat anchor'}
+              {toolMode === 'loop'
+                ? 'Loop Range: drag across waveform to set a loop · Drag loop edges to resize · Drag overview bar to pan'
+                : toolMode === 'pin'
+                  ? 'Pin Beats: click to pin/unpin anchor (Shift+Click to seek) · Drag loop edges to resize · Scroll to zoom'
+                  : 'Seek: click to seek · Drag to pan · Shift+Drag to loop · Scroll to zoom · Double-click to pin'}
             </span>
             <div className={styles.monoStats}>
               <span>Pins: {beatMap.anchors.length}</span>

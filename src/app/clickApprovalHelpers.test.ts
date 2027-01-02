@@ -9,7 +9,10 @@ import {
   filterVisibleFlags,
   formatFlagKindLabel,
   hasWarningFlags,
+  normalizeLoopRangeSec,
+  panViewWindow,
   toggleAnchorList,
+  zoomViewWindow,
 } from './clickApprovalHelpers';
 
 const SAMPLE_FLAGS: readonly BeatMapFlaggedRegion[] = [
@@ -77,6 +80,48 @@ describe('clickApprovalHelpers', () => {
 
     expect(clampViewWindow(-10, 5, 100, 10)).toEqual({ startSec: 0, endSec: 15 });
     expect(clampViewWindow(95, 120, 100, 10)).toEqual({ startSec: 75, endSec: 100 });
+  });
+
+  it('zooms view window around the cursor anchor and clamps to minSpan and duration', () => {
+    const startWin = { startSec: 20, endSec: 60 };
+    // Anchor at 30 s is 25% from the left edge of the 40 s window.
+    const zoomedIn = zoomViewWindow(startWin, 30, 0.5, 200, 2);
+    expect(zoomedIn.endSec - zoomedIn.startSec).toBeCloseTo(20, 6);
+    expect((30 - zoomedIn.startSec) / (zoomedIn.endSec - zoomedIn.startSec)).toBeCloseTo(0.25, 6);
+
+    // Clamp at minSpanSec = 2 s.
+    const tiny = zoomViewWindow({ startSec: 50, endSec: 54 }, 52, 0.1, 200, 2);
+    expect(tiny.endSec - tiny.startSec).toBeCloseTo(2, 6);
+
+    // Clamp at full duration.
+    const full = zoomViewWindow({ startSec: 10, endSec: 80 }, 40, 10, 100, 2);
+    expect(full).toEqual({ startSec: 0, endSec: 100 });
+  });
+
+  it('pans view window while preserving span at both boundaries', () => {
+    expect(panViewWindow({ startSec: 20, endSec: 50 }, 15, 100)).toEqual({
+      startSec: 35,
+      endSec: 65,
+    });
+    expect(panViewWindow({ startSec: 20, endSec: 50 }, -50, 100)).toEqual({
+      startSec: 0,
+      endSec: 30,
+    });
+    expect(panViewWindow({ startSec: 20, endSec: 50 }, 80, 100)).toEqual({
+      startSec: 70,
+      endSec: 100,
+    });
+  });
+
+  it('normalizes dragged loop ranges, clamping bounds and rejecting tiny spans', () => {
+    // Reversed drag ordering.
+    expect(normalizeLoopRangeSec(42.5, 30.2, 120)).toEqual({ startSec: 30.2, endSec: 42.5 });
+    // Clamped to [0, durationSec].
+    expect(normalizeLoopRangeSec(-5, 150, 120)).toEqual({ startSec: 0, endSec: 120 });
+    // Rejected below default 0.5 s minimum span.
+    expect(normalizeLoopRangeSec(10, 10.3, 120)).toBeNull();
+    // Accepted at exact minimum span.
+    expect(normalizeLoopRangeSec(10, 10.5, 120)).toEqual({ startSec: 10, endSec: 10.5 });
   });
 
   it('toggles and deletes pinned anchors with tolerance sorting', () => {
