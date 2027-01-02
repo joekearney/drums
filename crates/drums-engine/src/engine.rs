@@ -242,7 +242,7 @@ enum RtCommand {
     BackingSetRate(f64),
     BackingSetStemMix(BackingStemMix),
     BackingSetClickStyle(BackingClickStyle),
-    TriggerTestTone,
+    TriggerTestTone(Option<ChannelAssignment>),
 }
 
 enum RtEvent {
@@ -328,6 +328,7 @@ struct RtRenderState {
     backing_last_pos_emit_ms: f64,
     backing_stretcher: BackingTimeStretcher,
     was_test_tone_active: bool,
+    test_tone_assignment_override: Option<ChannelAssignment>,
 }
 
 impl RtRenderState {
@@ -367,6 +368,7 @@ impl RtRenderState {
             backing_last_pos_emit_ms: 0.0,
             backing_stretcher: BackingTimeStretcher::new(48_000.0),
             was_test_tone_active: false,
+            test_tone_assignment_override: None,
         }
     }
 
@@ -543,7 +545,8 @@ impl RtRenderState {
                 RtCommand::BackingSetClickStyle(style) => {
                     self.backing_click_style = style;
                 }
-                RtCommand::TriggerTestTone => {
+                RtCommand::TriggerTestTone(assignment_override) => {
+                    self.test_tone_assignment_override = assignment_override;
                     self.synth.trigger_test_tone(sample_rate);
                     self.was_test_tone_active = true;
                 }
@@ -757,16 +760,24 @@ impl RtRenderState {
         }
 
         let mono_slice = &mut self.mono_scratch[..render_len];
+        let test_tone_was_active = self.synth.is_test_tone_active();
         self.synth.render_mono(mono_slice, sample_rate);
+
+        let target_assignment = if test_tone_was_active {
+            self.test_tone_assignment_override.unwrap_or(self.assignment)
+        } else {
+            self.assignment
+        };
 
         if self.was_test_tone_active && !self.synth.is_test_tone_active() {
             self.was_test_tone_active = false;
+            self.test_tone_assignment_override = None;
             let _ = queues.evt_rx.push(RtEvent::TestToneFinished);
         }
 
         // Write rendered mono click/test-tone strictly onto assigned physical output channels.
         let mut active_chs = [0usize; 2];
-        let active_count = self.assignment.active_channels(&mut active_chs);
+        let active_count = target_assignment.active_channels(&mut active_chs);
         let active = &active_chs[..active_count];
 
         mix_mono_to_channels(mono_slice, active, |target_ch, frame_idx, sample| {
@@ -1230,6 +1241,15 @@ impl DrumsEngine {
         AudioBusRouter::new().resolve(AudioBusId::Click, &[])
     }
 
+    pub fn audio_get_backing_routing(&self) -> BusRouteResolution {
+        let devices = list_audio_devices();
+        if let Ok(mut a) = self.audio.lock() {
+            a.devices = devices;
+            return a.router.resolve(AudioBusId::BackingTrack, &a.devices);
+        }
+        AudioBusRouter::new().resolve(AudioBusId::BackingTrack, &[])
+    }
+
     pub fn audio_set_output_device(&self, device_id: String) -> Result<BusRouteResolution, String> {
         let devices = list_audio_devices();
         let (routing, was_running, emit_cb) = {
@@ -1283,16 +1303,24 @@ impl DrumsEngine {
     }
 
     pub fn audio_play_test_tone(&self) -> Result<(), String> {
+        self.audio_play_test_tone_for_bus(AudioBusId::Click)
+    }
+
+    pub fn audio_play_test_tone_for_bus(&self, bus: AudioBusId) -> Result<(), String> {
         let devices = list_audio_devices();
         let (need_stream, routing, emit_cb) = {
             let mut a = self.audio.lock().map_err(|_| "Audio lock poisoned".to_string())?;
             a.devices = devices;
-            let routing = a.router.resolve(AudioBusId::Click, &a.devices);
+            let routing = a.router.resolve(bus, &a.devices);
             if let Some(queues) = &a.queues {
+                if bus == AudioBusId::Click {
+                    let _ = queues
+                        .cmd_tx
+                        .push(RtCommand::SetAssignment(routing.resolved_assignment));
+                }
                 let _ = queues
                     .cmd_tx
-                    .push(RtCommand::SetAssignment(routing.resolved_assignment));
-                let _ = queues.cmd_tx.push(RtCommand::TriggerTestTone);
+                    .push(RtCommand::TriggerTestTone(Some(routing.resolved_assignment)));
                 a.control.test_tone_playing = true;
                 (false, routing, a.clock_listener.clone())
             } else {
@@ -1306,7 +1334,9 @@ impl DrumsEngine {
                 self.timebase,
                 routing.resolved_assignment,
             )?;
-            let _ = queues.cmd_tx.push(RtCommand::TriggerTestTone);
+            let _ = queues
+                .cmd_tx
+                .push(RtCommand::TriggerTestTone(Some(routing.resolved_assignment)));
             if let Ok(mut a) = self.audio.lock() {
                 a.control.sample_rate = Some(stream.sample_rate);
                 a.control.hardware_latency_ms = stream.hardware_latency_ms;
@@ -2157,5 +2187,40 @@ mod tests {
             assert!((interleaved[i * 4] + interleaved[i * 4 + 1]).abs() < 1e-4, "expected L == -R");
             assert_eq!(interleaved[i * 4 + 2], interleaved[i * 4 + 3]);
         }
+    }
+
+    #[test]
+    fn test_tone_override_routes_to_backing_channels_without_bleeding_to_click() {
+        let tb = MachTimebase::new(0, 1, 1);
+        let mut rt = RtRenderState::new(tb, ChannelAssignment::Stereo { left: 2, right: 3 });
+        let queues = RtSharedQueues {
+            cmd_tx: SpscQueue::new(),
+            evt_rx: SpscQueue::new(),
+        };
+
+        let _ = queues
+            .cmd_tx
+            .push(RtCommand::TriggerTestTone(Some(ChannelAssignment::Stereo {
+                left: 0,
+                right: 1,
+            })));
+
+        let n_frames = 256usize;
+        let mut interleaved = vec![0.0_f32; n_frames * 4];
+        let mut descs = [DrumsAudioBufferDesc {
+            data: interleaved.as_mut_ptr(),
+            num_channels: 4,
+            num_frames: n_frames as u32,
+        }];
+        rt.process_block(&queues, &mut descs, 48_000.0, 0, 2.0);
+
+        let backing_peak = (0..n_frames)
+            .map(|i| interleaved[i * 4].abs())
+            .fold(0.0_f32, f32::max);
+        let click_peak = (0..n_frames)
+            .map(|i| interleaved[i * 4 + 2].abs())
+            .fold(0.0_f32, f32::max);
+        assert!(backing_peak > 0.05, "expected test tone on ch 0/1, got {backing_peak}");
+        assert_eq!(click_peak, 0.0, "expected zero test tone bleed onto click ch 2/3");
     }
 }

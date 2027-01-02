@@ -55,6 +55,7 @@ export type {
   AudioClockOptions,
   AudioOutputDeviceInfo,
   AudioOutputProvider,
+  AudioTestToneBus,
   BackingTrackClock,
   BackingTrackLoopRange,
   BackingTrackStemMix,

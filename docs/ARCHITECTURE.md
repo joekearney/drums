@@ -104,8 +104,8 @@ flowchart TD
   - `start() / stop() / setBpm(bpm) / setTimeSignature(ts) / setSubdivision(sub) / setAccentDownbeat(enabled) / setVolume(v) / setMuted(m) / setManualOffsetMs(ms)`
   - `getBeatAtTimestamp(tsMs: number): BeatSnapshot`
   - `getState(): ClockState` (includes `midiOutputId`, `resolvedMidiOutputName`, `externalSyncStatus: MidiClockInStatus`, `detectedBpm`)
-  - Optional `setSinkId?(sinkId)`, `setClickChannelAssignment?(deviceId, assignment)`, `playTestTone?()`, `getDiagnostics?(): ClockDiagnostics`, and `dispose?(): void`
-  - `ClickChannelAssignment`: `{ mode: 'stereo', left, right } | { mode: 'mono', channel }` (persisted per device ID in `drums.clockPrefs.v1` under optional `clickChannelMappings`).
+  - Optional `setSinkId?(sinkId)`, `setClickChannelAssignment?(deviceId, assignment)`, `setBackingChannelAssignment?(deviceId, assignment)`, `playTestTone?(bus?: AudioTestToneBus)`, `getDiagnostics?(): ClockDiagnostics`, and `dispose?(): void`
+  - `ClickChannelAssignment`: `{ mode: 'stereo', left, right } | { mode: 'mono', channel }` (persisted per device ID in `drums.clockPrefs.v1` under optional `clickChannelMappings` and `backingChannelMappings`).
   - `onBeat(cb: BeatListener) / onBpmChange(cb) / onStateChange(cb)`
 - `MidiClockInStatus`: `'idle' | 'free-running' | 'locked'`.
 - `BeatTimeline` (pure TS): piecewise-linear tempo segment timeline supporting live mid-session BPM changes without phase jumps, negative pre-downbeat hits, `3/4 | 4/4 | 5/4 | 6/8` time signatures, accent classification (`downbeat | secondary | beat | subdivision`), and manual latency offset.

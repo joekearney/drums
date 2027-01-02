@@ -3,9 +3,10 @@ mod track_library;
 use std::sync::Arc;
 
 use drums_engine::{
-    AudioOutputDevice, BackingClickStyle, BackingLoadRequest, BackingLoadResult, BackingLoopRange,
-    BackingStartResult, BackingStemMix, BusRouteResolution, ChannelAssignment, ClockDiagnosticsDto,
-    ClockIpcEvent, ClockStartResult, DrumsEngine, MidiIpcEvent, MidiPortDto, TimeSignature,
+    AudioBusId, AudioOutputDevice, BackingClickStyle, BackingLoadRequest, BackingLoadResult,
+    BackingLoopRange, BackingStartResult, BackingStemMix, BusRouteResolution, ChannelAssignment,
+    ClockDiagnosticsDto, ClockIpcEvent, ClockStartResult, DrumsEngine, MidiIpcEvent, MidiPortDto,
+    TimeSignature,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -68,6 +69,11 @@ fn audio_get_routing(engine: State<'_, Arc<DrumsEngine>>) -> BusRouteResolution 
 }
 
 #[tauri::command]
+fn audio_get_backing_routing(engine: State<'_, Arc<DrumsEngine>>) -> BusRouteResolution {
+    engine.audio_get_backing_routing()
+}
+
+#[tauri::command]
 fn audio_set_output_device(
     engine: State<'_, Arc<DrumsEngine>>,
     device_id: String,
@@ -85,8 +91,11 @@ fn audio_set_click_assignment(
 }
 
 #[tauri::command]
-fn audio_play_test_tone(engine: State<'_, Arc<DrumsEngine>>) -> Result<(), String> {
-    engine.audio_play_test_tone()
+fn audio_play_test_tone(
+    engine: State<'_, Arc<DrumsEngine>>,
+    bus: Option<AudioBusId>,
+) -> Result<(), String> {
+    engine.audio_play_test_tone_for_bus(bus.unwrap_or(AudioBusId::Click))
 }
 
 #[tauri::command]
@@ -364,6 +373,7 @@ pub fn run() {
             midi_send,
             audio_list_outputs,
             audio_get_routing,
+            audio_get_backing_routing,
             audio_set_output_device,
             audio_set_click_assignment,
             audio_set_backing_assignment,

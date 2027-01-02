@@ -7,6 +7,7 @@ import {
   type AudioClockOptions,
   type AudioOutputDeviceInfo,
   type AudioOutputProvider,
+  type AudioTestToneBus,
   type BeatAccent,
   type BeatEvent,
   type BeatListener,
@@ -394,8 +395,15 @@ export class TauriCoreAudioClock implements ClockSource {
   private currentBar = 1;
   private currentBeatInBar = 1;
   private clickChannelMappings: Record<string, ClickChannelAssignment>;
+  private backingChannelMappings: Record<string, ClickChannelAssignment>;
   private clickChannelAssignment: ClickChannelAssignment = { mode: 'stereo', left: 0, right: 1 };
   private resolvedClickChannelAssignment: ClickChannelAssignment = {
+    mode: 'stereo',
+    left: 0,
+    right: 1,
+  };
+  private backingChannelAssignment: ClickChannelAssignment = { mode: 'stereo', left: 0, right: 1 };
+  private resolvedBackingChannelAssignment: ClickChannelAssignment = {
     mode: 'stereo',
     left: 0,
     right: 1,
@@ -403,6 +411,7 @@ export class TauriCoreAudioClock implements ClockSource {
   private resolvedAudioDeviceName: string | null = null;
   private resolvedAudioDeviceChannelCount: number | null = null;
   private audioRoutingFallbackReason: string | null = null;
+  private backingRoutingFallbackReason: string | null = null;
   private testTonePlaying = false;
   private subscribedPromise: Promise<void> | null = null;
 
@@ -418,10 +427,16 @@ export class TauriCoreAudioClock implements ClockSource {
     this.manualOffsetMs = options?.manualOffsetMs ?? 0;
     this.sinkId = options?.sinkId ?? '';
     this.clickChannelMappings = { ...(options?.clickChannelMappings ?? {}) };
+    this.backingChannelMappings = { ...(options?.backingChannelMappings ?? {}) };
     const savedInitial = this.clickChannelMappings[normalizeDeviceKey(this.sinkId)];
     if (savedInitial) {
       this.clickChannelAssignment = savedInitial;
       this.resolvedClickChannelAssignment = savedInitial;
+    }
+    const savedBacking = this.backingChannelMappings[normalizeDeviceKey(this.sinkId)];
+    if (savedBacking) {
+      this.backingChannelAssignment = savedBacking;
+      this.resolvedBackingChannelAssignment = savedBacking;
     }
 
     this.ensureSubscribed();
@@ -548,12 +563,22 @@ export class TauriCoreAudioClock implements ClockSource {
     if (saved) {
       this.clickChannelAssignment = saved;
     }
+    const savedBacking = this.backingChannelMappings[normalizeDeviceKey(sinkId)];
+    if (savedBacking) {
+      this.backingChannelAssignment = savedBacking;
+    }
     const routing = await this.ipc.invoke<NativeBusRouteResolutionDto>('audio_set_output_device', {
       deviceId: sinkId,
     });
     if (routing) {
       this.applyRouting(routing);
-    } else {
+    }
+    const backingRouting = await this.ipc
+      .invoke<NativeBusRouteResolutionDto>('audio_get_backing_routing')
+      .catch(() => null);
+    if (backingRouting && !this.disposed) {
+      this.applyBackingRouting(backingRouting);
+    } else if (!routing) {
       this.notifyState();
     }
   }
@@ -579,11 +604,32 @@ export class TauriCoreAudioClock implements ClockSource {
     }
   }
 
-  async playTestTone(): Promise<void> {
+  async setBackingChannelAssignment(
+    deviceId: string,
+    assignment: ClickChannelAssignment,
+  ): Promise<void> {
+    const key = normalizeDeviceKey(deviceId);
+    this.backingChannelMappings[key] = assignment;
+    this.backingChannelAssignment = assignment;
+    const routing = await this.ipc.invoke<NativeBusRouteResolutionDto>(
+      'audio_set_backing_assignment',
+      {
+        deviceId,
+        assignment,
+      },
+    );
+    if (routing) {
+      this.applyBackingRouting(routing);
+    } else {
+      this.notifyState();
+    }
+  }
+
+  async playTestTone(bus: AudioTestToneBus = 'click'): Promise<void> {
     this.testTonePlaying = true;
     this.notifyState();
     try {
-      await this.ipc.invoke<void>('audio_play_test_tone');
+      await this.ipc.invoke<void>('audio_play_test_tone', { bus });
     } catch (err) {
       this.testTonePlaying = false;
       this.notifyState();
@@ -617,9 +663,12 @@ export class TauriCoreAudioClock implements ClockSource {
       currentBeatInBar: this.currentBeatInBar,
       clickChannelAssignment: this.clickChannelAssignment,
       resolvedClickChannelAssignment: this.resolvedClickChannelAssignment,
+      backingChannelAssignment: this.backingChannelAssignment,
+      resolvedBackingChannelAssignment: this.resolvedBackingChannelAssignment,
       resolvedAudioDeviceName: this.resolvedAudioDeviceName,
       resolvedAudioDeviceChannelCount: this.resolvedAudioDeviceChannelCount,
       audioRoutingFallbackReason: this.audioRoutingFallbackReason,
+      backingRoutingFallbackReason: this.backingRoutingFallbackReason,
       testTonePlaying: this.testTonePlaying,
     };
   }
@@ -711,6 +760,12 @@ export class TauriCoreAudioClock implements ClockSource {
       const deviceId = deviceKey === 'default' ? '' : deviceKey;
       void this.ipc.invoke('audio_set_click_assignment', { deviceId, assignment }).catch(() => {});
     }
+    for (const [deviceKey, assignment] of Object.entries(this.backingChannelMappings)) {
+      const deviceId = deviceKey === 'default' ? '' : deviceKey;
+      void this.ipc
+        .invoke('audio_set_backing_assignment', { deviceId, assignment })
+        .catch(() => {});
+    }
     if (this.sinkId) {
       void this.ipc
         .invoke<NativeBusRouteResolutionDto>('audio_set_output_device', { deviceId: this.sinkId })
@@ -726,6 +781,12 @@ export class TauriCoreAudioClock implements ClockSource {
         })
         .catch(() => {});
     }
+    void this.ipc
+      .invoke<NativeBusRouteResolutionDto>('audio_get_backing_routing')
+      .then((routing) => {
+        if (routing && !this.disposed) this.applyBackingRouting(routing);
+      })
+      .catch(() => {});
   }
 
   private applyRouting(routing: NativeBusRouteResolutionDto): void {
@@ -734,6 +795,15 @@ export class TauriCoreAudioClock implements ClockSource {
     this.resolvedAudioDeviceName = routing.resolvedDeviceName;
     this.resolvedAudioDeviceChannelCount = routing.resolvedChannelCount;
     this.audioRoutingFallbackReason = routing.fallbackReason;
+    this.notifyState();
+  }
+
+  private applyBackingRouting(routing: NativeBusRouteResolutionDto): void {
+    this.backingChannelAssignment = toClickAssignment(routing.requestedAssignment);
+    this.resolvedBackingChannelAssignment = toClickAssignment(routing.resolvedAssignment);
+    this.resolvedAudioDeviceName = routing.resolvedDeviceName;
+    this.resolvedAudioDeviceChannelCount = routing.resolvedChannelCount;
+    this.backingRoutingFallbackReason = routing.fallbackReason;
     this.notifyState();
   }
 

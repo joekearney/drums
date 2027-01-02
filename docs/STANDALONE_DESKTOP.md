@@ -69,7 +69,7 @@ flowchart LR
 
 - Native CoreAudio HAL enumeration (`kAudioHardwarePropertyDevices`, `kAudioDevicePropertyStreamConfiguration`, `kAudioObjectPropertyElementName`, `kAudioDevicePropertyNominalSampleRate`) exposing full physical playback channel counts (e.g., all 16 channels on Focusrite Scarlett 16i16 while macOS system audio stays Stereo) and live hotplug notifications (`audio-outputs-changed`).
 - `AudioBusRouter` (`crates/drums-engine/src/router.rs`) with `AudioBusId::Click` active (and `BackingTrack`, `Cue`, `Stems` reserved for M3): per-device stereo pair or mono channel assignment, graceful fallback to default stereo/mono when a device or channel disappears (while preserving saved mappings), wait-free SPSC live channel switching, and a 600 ms **Test Tone** (opening a transient stream if stopped).
-- Capability-gated UI (`capabilities.multiChannelAudio`) in `OptionsDrawer` and `DebugDrawer` exposing device selector with channel counts, `Stereo pair | Mono` toggle, channel dropdown, fallback warning banner, and Test Tone button; persisted in `drums.clockPrefs.v1` under optional `clickChannelMappings` while leaving the web app UI untouched.
+- Capability-gated UI (`capabilities.multiChannelAudio`) in `OptionsDrawer` (dedicated **Audio Output Routing** section covering shared output device + separate **Drumless audio** and **Click** Stereo/Mono selectors, overlap warning banner, and per-bus 600 ms Test Tone buttons) and `DebugDrawer`; persisted in `drums.clockPrefs.v1` under optional `clickChannelMappings` and `backingChannelMappings` while leaving the web app UI untouched.
 
 ### Desktop M3 (In Progress) — Backing Tracks, Home-Server Plex, Drumless Stems & Optional Remote Tablet UI
 

@@ -123,6 +123,7 @@ export interface StoredClockPreferences {
   readonly manualOffsetMs: number;
   readonly sinkId: string;
   readonly clickChannelMappings?: Readonly<Record<string, ClickChannelAssignment>>;
+  readonly backingChannelMappings?: Readonly<Record<string, ClickChannelAssignment>>;
 }
 
 export interface StoredKitPreferences {

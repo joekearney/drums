@@ -77,6 +77,18 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
     left: 0,
     right: 1,
   };
+  const currentBackingAssignment: ClickChannelAssignment = clock.backingChannelAssignment ?? {
+    mode: 'stereo',
+    left: 0,
+    right: 1,
+  };
+  const resolvedClickAssign = clock.resolvedClickChannelAssignment ?? currentAssignment;
+  const resolvedBackingAssign = clock.resolvedBackingChannelAssignment ?? currentBackingAssignment;
+  const getChannels = (a: ClickChannelAssignment): number[] =>
+    a.mode === 'mono' ? [a.channel] : a.left === a.right ? [a.left] : [a.left, a.right];
+  const busesOverlap =
+    activeDeviceChannels >= 4 &&
+    getChannels(resolvedBackingAssign).some((ch) => getChannels(resolvedClickAssign).includes(ch));
   const stereoPairCount = Math.floor(activeDeviceChannels / 2);
   const canUseStereoPairs = stereoPairCount >= 1;
   const channelNames = activeAudioDevice?.channelNames ?? [];
@@ -302,150 +314,6 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
                   </span>
                 </div>
               </div>
-
-              {clock.multiChannelAudio && (
-                <div className={styles.rowStack}>
-                  <div className={styles.labelGroup}>
-                    <span className={styles.label}>Click audio routing</span>
-                    <span className={styles.hint}>
-                      Native CoreAudio output &amp; channel assignment (leaves macOS system audio
-                      Stereo)
-                    </span>
-                  </div>
-
-                  <div className={styles.kitRow}>
-                    <select
-                      aria-label="Click audio output device"
-                      value={clock.sinkId}
-                      onChange={(e) => void clock.setSinkId(e.target.value)}
-                      className={styles.select}
-                    >
-                      <option value="">System Default</option>
-                      {clock.audioOutputs.map((out) => (
-                        <option key={out.deviceId} value={out.deviceId}>
-                          {out.label}
-                          {out.channelCount ? ` (${out.channelCount} ch)` : ''}
-                          {isPreferredAudioOutput(out.label) ? ' ★' : ''}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => void clock.refreshAudioOutputs()}
-                      className={styles.closeBtn}
-                    >
-                      Refresh
-                    </button>
-                  </div>
-
-                  <div className={styles.kitRow}>
-                    {canUseStereoPairs && (
-                      <div
-                        className={styles.segmented}
-                        role="group"
-                        aria-label="Click channel mode"
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={currentAssignment.mode === 'stereo'}
-                          onClick={() =>
-                            void clock.setClickChannelAssignment(clock.sinkId, {
-                              mode: 'stereo',
-                              left: 0,
-                              right: 1,
-                            })
-                          }
-                          className={`${styles.segBtn} ${
-                            currentAssignment.mode === 'stereo' ? styles.segBtnActive : ''
-                          }`}
-                        >
-                          Stereo pair
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={currentAssignment.mode === 'mono'}
-                          onClick={() =>
-                            void clock.setClickChannelAssignment(clock.sinkId, {
-                              mode: 'mono',
-                              channel:
-                                currentAssignment.mode === 'stereo'
-                                  ? currentAssignment.left
-                                  : currentAssignment.channel,
-                            })
-                          }
-                          className={`${styles.segBtn} ${
-                            currentAssignment.mode === 'mono' ? styles.segBtnActive : ''
-                          }`}
-                        >
-                          Mono
-                        </button>
-                      </div>
-                    )}
-
-                    <select
-                      aria-label="Click output channel"
-                      value={
-                        currentAssignment.mode === 'stereo' && canUseStereoPairs
-                          ? Math.min(stereoPairCount - 1, Math.floor(currentAssignment.left / 2))
-                          : Math.min(
-                              activeDeviceChannels - 1,
-                              currentAssignment.mode === 'mono'
-                                ? currentAssignment.channel
-                                : currentAssignment.left,
-                            )
-                      }
-                      onChange={(e) => {
-                        const idx = Number(e.target.value);
-                        if (currentAssignment.mode === 'stereo' && canUseStereoPairs) {
-                          void clock.setClickChannelAssignment(clock.sinkId, {
-                            mode: 'stereo',
-                            left: idx * 2,
-                            right: idx * 2 + 1,
-                          });
-                        } else {
-                          void clock.setClickChannelAssignment(clock.sinkId, {
-                            mode: 'mono',
-                            channel: idx,
-                          });
-                        }
-                      }}
-                      className={styles.select}
-                    >
-                      {currentAssignment.mode === 'stereo' && canUseStereoPairs
-                        ? Array.from({ length: stereoPairCount }, (_, i) => (
-                            <option key={`st-${i}`} value={i}>
-                              {formatStereoLabel(i)}
-                            </option>
-                          ))
-                        : Array.from({ length: activeDeviceChannels }, (_, i) => (
-                            <option key={`mo-${i}`} value={i}>
-                              {formatMonoLabel(i)}
-                            </option>
-                          ))}
-                    </select>
-
-                    <button
-                      type="button"
-                      onClick={() => void clock.playTestTone()}
-                      disabled={Boolean(clock.testTonePlaying)}
-                      className={styles.syncBtn}
-                    >
-                      {clock.testTonePlaying ? 'Playing…' : 'Test Tone'}
-                    </button>
-                  </div>
-
-                  {clock.audioRoutingFallbackReason && (
-                    <div className={`${styles.syncBanner} ${styles.syncBannerInfo}`}>
-                      {clock.audioRoutingFallbackReason}
-                    </div>
-                  )}
-                  {clock.sinkError && (
-                    <div className={`${styles.syncBanner} ${styles.syncBannerError}`}>
-                      {clock.sinkError}
-                    </div>
-                  )}
-                </div>
-              )}
             </>
           )}
         </div>
@@ -639,6 +507,287 @@ export function OptionsDrawer({ clock, practice, midi, onClose }: OptionsDrawerP
             </div>
           </div>
         </div>
+
+        {/* Dedicated Audio Output Routing (Drumless Audio + Click) */}
+        {(clock.multiChannelAudio || clock.supportsSetSinkId) && (
+          <div className={`${styles.section} ${styles.sectionFull}`}>
+            <h3 className={styles.sectionHeading}>Audio Output Routing</h3>
+
+            <div className={styles.rowStack}>
+              <div className={styles.labelGroup}>
+                <span className={styles.label}>Output device</span>
+                <span className={styles.hint}>
+                  {clock.multiChannelAudio
+                    ? 'Drumless audio and Click share one CoreAudio interface clock so they stay locked (macOS system audio stays Stereo)'
+                    : 'Select the browser audio output device for Drumless audio and Click'}
+                </span>
+              </div>
+              <div className={styles.kitRow}>
+                <select
+                  aria-label="Audio output device"
+                  value={clock.sinkId}
+                  onChange={(e) => void clock.setSinkId(e.target.value)}
+                  className={styles.select}
+                >
+                  <option value="">System Default</option>
+                  {clock.audioOutputs.map((out) => (
+                    <option key={out.deviceId} value={out.deviceId}>
+                      {out.label}
+                      {out.channelCount ? ` (${out.channelCount} ch)` : ''}
+                      {isPreferredAudioOutput(out.label) ? ' ★' : ''}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void clock.refreshAudioOutputs()}
+                  className={styles.closeBtn}
+                >
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            {clock.multiChannelAudio && (
+              <div className={styles.routingGrid}>
+                {/* Drumless / Backing Audio */}
+                <div className={styles.routingCard}>
+                  <div className={styles.labelGroup}>
+                    <span className={styles.label}>Drumless audio</span>
+                    <span className={styles.hint}>
+                      Backing track / stems (recommended: Playback 1–2)
+                    </span>
+                  </div>
+                  <div className={styles.kitRow}>
+                    {canUseStereoPairs && (
+                      <div
+                        className={styles.segmented}
+                        role="group"
+                        aria-label="Drumless audio channel mode"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={currentBackingAssignment.mode === 'stereo'}
+                          onClick={() =>
+                            void clock.setBackingChannelAssignment(clock.sinkId, {
+                              mode: 'stereo',
+                              left: 0,
+                              right: 1,
+                            })
+                          }
+                          className={`${styles.segBtn} ${
+                            currentBackingAssignment.mode === 'stereo' ? styles.segBtnActive : ''
+                          }`}
+                        >
+                          Stereo pair
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={currentBackingAssignment.mode === 'mono'}
+                          onClick={() =>
+                            void clock.setBackingChannelAssignment(clock.sinkId, {
+                              mode: 'mono',
+                              channel:
+                                currentBackingAssignment.mode === 'stereo'
+                                  ? currentBackingAssignment.left
+                                  : currentBackingAssignment.channel,
+                            })
+                          }
+                          className={`${styles.segBtn} ${
+                            currentBackingAssignment.mode === 'mono' ? styles.segBtnActive : ''
+                          }`}
+                        >
+                          Mono
+                        </button>
+                      </div>
+                    )}
+
+                    <select
+                      aria-label="Drumless audio output channel"
+                      value={
+                        currentBackingAssignment.mode === 'stereo' && canUseStereoPairs
+                          ? Math.min(
+                              stereoPairCount - 1,
+                              Math.floor(currentBackingAssignment.left / 2),
+                            )
+                          : Math.min(
+                              activeDeviceChannels - 1,
+                              currentBackingAssignment.mode === 'mono'
+                                ? currentBackingAssignment.channel
+                                : currentBackingAssignment.left,
+                            )
+                      }
+                      onChange={(e) => {
+                        const idx = Number(e.target.value);
+                        if (currentBackingAssignment.mode === 'stereo' && canUseStereoPairs) {
+                          void clock.setBackingChannelAssignment(clock.sinkId, {
+                            mode: 'stereo',
+                            left: idx * 2,
+                            right: idx * 2 + 1,
+                          });
+                        } else {
+                          void clock.setBackingChannelAssignment(clock.sinkId, {
+                            mode: 'mono',
+                            channel: idx,
+                          });
+                        }
+                      }}
+                      className={styles.select}
+                    >
+                      {currentBackingAssignment.mode === 'stereo' && canUseStereoPairs
+                        ? Array.from({ length: stereoPairCount }, (_, i) => (
+                            <option key={`bk-st-${i}`} value={i}>
+                              {formatStereoLabel(i)}
+                            </option>
+                          ))
+                        : Array.from({ length: activeDeviceChannels }, (_, i) => (
+                            <option key={`bk-mo-${i}`} value={i}>
+                              {formatMonoLabel(i)}
+                            </option>
+                          ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => void clock.playTestTone('backingTrack')}
+                      disabled={Boolean(clock.testTonePlaying)}
+                      className={styles.syncBtn}
+                    >
+                      {clock.testTonePlaying ? 'Playing…' : 'Test Tone'}
+                    </button>
+                  </div>
+                  {clock.backingRoutingFallbackReason && (
+                    <div className={`${styles.syncBanner} ${styles.syncBannerInfo}`}>
+                      {clock.backingRoutingFallbackReason}
+                    </div>
+                  )}
+                </div>
+
+                {/* Click */}
+                <div className={styles.routingCard}>
+                  <div className={styles.labelGroup}>
+                    <span className={styles.label}>Click</span>
+                    <span className={styles.hint}>
+                      Metronome click (recommended: Playback 3–4 or mono Ch 3)
+                    </span>
+                  </div>
+                  <div className={styles.kitRow}>
+                    {canUseStereoPairs && (
+                      <div
+                        className={styles.segmented}
+                        role="group"
+                        aria-label="Click channel mode"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={currentAssignment.mode === 'stereo'}
+                          onClick={() =>
+                            void clock.setClickChannelAssignment(clock.sinkId, {
+                              mode: 'stereo',
+                              left: activeDeviceChannels >= 4 ? 2 : 0,
+                              right: activeDeviceChannels >= 4 ? 3 : 1,
+                            })
+                          }
+                          className={`${styles.segBtn} ${
+                            currentAssignment.mode === 'stereo' ? styles.segBtnActive : ''
+                          }`}
+                        >
+                          Stereo pair
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={currentAssignment.mode === 'mono'}
+                          onClick={() =>
+                            void clock.setClickChannelAssignment(clock.sinkId, {
+                              mode: 'mono',
+                              channel:
+                                currentAssignment.mode === 'stereo'
+                                  ? currentAssignment.left
+                                  : currentAssignment.channel,
+                            })
+                          }
+                          className={`${styles.segBtn} ${
+                            currentAssignment.mode === 'mono' ? styles.segBtnActive : ''
+                          }`}
+                        >
+                          Mono
+                        </button>
+                      </div>
+                    )}
+
+                    <select
+                      aria-label="Click output channel"
+                      value={
+                        currentAssignment.mode === 'stereo' && canUseStereoPairs
+                          ? Math.min(stereoPairCount - 1, Math.floor(currentAssignment.left / 2))
+                          : Math.min(
+                              activeDeviceChannels - 1,
+                              currentAssignment.mode === 'mono'
+                                ? currentAssignment.channel
+                                : currentAssignment.left,
+                            )
+                      }
+                      onChange={(e) => {
+                        const idx = Number(e.target.value);
+                        if (currentAssignment.mode === 'stereo' && canUseStereoPairs) {
+                          void clock.setClickChannelAssignment(clock.sinkId, {
+                            mode: 'stereo',
+                            left: idx * 2,
+                            right: idx * 2 + 1,
+                          });
+                        } else {
+                          void clock.setClickChannelAssignment(clock.sinkId, {
+                            mode: 'mono',
+                            channel: idx,
+                          });
+                        }
+                      }}
+                      className={styles.select}
+                    >
+                      {currentAssignment.mode === 'stereo' && canUseStereoPairs
+                        ? Array.from({ length: stereoPairCount }, (_, i) => (
+                            <option key={`st-${i}`} value={i}>
+                              {formatStereoLabel(i)}
+                            </option>
+                          ))
+                        : Array.from({ length: activeDeviceChannels }, (_, i) => (
+                            <option key={`mo-${i}`} value={i}>
+                              {formatMonoLabel(i)}
+                            </option>
+                          ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => void clock.playTestTone('click')}
+                      disabled={Boolean(clock.testTonePlaying)}
+                      className={styles.syncBtn}
+                    >
+                      {clock.testTonePlaying ? 'Playing…' : 'Test Tone'}
+                    </button>
+                  </div>
+                  {clock.audioRoutingFallbackReason && (
+                    <div className={`${styles.syncBanner} ${styles.syncBannerInfo}`}>
+                      {clock.audioRoutingFallbackReason}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {clock.multiChannelAudio && busesOverlap && (
+              <div className={`${styles.syncBanner} ${styles.syncBannerInfo}`}>
+                Drumless audio and Click share physical channels — assign Click to a separate output
+                (e.g. Playback 3–4) to keep it out of room monitors.
+              </div>
+            )}
+            {clock.sinkError && (
+              <div className={`${styles.syncBanner} ${styles.syncBannerError}`}>
+                {clock.sinkError}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Section 3: Drum Kit */}
         <div className={`${styles.section} ${styles.sectionFull}`}>

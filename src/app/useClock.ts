@@ -7,6 +7,7 @@ import {
   clampBpm,
   clampPlaybackRate,
   type AudioOutputDeviceInfo,
+  type AudioTestToneBus,
   type BackingTrackClock,
   type BackingTrackLoopRange,
   type BackingTrackStemMix,
@@ -114,7 +115,11 @@ export interface ClockControllerState extends ClockState {
     deviceId: string,
     assignment: ClickChannelAssignment,
   ) => Promise<void>;
-  readonly playTestTone: () => Promise<void>;
+  readonly setBackingChannelAssignment: (
+    deviceId: string,
+    assignment: ClickChannelAssignment,
+  ) => Promise<void>;
+  readonly playTestTone: (bus?: AudioTestToneBus) => Promise<void>;
   readonly refreshAudioOutputs: () => Promise<void>;
   readonly loadBackingTrack: (track: ActiveBackingTrack) => Promise<void>;
   readonly unloadBackingTrack: () => void;
@@ -163,6 +168,9 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
   const [clickChannelMappings, setClickChannelMappings] = useState<
     Readonly<Record<string, ClickChannelAssignment>>
   >(initialPrefs.clickChannelMappings ?? {});
+  const [backingChannelMappings, setBackingChannelMappings] = useState<
+    Readonly<Record<string, ClickChannelAssignment>>
+  >(initialPrefs.backingChannelMappings ?? {});
 
   const [activeTrack, setActiveTrack] = useState<ActiveBackingTrack | null>(null);
   const [backingLoadProgress, setBackingLoadProgress] = useState<BackingLoadProgressState | null>(
@@ -201,6 +209,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     sinkId: initialPrefs.sinkId,
     midiOutputId: initialPrefs.midiOutputId,
     clickChannelMappings: initialPrefs.clickChannelMappings ?? {},
+    backingChannelMappings: initialPrefs.backingChannelMappings ?? {},
   });
 
   const clockRef = useRef<ClockSource | null>(null);
@@ -245,6 +254,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
         manualOffsetMs: s.manualOffsetMs,
         sinkId: s.sinkId,
         clickChannelMappings: s.clickChannelMappings,
+        backingChannelMappings: s.backingChannelMappings,
       }) as BackingClockAdapter;
       backing.setPlaybackRate(playbackRateRef.current);
       backing.setStemMix(stemMixRef.current);
@@ -349,6 +359,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
         manualOffsetMs: s.manualOffsetMs,
         sinkId: s.sinkId,
         clickChannelMappings: s.clickChannelMappings,
+        backingChannelMappings: s.backingChannelMappings,
       });
     }
 
@@ -377,6 +388,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
 
   useEffect(() => {
     const hasMappings = Object.keys(clickChannelMappings).length > 0;
+    const hasBackingMappings = Object.keys(backingChannelMappings).length > 0;
     platform.settings.saveClockPreferences({
       schemaVersion: 1,
       clockMode: persistedClockMode,
@@ -390,6 +402,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
       manualOffsetMs: state.manualOffsetMs,
       sinkId: state.sinkId,
       ...(hasMappings ? { clickChannelMappings } : {}),
+      ...(hasBackingMappings ? { backingChannelMappings } : {}),
     });
   }, [
     platform.settings,
@@ -404,6 +417,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     state.manualOffsetMs,
     state.sinkId,
     clickChannelMappings,
+    backingChannelMappings,
   ]);
 
   const refreshAudioOutputs = useCallback(async () => {
@@ -740,14 +754,34 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     [],
   );
 
-  const playTestTone = useCallback(async () => {
+  const setBackingChannelAssignment = useCallback(
+    async (deviceId: string, assignment: ClickChannelAssignment) => {
+      const key = deviceId === '' ? 'default' : deviceId;
+      const nextMappings = { ...settingsRef.current.backingChannelMappings, [key]: assignment };
+      settingsRef.current.backingChannelMappings = nextMappings;
+      setBackingChannelMappings(nextMappings);
+      const clock = clockRef.current;
+      if (!clock?.setBackingChannelAssignment) {
+        return;
+      }
+      setSinkError(null);
+      try {
+        await clock.setBackingChannelAssignment(deviceId, assignment);
+      } catch (err) {
+        setSinkError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [],
+  );
+
+  const playTestTone = useCallback(async (bus: AudioTestToneBus = 'click') => {
     const clock = clockRef.current;
     if (!clock?.playTestTone) {
       return;
     }
     setSinkError(null);
     try {
-      await clock.playTestTone();
+      await clock.playTestTone(bus);
     } catch (err) {
       setSinkError(err instanceof Error ? err.message : String(err));
     }
@@ -830,6 +864,7 @@ export function useClock(options?: UseClockOptions): ClockControllerState {
     setManualOffsetMs,
     setSinkId,
     setClickChannelAssignment,
+    setBackingChannelAssignment,
     playTestTone,
     refreshAudioOutputs,
     loadBackingTrack,

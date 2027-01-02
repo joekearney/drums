@@ -327,6 +327,28 @@ describe('tauriPlatform (M1 mock IPC)', () => {
             fallbackReason: null,
           };
         }
+        if (cmd === 'audio_get_backing_routing') {
+          return {
+            requestedDeviceId: 'scarlett-16i16',
+            resolvedDeviceId: 'scarlett-16i16',
+            resolvedDeviceName: 'Scarlett 16i16 4th Gen',
+            resolvedChannelCount: 16,
+            requestedAssignment: { mode: 'stereo', left: 0, right: 1 },
+            resolvedAssignment: { mode: 'stereo', left: 0, right: 1 },
+            fallbackReason: null,
+          };
+        }
+        if (cmd === 'audio_set_backing_assignment') {
+          return {
+            requestedDeviceId: 'scarlett-16i16',
+            resolvedDeviceId: 'scarlett-16i16',
+            resolvedDeviceName: 'Scarlett 16i16 4th Gen',
+            resolvedChannelCount: 16,
+            requestedAssignment: args?.assignment,
+            resolvedAssignment: args?.assignment,
+            fallbackReason: null,
+          };
+        }
         if (cmd === 'engine_ping') return 500;
         return undefined;
       },
@@ -348,6 +370,23 @@ describe('tauriPlatform (M1 mock IPC)', () => {
     await clock.setClickChannelAssignment?.('scarlett-16i16', { mode: 'mono', channel: 2 });
     expect(clock.getState().resolvedClickChannelAssignment).toEqual({ mode: 'mono', channel: 2 });
     expect(clock.getState().resolvedAudioDeviceChannelCount).toBe(16);
+
+    await clock.setBackingChannelAssignment?.('scarlett-16i16', {
+      mode: 'stereo',
+      left: 0,
+      right: 1,
+    });
+    expect(clock.getState().resolvedBackingChannelAssignment).toEqual({
+      mode: 'stereo',
+      left: 0,
+      right: 1,
+    });
+
+    await clock.playTestTone?.('backingTrack');
+    const backingToneCall = mock.calls.find(
+      (c) => c.cmd === 'audio_play_test_tone' && c.args?.bus === 'backingTrack',
+    );
+    expect(backingToneCall).toBeDefined();
 
     // Hotplug disconnect fallback event propagates to clock state.
     mock.emitChannel<NativeClockIpcEvent>('clock_subscribe', {

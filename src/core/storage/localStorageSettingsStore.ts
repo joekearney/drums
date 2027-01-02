@@ -195,6 +195,7 @@ export class LocalStorageSettingsStore implements SettingsStore {
       return DEFAULT_CLOCK_PREFERENCES;
     }
     const clickChannelMappings = parseClickChannelMappings(obj.clickChannelMappings);
+    const backingChannelMappings = parseClickChannelMappings(obj.backingChannelMappings);
     return {
       schemaVersion: 1,
       clockMode: isValidClockMode(obj.clockMode)
@@ -226,6 +227,7 @@ export class LocalStorageSettingsStore implements SettingsStore {
           : DEFAULT_CLOCK_PREFERENCES.manualOffsetMs,
       sinkId: typeof obj.sinkId === 'string' ? obj.sinkId : DEFAULT_CLOCK_PREFERENCES.sinkId,
       ...(clickChannelMappings ? { clickChannelMappings } : {}),
+      ...(backingChannelMappings ? { backingChannelMappings } : {}),
     };
   }
 
