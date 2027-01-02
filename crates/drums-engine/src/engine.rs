@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -6,6 +7,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::backing_audio::{
+    decode_audio_file, render_backing_stereo_block, BackingClickStyle, BackingLoopRange,
+    BackingStemMix, BackingStems,
+};
+use crate::beat_map::{clamp_playback_rate, BeatMapTimeline, BeatMapV1Dto};
 use crate::click_synth::ClickSynthState;
 use crate::macos::{
     list_audio_devices, mach_absolute_time, mach_timebase_info, wake_lock_acquire,
@@ -14,8 +20,8 @@ use crate::macos::{
 };
 use crate::midi_framing::MidiStreamFramer;
 use crate::router::{
-    mix_mono_to_channels, AudioBusId, AudioBusRouter, AudioOutputDevice, BusRouteResolution,
-    ChannelAssignment,
+    mix_mono_to_channels, mix_stereo_to_channels, AudioBusId, AudioBusRouter, AudioOutputDevice,
+    BusRouteResolution, ChannelAssignment,
 };
 use crate::spsc::SpscQueue;
 use crate::timebase::MachTimebase;
@@ -101,6 +107,41 @@ pub struct AudioOutputsChangedDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackingLoadRequest {
+    pub beat_map_json: String,
+    pub original_path: Option<String>,
+    pub no_drums_path: Option<String>,
+    pub drums_path: Option<String>,
+    pub playback_rate: Option<f64>,
+    pub stem_mix: Option<BackingStemMix>,
+    pub click_style: Option<BackingClickStyle>,
+    pub start_track_sec: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackingLoadResult {
+    pub duration_sec: f64,
+    pub beat_count: usize,
+    pub has_original: bool,
+    pub has_no_drums: bool,
+    pub has_drums: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackingStartResult {
+    pub start_engine_ms: f64,
+    pub start_track_sec: f64,
+    pub playback_rate: f64,
+    pub sample_rate: f64,
+    pub hardware_latency_ms: f64,
+    pub backing_routing: BusRouteResolution,
+    pub click_routing: BusRouteResolution,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ClockIpcEvent {
     #[serde(rename_all = "camelCase")]
@@ -125,6 +166,21 @@ pub enum ClockIpcEvent {
         accent: BeatAccent,
         bpm: f64,
         audible_engine_ms: f64,
+    },
+    #[serde(rename_all = "camelCase")]
+    BackingStarted {
+        start_engine_ms: f64,
+        start_track_sec: f64,
+        playback_rate: f64,
+        sample_rate: f64,
+        hardware_latency_ms: f64,
+    },
+    #[serde(rename_all = "camelCase")]
+    BackingPosition {
+        track_time_sec: f64,
+        beat_position: f64,
+        bpm: f64,
+        engine_ms: f64,
     },
     #[serde(rename_all = "camelCase")]
     RoutingChanged { routing: BusRouteResolution },
@@ -153,10 +209,30 @@ enum RtCommand {
     SetMuted(bool),
     SetManualOffsetMs(f64),
     SetAssignment(ChannelAssignment),
+    SetBackingAssignment(ChannelAssignment),
+    BackingLoad {
+        timeline: Box<BeatMapTimeline>,
+        stems: BackingStems,
+        mix: BackingStemMix,
+        click_style: BackingClickStyle,
+        start_track_sec: f64,
+    },
+    BackingUnload,
+    BackingStart {
+        start_engine_ms: f64,
+        start_track_sec: f64,
+        backing_assignment: ChannelAssignment,
+        click_assignment: ChannelAssignment,
+    },
+    BackingStop,
+    BackingSeek(f64),
+    BackingSetLoop(Option<BackingLoopRange>),
+    BackingSetRate(f64),
+    BackingSetStemMix(BackingStemMix),
+    BackingSetClickStyle(BackingClickStyle),
     TriggerTestTone,
 }
 
-#[derive(Debug, Clone, Copy)]
 enum RtEvent {
     Started {
         start_engine_ms: f64,
@@ -179,6 +255,23 @@ enum RtEvent {
         accent: BeatAccent,
         bpm: f64,
         audible_engine_ms: f64,
+    },
+    BackingStarted {
+        start_engine_ms: f64,
+        start_track_sec: f64,
+        playback_rate: f64,
+        sample_rate: f64,
+        hardware_latency_ms: f64,
+    },
+    BackingPosition {
+        track_time_sec: f64,
+        beat_position: f64,
+        bpm: f64,
+        engine_ms: f64,
+    },
+    BackingResourcesDropped {
+        _stems: BackingStems,
+        _timeline: Option<Box<BeatMapTimeline>>,
     },
     TestToneFinished,
 }
@@ -207,6 +300,20 @@ struct RtRenderState {
     next_sub_index: u8,
     next_note_engine_ms: f64,
     mono_scratch: Vec<f32>,
+    backing_left: Vec<f32>,
+    backing_right: Vec<f32>,
+    backing_assignment: ChannelAssignment,
+    backing_timeline: Option<Box<BeatMapTimeline>>,
+    backing_stems: BackingStems,
+    backing_mix: BackingStemMix,
+    backing_click_style: BackingClickStyle,
+    backing_loop: Option<BackingLoopRange>,
+    backing_running: bool,
+    backing_pending_start: bool,
+    backing_planned_start_engine_ms: f64,
+    backing_track_time_sec: f64,
+    backing_next_beat_idx: i64,
+    backing_last_pos_emit_ms: f64,
     was_test_tone_active: bool,
 }
 
@@ -231,6 +338,20 @@ impl RtRenderState {
             next_sub_index: 0,
             next_note_engine_ms: 0.0,
             mono_scratch: vec![0.0_f32; MAX_MONO_BLOCK_FRAMES],
+            backing_left: vec![0.0_f32; MAX_MONO_BLOCK_FRAMES],
+            backing_right: vec![0.0_f32; MAX_MONO_BLOCK_FRAMES],
+            backing_assignment: ChannelAssignment::Stereo { left: 0, right: 1 },
+            backing_timeline: None,
+            backing_stems: BackingStems::default(),
+            backing_mix: BackingStemMix::default(),
+            backing_click_style: BackingClickStyle::default(),
+            backing_loop: None,
+            backing_running: false,
+            backing_pending_start: false,
+            backing_planned_start_engine_ms: 0.0,
+            backing_track_time_sec: 0.0,
+            backing_next_beat_idx: 0,
+            backing_last_pos_emit_ms: 0.0,
             was_test_tone_active: false,
         }
     }
@@ -323,6 +444,80 @@ impl RtRenderState {
                 RtCommand::SetAssignment(assignment) => {
                     self.assignment = assignment;
                 }
+                RtCommand::SetBackingAssignment(assignment) => {
+                    self.backing_assignment = assignment;
+                }
+                RtCommand::BackingLoad {
+                    timeline,
+                    stems,
+                    mix,
+                    click_style,
+                    start_track_sec,
+                } => {
+                    let old_stems = std::mem::replace(&mut self.backing_stems, stems);
+                    let old_tl = self.backing_timeline.replace(timeline);
+                    let _ = queues.evt_rx.push(RtEvent::BackingResourcesDropped {
+                        _stems: old_stems,
+                        _timeline: old_tl,
+                    });
+                    self.backing_mix = mix.clamped();
+                    self.backing_click_style = click_style;
+                    self.backing_track_time_sec = start_track_sec;
+                    self.backing_running = false;
+                    self.backing_pending_start = false;
+                }
+                RtCommand::BackingUnload => {
+                    self.backing_running = false;
+                    self.backing_pending_start = false;
+                    let old_stems = std::mem::take(&mut self.backing_stems);
+                    let old_tl = self.backing_timeline.take();
+                    let _ = queues.evt_rx.push(RtEvent::BackingResourcesDropped {
+                        _stems: old_stems,
+                        _timeline: old_tl,
+                    });
+                }
+                RtCommand::BackingStart {
+                    start_engine_ms,
+                    start_track_sec,
+                    backing_assignment,
+                    click_assignment,
+                } => {
+                    self.running = false;
+                    self.pending_start = false;
+                    self.backing_assignment = backing_assignment;
+                    self.assignment = click_assignment;
+                    self.backing_planned_start_engine_ms = start_engine_ms;
+                    self.backing_track_time_sec = start_track_sec;
+                    self.backing_pending_start = true;
+                    self.backing_running = false;
+                }
+                RtCommand::BackingStop => {
+                    self.backing_pending_start = false;
+                    if self.backing_running {
+                        self.backing_running = false;
+                        let _ = queues.evt_rx.push(RtEvent::Stopped);
+                    }
+                }
+                RtCommand::BackingSeek(track_time_sec) => {
+                    self.backing_track_time_sec = track_time_sec;
+                    if let Some(tl) = &self.backing_timeline {
+                        self.backing_next_beat_idx = tl.beat_at_time_sec(track_time_sec).ceil() as i64;
+                    }
+                }
+                RtCommand::BackingSetLoop(loop_range) => {
+                    self.backing_loop = loop_range;
+                }
+                RtCommand::BackingSetRate(rate) => {
+                    if let Some(tl) = &mut self.backing_timeline {
+                        tl.set_playback_rate(rate);
+                    }
+                }
+                RtCommand::BackingSetStemMix(mix) => {
+                    self.backing_mix = mix.clamped();
+                }
+                RtCommand::BackingSetClickStyle(style) => {
+                    self.backing_click_style = style;
+                }
                 RtCommand::TriggerTestTone => {
                     self.synth.trigger_test_tone(sample_rate);
                     self.was_test_tone_active = true;
@@ -397,7 +592,146 @@ impl RtRenderState {
             }
         }
 
+        if self.backing_pending_start {
+            self.backing_pending_start = false;
+            if let Some(tl) = &self.backing_timeline {
+                let start_engine_ms = if self.backing_planned_start_engine_ms >= buf_start_engine_ms {
+                    self.backing_planned_start_engine_ms
+                } else {
+                    buf_start_engine_ms + REBASE_LEAD_MS
+                };
+                self.backing_next_beat_idx =
+                    tl.beat_at_time_sec(self.backing_track_time_sec).ceil() as i64;
+                self.backing_last_pos_emit_ms = buf_start_engine_ms - 100.0;
+                self.backing_running = true;
+                let _ = queues.evt_rx.push(RtEvent::BackingStarted {
+                    start_engine_ms,
+                    start_track_sec: self.backing_track_time_sec,
+                    playback_rate: tl.playback_rate(),
+                    sample_rate,
+                    hardware_latency_ms,
+                });
+            }
+        }
+
         let render_len = frames.min(self.mono_scratch.len());
+        if self.backing_running {
+            let block_start_track_sec = self.backing_track_time_sec;
+            let rate = self
+                .backing_timeline
+                .as_ref()
+                .map(|tl| tl.playback_rate())
+                .unwrap_or(1.0);
+            let block_end_track_sec =
+                block_start_track_sec + (render_len as f64 / sample_rate) * rate;
+
+            if let Some(tl) = &self.backing_timeline {
+                let mut guard = 0;
+                while guard < 16 {
+                    let b_idx = self.backing_next_beat_idx;
+                    let b_track_sec = tl.time_sec_for_beat(b_idx as f64);
+                    if b_track_sec >= block_end_track_sec {
+                        break;
+                    }
+                    guard += 1;
+                    if b_track_sec >= block_start_track_sec - 0.005 {
+                        let rel_sec = (b_track_sec - block_start_track_sec).max(0.0) / rate;
+                        let delay_frames = ((rel_sec * sample_rate).round() as usize)
+                            .min(render_len.saturating_sub(1));
+                        let accent = tl.accent_for_beat_index(b_idx, 0);
+                        let in_silence = self.backing_click_style.mute_in_flagged_silence
+                            && tl.is_in_flagged_silence(b_track_sec);
+                        let eff_vol =
+                            (self.backing_click_style.volume * self.backing_mix.click as f64)
+                                .clamp(0.0, 1.0);
+                        if !in_silence {
+                            self.synth.trigger_click(
+                                accent,
+                                self.backing_click_style.accent_downbeat,
+                                eff_vol,
+                                self.backing_click_style.muted,
+                                sample_rate,
+                                delay_frames,
+                            );
+                        }
+                        let bar_idx = tl.bar_index_for_beat(b_idx as f64).max(0) as u64;
+                        let bib = tl.beat_in_bar(b_idx as f64).max(1) as u8;
+                        let _ = queues.evt_rx.push(RtEvent::Beat {
+                            beat_index: b_idx.max(0) as u64,
+                            bar_index: bar_idx,
+                            beat_in_bar: bib,
+                            subdivision_index: 0,
+                            subdivision: 1,
+                            accent,
+                            bpm: tl.bpm_at_beat(b_idx as f64),
+                            audible_engine_ms: buf_start_engine_ms
+                                + rel_sec * 1000.0
+                                + self.manual_offset_ms,
+                        });
+                    }
+                    self.backing_next_beat_idx += 1;
+                }
+            }
+
+            let prev_t = self.backing_track_time_sec;
+            render_backing_stereo_block(
+                &self.backing_stems,
+                &self.backing_mix,
+                self.backing_loop,
+                &mut self.backing_track_time_sec,
+                rate,
+                sample_rate,
+                &mut self.backing_left[..render_len],
+                &mut self.backing_right[..render_len],
+            );
+
+            // Reset beat cursor if loop wrapped backwards.
+            if self.backing_track_time_sec < prev_t {
+                if let Some(tl) = &self.backing_timeline {
+                    self.backing_next_beat_idx =
+                        tl.beat_at_time_sec(self.backing_track_time_sec).ceil() as i64;
+                }
+            }
+
+            if buf_start_engine_ms - self.backing_last_pos_emit_ms >= 30.0 {
+                self.backing_last_pos_emit_ms = buf_start_engine_ms;
+                if let Some(tl) = &self.backing_timeline {
+                    let bp = tl.beat_at_time_sec(self.backing_track_time_sec);
+                    let _ = queues.evt_rx.push(RtEvent::BackingPosition {
+                        track_time_sec: self.backing_track_time_sec,
+                        beat_position: bp,
+                        bpm: tl.bpm_at_beat(bp),
+                        engine_ms: buf_start_engine_ms,
+                    });
+                }
+            }
+
+            // Route backing stereo bus strictly onto its assigned physical channels (default Playback 1-2).
+            mix_stereo_to_channels(
+                &self.backing_left[..render_len],
+                &self.backing_right[..render_len],
+                self.backing_assignment,
+                |target_ch, frame_idx, sample| {
+                    let mut ch_cursor = 0usize;
+                    for buf in buffers.iter_mut() {
+                        let nc = buf.num_channels as usize;
+                        if target_ch >= ch_cursor && target_ch < ch_cursor + nc {
+                            let local_ch = target_ch - ch_cursor;
+                            let idx = frame_idx * nc + local_ch;
+                            let total = (buf.num_frames as usize) * nc;
+                            if idx < total && !buf.data.is_null() {
+                                unsafe {
+                                    *buf.data.add(idx) += sample;
+                                }
+                            }
+                            break;
+                        }
+                        ch_cursor += nc;
+                    }
+                },
+            );
+        }
+
         let mono_slice = &mut self.mono_scratch[..render_len];
         self.synth.render_mono(mono_slice, sample_rate);
 
@@ -498,6 +832,9 @@ struct AudioState {
     _device_listener: Option<NativeAudioDeviceListener>,
     devices_listener: Option<Arc<dyn Fn(AudioOutputsChangedDto) + Send + Sync>>,
     clock_listener: Option<Arc<dyn Fn(ClockIpcEvent) + Send + Sync>>,
+    backing_staged: Option<(Box<BeatMapTimeline>, BackingStems, BackingStemMix, BackingClickStyle, f64)>,
+    backing_loop: Option<BackingLoopRange>,
+    backing_running: bool,
     control: ClockControlState,
 }
 
@@ -511,6 +848,9 @@ impl AudioState {
             _device_listener: None,
             devices_listener: None,
             clock_listener: None,
+            backing_staged: None,
+            backing_loop: None,
+            backing_running: false,
             control: ClockControlState::default(),
         }
     }
@@ -657,6 +997,41 @@ impl DrumsEngine {
                                     }
                                     events_to_emit
                                         .push(ClockIpcEvent::TestToneState { playing: false });
+                                }
+                                RtEvent::BackingStarted {
+                                    start_engine_ms,
+                                    start_track_sec,
+                                    playback_rate,
+                                    sample_rate,
+                                    hardware_latency_ms,
+                                } => {
+                                    a.control.sample_rate = Some(sample_rate);
+                                    a.control.hardware_latency_ms = hardware_latency_ms;
+                                    events_to_emit.push(ClockIpcEvent::BackingStarted {
+                                        start_engine_ms,
+                                        start_track_sec,
+                                        playback_rate,
+                                        sample_rate,
+                                        hardware_latency_ms,
+                                    });
+                                }
+                                RtEvent::BackingPosition {
+                                    track_time_sec,
+                                    beat_position,
+                                    bpm,
+                                    engine_ms,
+                                } => {
+                                    events_to_emit.push(ClockIpcEvent::BackingPosition {
+                                        track_time_sec,
+                                        beat_position,
+                                        bpm,
+                                        engine_ms,
+                                    });
+                                }
+                                RtEvent::BackingResourcesDropped { _stems, _timeline } => {
+                                    // Deallocated safely on this non-RT dispatcher thread.
+                                    drop(_stems);
+                                    drop(_timeline);
                                 }
                             }
                         }
@@ -1114,6 +1489,225 @@ impl DrumsEngine {
         }
     }
 
+    pub fn audio_set_backing_assignment(
+        &self,
+        device_id: String,
+        assignment: ChannelAssignment,
+    ) -> Result<BusRouteResolution, String> {
+        let devices = list_audio_devices();
+        let mut a = self.audio.lock().map_err(|_| "Audio lock poisoned".to_string())?;
+        a.devices = devices;
+        a.router
+            .set_bus_assignment(AudioBusId::BackingTrack, device_id, assignment);
+        let routing = a.router.resolve(AudioBusId::BackingTrack, &a.devices);
+        if let Some(queues) = &a.queues {
+            let _ = queues
+                .cmd_tx
+                .push(RtCommand::SetBackingAssignment(routing.resolved_assignment));
+        }
+        Ok(routing)
+    }
+
+    pub fn backing_load(&self, req: BackingLoadRequest) -> Result<BackingLoadResult, String> {
+        let dto: BeatMapV1Dto = serde_json::from_str(&req.beat_map_json)
+            .map_err(|e| format!("Invalid BeatMapV1 JSON: {e}"))?;
+        let rate = clamp_playback_rate(req.playback_rate.unwrap_or(1.0));
+        let timeline = BeatMapTimeline::from_dto(&dto, rate)?;
+
+        let original = match req.original_path.as_deref().filter(|s| !s.is_empty()) {
+            Some(p) => Some(decode_audio_file(&PathBuf::from(p))?),
+            None => None,
+        };
+        let no_drums = match req.no_drums_path.as_deref().filter(|s| !s.is_empty()) {
+            Some(p) => Some(decode_audio_file(&PathBuf::from(p))?),
+            None => None,
+        };
+        let drums = match req.drums_path.as_deref().filter(|s| !s.is_empty()) {
+            Some(p) => Some(decode_audio_file(&PathBuf::from(p))?),
+            None => None,
+        };
+
+        let result = BackingLoadResult {
+            duration_sec: timeline.duration_sec(),
+            beat_count: timeline.beat_count(),
+            has_original: original.is_some(),
+            has_no_drums: no_drums.is_some(),
+            has_drums: drums.is_some(),
+        };
+        let stems = BackingStems {
+            original,
+            no_drums,
+            drums,
+        };
+        let mix = req.stem_mix.unwrap_or_default().clamped();
+        let click_style = req.click_style.unwrap_or_default();
+        let start_track_sec = req.start_track_sec.unwrap_or(0.0);
+
+        let mut a = self.audio.lock().map_err(|_| "Audio lock poisoned".to_string())?;
+        if let Some(queues) = &a.queues {
+            let _ = queues.cmd_tx.push(RtCommand::BackingLoad {
+                timeline: Box::new(timeline.clone()),
+                stems: stems.clone(),
+                mix,
+                click_style,
+                start_track_sec,
+            });
+        }
+        a.backing_staged = Some((Box::new(timeline), stems, mix, click_style, start_track_sec));
+        Ok(result)
+    }
+
+    pub fn backing_unload(&self) {
+        if let Ok(mut a) = self.audio.lock() {
+            a.backing_running = false;
+            a.backing_staged = None;
+            a.backing_loop = None;
+            if let Some(queues) = &a.queues {
+                let _ = queues.cmd_tx.push(RtCommand::BackingUnload);
+            }
+        }
+    }
+
+    pub fn backing_start(&self) -> Result<BackingStartResult, String> {
+        let devices = list_audio_devices();
+        let (backing_routing, click_routing, staged, loop_range) = {
+            let mut a = self.audio.lock().map_err(|_| "Audio lock poisoned".to_string())?;
+            a.devices = devices;
+            let backing_routing = a.router.resolve(AudioBusId::BackingTrack, &a.devices);
+            let click_routing = a.router.resolve(AudioBusId::Click, &a.devices);
+            let staged = a
+                .backing_staged
+                .clone()
+                .ok_or_else(|| "No backing track loaded.".to_string())?;
+            (backing_routing, click_routing, staged, a.backing_loop)
+        };
+
+        if backing_routing.resolved_device_id.is_empty() {
+            return Err("No CoreAudio output device available.".to_string());
+        }
+
+        let (stream, queues) = open_audio_stream(
+            &backing_routing.resolved_device_id,
+            self.timebase,
+            click_routing.resolved_assignment,
+        )?;
+        let sample_rate = stream.sample_rate;
+        let hardware_latency_ms = stream.hardware_latency_ms;
+        let start_engine_ms = self.timebase.now_engine_ms() + START_LEAD_MS;
+        let playback_rate = staged.0.playback_rate();
+        let start_track_sec = staged.4;
+
+        let _ = queues.cmd_tx.push(RtCommand::BackingLoad {
+            timeline: staged.0,
+            stems: staged.1,
+            mix: staged.2,
+            click_style: staged.3,
+            start_track_sec,
+        });
+        let _ = queues.cmd_tx.push(RtCommand::BackingSetLoop(loop_range));
+        let _ = queues.cmd_tx.push(RtCommand::BackingStart {
+            start_engine_ms,
+            start_track_sec,
+            backing_assignment: backing_routing.resolved_assignment,
+            click_assignment: click_routing.resolved_assignment,
+        });
+
+        let old_stream = {
+            let mut a = self.audio.lock().map_err(|_| "Audio lock poisoned".to_string())?;
+            a.backing_running = true;
+            a.control.is_running = true;
+            a.control.sample_rate = Some(sample_rate);
+            a.control.hardware_latency_ms = hardware_latency_ms;
+            a.control.timeline_start_engine_ms = Some(start_engine_ms);
+            a.queues = Some(queues);
+            a.stream.replace(stream)
+        };
+        drop(old_stream);
+
+        Ok(BackingStartResult {
+            start_engine_ms,
+            start_track_sec,
+            playback_rate,
+            sample_rate,
+            hardware_latency_ms,
+            backing_routing,
+            click_routing,
+        })
+    }
+
+    pub fn backing_stop(&self) {
+        let (old_stream, emit_cb) = if let Ok(mut a) = self.audio.lock() {
+            if let Some(queues) = &a.queues {
+                let _ = queues.cmd_tx.push(RtCommand::BackingStop);
+            }
+            a.backing_running = false;
+            a.control.is_running = false;
+            a.queues = None;
+            (a.stream.take(), a.clock_listener.clone())
+        } else {
+            (None, None)
+        };
+        drop(old_stream);
+        if let Some(cb) = emit_cb {
+            cb(ClockIpcEvent::Stopped);
+        }
+    }
+
+    pub fn backing_seek(&self, track_time_sec: f64) {
+        if let Ok(mut a) = self.audio.lock() {
+            if let Some(staged) = &mut a.backing_staged {
+                staged.4 = track_time_sec;
+            }
+            if let Some(queues) = &a.queues {
+                let _ = queues.cmd_tx.push(RtCommand::BackingSeek(track_time_sec));
+            }
+        }
+    }
+
+    pub fn backing_set_loop(&self, loop_range: Option<BackingLoopRange>) {
+        if let Ok(mut a) = self.audio.lock() {
+            a.backing_loop = loop_range;
+            if let Some(queues) = &a.queues {
+                let _ = queues.cmd_tx.push(RtCommand::BackingSetLoop(loop_range));
+            }
+        }
+    }
+
+    pub fn backing_set_rate(&self, rate: f64) {
+        let clamped = clamp_playback_rate(rate);
+        if let Ok(mut a) = self.audio.lock() {
+            if let Some(staged) = &mut a.backing_staged {
+                staged.0.set_playback_rate(clamped);
+            }
+            if let Some(queues) = &a.queues {
+                let _ = queues.cmd_tx.push(RtCommand::BackingSetRate(clamped));
+            }
+        }
+    }
+
+    pub fn backing_set_stem_mix(&self, mix: BackingStemMix) {
+        let clamped = mix.clamped();
+        if let Ok(mut a) = self.audio.lock() {
+            if let Some(staged) = &mut a.backing_staged {
+                staged.2 = clamped;
+            }
+            if let Some(queues) = &a.queues {
+                let _ = queues.cmd_tx.push(RtCommand::BackingSetStemMix(clamped));
+            }
+        }
+    }
+
+    pub fn backing_set_click_style(&self, style: BackingClickStyle) {
+        if let Ok(mut a) = self.audio.lock() {
+            if let Some(staged) = &mut a.backing_staged {
+                staged.3 = style;
+            }
+            if let Some(queues) = &a.queues {
+                let _ = queues.cmd_tx.push(RtCommand::BackingSetClickStyle(style));
+            }
+        }
+    }
+
     fn reopen_stream_for_running_clock(&self, routing: &BusRouteResolution) -> Result<(), String> {
         if routing.resolved_device_id.is_empty() {
             return Err("No CoreAudio output device available.".to_string());
@@ -1269,5 +1863,104 @@ fn handle_audio_devices_changed(audio_arc: &Arc<Mutex<AudioState>>, timebase: Ma
     }
     if let Some(cb) = clock_cb {
         cb(ClockIpcEvent::RoutingChanged { routing });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backing_audio::DecodedStem;
+    use crate::beat_map::{
+        BeatMapBeatDto, BeatMapDownbeatInfoDto, BeatMapGridInfoDto, BeatMapV1Dto,
+    };
+
+    #[test]
+    fn rt_render_keeps_backing_and_click_on_disjoint_channels() {
+        let tb = MachTimebase::new(0, 1, 1);
+        let mut rt = RtRenderState::new(tb, ChannelAssignment::Stereo { left: 2, right: 3 });
+        let queues = RtSharedQueues {
+            cmd_tx: SpscQueue::new(),
+            evt_rx: SpscQueue::new(),
+        };
+
+        // Constant 0.5 stereo backing stem at 48 kHz
+        let frames = 48_000usize;
+        let mut stereo = Vec::with_capacity(frames * 2);
+        for _ in 0..frames {
+            stereo.push(0.5_f32);
+            stereo.push(-0.5_f32);
+        }
+        let stem = Arc::new(DecodedStem {
+            sample_rate: 48_000.0,
+            frames,
+            interleaved_stereo: stereo,
+        });
+        let dto = BeatMapV1Dto {
+            schema_version: 1,
+            id: "bm-1".into(),
+            track_id: "trk-1".into(),
+            revision: 1,
+            duration_sec: 1.0,
+            global_offset_ms: 0.0,
+            grid_info: BeatMapGridInfoDto { median_bpm: 120.0 },
+            downbeat_info: BeatMapDownbeatInfoDto { meter: 4 },
+            time_signatures: vec![],
+            beats: vec![
+                BeatMapBeatDto { time_sec: 0.0, confidence: 1.0, is_downbeat: true, bar_index: 0, beat_in_bar: 0 },
+                BeatMapBeatDto { time_sec: 0.5, confidence: 1.0, is_downbeat: false, bar_index: 0, beat_in_bar: 1 },
+            ],
+            flagged_regions: vec![],
+        };
+        let tl = BeatMapTimeline::from_dto(&dto, 1.0).unwrap();
+
+        let _ = queues.cmd_tx.push(RtCommand::BackingLoad {
+            timeline: Box::new(tl),
+            stems: BackingStems {
+                no_drums: Some(stem),
+                ..Default::default()
+            },
+            mix: BackingStemMix {
+                original: 0.0,
+                no_drums: 1.0,
+                drums: 0.0,
+                click: 0.8,
+            },
+            click_style: BackingClickStyle {
+                accent_downbeat: false,
+                mute_in_flagged_silence: true,
+                volume: 0.8,
+                muted: false,
+            },
+            start_track_sec: 0.0,
+        });
+        let _ = queues.cmd_tx.push(RtCommand::BackingStart {
+            start_engine_ms: 0.0,
+            start_track_sec: 0.0,
+            backing_assignment: ChannelAssignment::Stereo { left: 0, right: 1 },
+            click_assignment: ChannelAssignment::Stereo { left: 2, right: 3 },
+        });
+
+        let n_frames = 256usize;
+        let mut interleaved = vec![0.0_f32; n_frames * 4];
+        let mut descs = [DrumsAudioBufferDesc {
+            data: interleaved.as_mut_ptr(),
+            num_channels: 4,
+            num_frames: n_frames as u32,
+        }];
+        rt.process_block(&queues, &mut descs, 48_000.0, 0, 2.0);
+
+        // Ch 0 (L) = +0.5, Ch 1 (R) = -0.5, Ch 2 & 3 = click pulse (non-zero at beat 0!)
+        assert!((interleaved[0] - 0.5).abs() < 1e-5);
+        assert!((interleaved[1] + 0.5).abs() < 1e-5);
+        let click_peak = (0..n_frames)
+            .map(|i| interleaved[i * 4 + 2].abs())
+            .fold(0.0_f32, f32::max);
+        assert!(click_peak > 0.1, "expected click pulse on ch 2/3, got {click_peak}");
+        // Verify ch 2 and ch 3 match identically and ch 0 never includes click bleed
+        for i in 0..n_frames {
+            assert!((interleaved[i * 4] - 0.5).abs() < 1e-5);
+            assert!((interleaved[i * 4 + 1] + 0.5).abs() < 1e-5);
+            assert_eq!(interleaved[i * 4 + 2], interleaved[i * 4 + 3]);
+        }
     }
 }

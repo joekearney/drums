@@ -166,5 +166,9 @@ export interface BackingTrackClock extends ClockSource {
   setPlaybackRate(rate: number): void;
   setLoop(loop: BackingTrackLoopRange | null): void;
   setStemMix(mix: Partial<BackingTrackStemMix>): void;
+  setMuteInFlaggedSilence?(enabled: boolean): void;
   getTrackTimeSec(): number;
+  getPlaybackRate(): number;
+  getStemMix(): BackingTrackStemMix;
+  getLoop(): BackingTrackLoopRange | null;
 }

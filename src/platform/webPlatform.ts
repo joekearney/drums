@@ -1,5 +1,10 @@
 import { WebAudioDrumSynth } from '../core/audio';
-import { WebAudioClock, type AudioOutputDeviceInfo, type AudioOutputProvider } from '../core/clock';
+import {
+  WebAudioBackingTrackClock,
+  WebAudioClock,
+  type AudioOutputDeviceInfo,
+  type AudioOutputProvider,
+} from '../core/clock';
 import { WebMidiTransport } from '../core/midi';
 import {
   InMemorySessionStore,
@@ -125,9 +130,12 @@ export function createWebPlatform(): PlatformServices {
       supportsAudioOutputSelection,
       supportsWakeLock: wakeLock.supported,
       multiChannelAudio: false,
+      supportsBackingTrack: true,
+      supportsLocalStemCache: false,
     },
     createMidiTransport: () => new WebMidiTransport(),
     createAudioClock: (options) => new WebAudioClock(options),
+    createBackingTrackClock: (options) => new WebAudioBackingTrackClock(options),
     createDrumSynth: (options) => new WebAudioDrumSynth(options),
     audioOutputs,
     createTakeStorage: createWebTakeStorage,

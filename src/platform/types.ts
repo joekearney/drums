@@ -1,5 +1,10 @@
 import type { DrumSynth, DrumSynthOptions } from '../core/audio';
-import type { AudioClockOptions, AudioOutputProvider, ClockSource } from '../core/clock';
+import type {
+  AudioClockOptions,
+  AudioOutputProvider,
+  BackingTrackClock,
+  ClockSource,
+} from '../core/clock';
 import type { MidiTransport } from '../core/midi';
 import type { SettingsStore, StorageRepository } from '../core/storage';
 
@@ -10,6 +15,8 @@ export interface PlatformCapabilities {
   readonly supportsAudioOutputSelection: boolean;
   readonly supportsWakeLock: boolean;
   readonly multiChannelAudio: boolean;
+  readonly supportsBackingTrack: boolean;
+  readonly supportsLocalStemCache: boolean;
 }
 
 export interface WakeLockAdapter {
@@ -28,6 +35,7 @@ export interface PlatformServices {
   readonly capabilities: PlatformCapabilities;
   createMidiTransport(): MidiTransport;
   createAudioClock(options?: AudioClockOptions): ClockSource;
+  createBackingTrackClock?(options?: AudioClockOptions): BackingTrackClock;
   createDrumSynth(options?: DrumSynthOptions): DrumSynth;
   readonly audioOutputs: AudioOutputProvider;
   createTakeStorage(): TakeStorageHandle;

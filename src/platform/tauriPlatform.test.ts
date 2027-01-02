@@ -232,6 +232,8 @@ describe('tauriPlatform (M1 mock IPC)', () => {
       supportsAudioOutputSelection: true,
       supportsWakeLock: true,
       multiChannelAudio: true,
+      supportsBackingTrack: true,
+      supportsLocalStemCache: true,
     });
 
     const release = await platform.wakeLock.acquire();
@@ -376,5 +378,76 @@ describe('tauriPlatform (M1 mock IPC)', () => {
     expect(clock.getState().testTonePlaying).toBe(false);
 
     clock.dispose?.();
+  });
+
+  it('drives TauriBackingTrackClock IPC commands and ClockBridge timing alignment', async () => {
+    const calls: string[] = [];
+    const mock = createMockIpc({
+      invoke: (cmd) => {
+        calls.push(cmd);
+        if (cmd === 'engine_ping') return 1000;
+        if (cmd === 'backing_load') {
+          return { durationSec: 4, beatCount: 4, hasOriginal: false, hasNoDrums: true, hasDrums: false };
+        }
+        if (cmd === 'backing_start') {
+          return {
+            startEngineMs: 2000,
+            startTrackSec: 0,
+            playbackRate: 1.0,
+            sampleRate: 48000,
+            hardwareLatencyMs: 4.5,
+          };
+        }
+        return undefined;
+      },
+    });
+
+    const platform = await createTauriPlatform(mock.ipc);
+    expect(platform.capabilities.supportsBackingTrack).toBe(true);
+    expect(platform.capabilities.supportsLocalStemCache).toBe(true);
+    const backing = platform.createBackingTrackClock?.();
+    expect(backing).toBeDefined();
+    expect(backing?.getState().mode).toBe('backing-track');
+    expect(backing?.getState().accentDownbeat).toBe(false);
+
+    const loadable = backing as unknown as {
+      loadTrack: (req: { beatMap: unknown; noDrumsPath: string }) => Promise<void>;
+    };
+    await loadable.loadTrack({
+      beatMap: {
+        schemaVersion: 1,
+        id: 'bm-tauri',
+        trackId: 'trk-t',
+        revision: 1,
+        status: 'approved',
+        durationSec: 4,
+        globalOffsetMs: 0,
+        extractionConfig: { tracker: 'beat-this-final0', solver: 'drift-guard-v1', inputSource: 'full_mix', resampler: 'soxr_hq' },
+        solverKnobs: { modeOverride: 'auto', bpmHint: null, octaveMode: 'auto', meterOverride: 'auto', downbeatPhaseOffset: 0, stiffness: 140, defaultClickStyle: { accentDownbeat: false, countInBars: 1, muteInFlaggedSilence: true, volume: 0.8 } },
+        gridInfo: { autoMode: 'constant-grid', chosenMode: 'constant-grid', snappedBpm: 120, snappedToInteger: true, medianBpm: 120, hcResMedMs: 2, hcResP95Ms: 5, driftBpmPerMin: 0 },
+        downbeatInfo: { meter: 4, phase: 0, phaseMargin: 0.9, meterScores: { '4': 0.9 }, ambiguousBars: [] },
+        tempoCandidates: [],
+        sectionSplits: [],
+        timeSignatures: [{ startBeatIndex: 0, numerator: 4, denominator: 4 }],
+        beats: [0.5, 1.0, 1.5, 2.0].map((t, i) => ({ timeSec: t, confidence: 1, isDownbeat: i === 0, barIndex: 0, beatInBar: i })),
+        anchors: [],
+        flaggedRegions: [],
+        localBpmCurve1Hz: [120],
+      },
+      noDrumsPath: '/tmp/no_drums.flac',
+    });
+    await backing?.start();
+    backing?.setPlaybackRate(0.75);
+    backing?.setStemMix({ noDrums: 0.9, click: 0.6 });
+    backing?.setAccentDownbeat(true);
+    backing?.stop();
+    backing?.dispose?.();
+
+    expect(calls).toContain('backing_load');
+    expect(calls).toContain('backing_start');
+    expect(calls).toContain('backing_set_rate');
+    expect(calls).toContain('backing_set_stem_mix');
+    expect(calls).toContain('backing_set_click_style');
+    expect(calls).toContain('backing_stop');
   });
 });

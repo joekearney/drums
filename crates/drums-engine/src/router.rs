@@ -242,6 +242,30 @@ pub fn mix_mono_to_channels(
     }
 }
 
+/// Mixes a stereo bus signal additively onto the assigned stereo pair or summed mono channel.
+#[inline]
+pub fn mix_stereo_to_channels(
+    left: &[f32],
+    right: &[f32],
+    assignment: ChannelAssignment,
+    mut write_sample: impl FnMut(usize, usize, f32),
+) {
+    let n = left.len().min(right.len());
+    match assignment {
+        ChannelAssignment::Stereo { left: ch_l, right: ch_r } => {
+            for frame_idx in 0..n {
+                write_sample(ch_l, frame_idx, left[frame_idx]);
+                write_sample(ch_r, frame_idx, right[frame_idx]);
+            }
+        }
+        ChannelAssignment::Mono { channel } => {
+            for frame_idx in 0..n {
+                write_sample(channel, frame_idx, 0.5 * (left[frame_idx] + right[frame_idx]));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,6 +408,31 @@ mod tests {
             } else {
                 assert!(frames.iter().all(|&s| s == 0.0));
             }
+        }
+    }
+
+    #[test]
+    fn backing_and_click_buses_stay_disjoint() {
+        let left = [0.2_f32, 0.4_f32];
+        let right = [-0.2_f32, -0.4_f32];
+        let click = [0.9_f32, -0.9_f32];
+        let mut out = vec![vec![0.0_f32; 2]; 16];
+        mix_stereo_to_channels(
+            &left,
+            &right,
+            ChannelAssignment::Stereo { left: 0, right: 1 },
+            |ch, frame, sample| out[ch][frame] += sample,
+        );
+        mix_mono_to_channels(&click, &[2, 3], |ch, frame, sample| {
+            out[ch][frame] += sample;
+        });
+
+        assert_eq!(out[0], left);
+        assert_eq!(out[1], right);
+        assert_eq!(out[2], click);
+        assert_eq!(out[3], click);
+        for ch in 4..16 {
+            assert!(out[ch].iter().all(|&s| s == 0.0));
         }
     }
 }

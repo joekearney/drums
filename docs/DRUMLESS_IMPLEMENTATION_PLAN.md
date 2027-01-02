@@ -256,7 +256,7 @@ Add/modify with zero React/DOM/I/O dependencies:
   - `eslint.config.js` (L55–98) — extend bans for `webAudioBackingTrackClock*` / `WebAudioBackingTrackClock`.
 - **Verification:** `./scripts/dev npm run lint && ./scripts/dev npm run typecheck && ./scripts/dev npm test && ./scripts/dev npm run build` (include synthetic tests using `Queen Bee`, `Four`, and `2ManyKicks` beat-map fixtures).
 
-### I3 — Multi-Bus Backing Track + Variable Click (`crates/drums-engine/`, `src-tauri/`, `src/platform/`)
+### I3 — Multi-Bus Backing Track + Variable Click (`crates/drums-engine/`, `src-tauri/`, `src/platform/`) ✅
 
 - **Rust (`crates/drums-engine/`):**
   - Add `crates/drums-engine/src/beat_map.rs` mirroring TS `BeatMapTimeline` (`O(log M)` + cursor, negative synthetic count-in, `playback_rate`).

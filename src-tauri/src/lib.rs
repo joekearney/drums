@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use drums_engine::{
-    AudioOutputDevice, BusRouteResolution, ChannelAssignment, ClockDiagnosticsDto, ClockIpcEvent,
-    ClockStartResult, DrumsEngine, MidiIpcEvent, MidiPortDto, TimeSignature,
+    AudioOutputDevice, BackingClickStyle, BackingLoadRequest, BackingLoadResult, BackingLoopRange,
+    BackingStartResult, BackingStemMix, BusRouteResolution, ChannelAssignment, ClockDiagnosticsDto,
+    ClockIpcEvent, ClockStartResult, DrumsEngine, MidiIpcEvent, MidiPortDto, TimeSignature,
 };
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -149,6 +150,66 @@ fn clock_get_diagnostics(engine: State<'_, Arc<DrumsEngine>>) -> ClockDiagnostic
 }
 
 #[tauri::command]
+fn audio_set_backing_assignment(
+    engine: State<'_, Arc<DrumsEngine>>,
+    device_id: String,
+    assignment: ChannelAssignment,
+) -> Result<BusRouteResolution, String> {
+    engine.audio_set_backing_assignment(device_id, assignment)
+}
+
+#[tauri::command]
+fn backing_load(
+    engine: State<'_, Arc<DrumsEngine>>,
+    request: BackingLoadRequest,
+) -> Result<BackingLoadResult, String> {
+    engine.backing_load(request)
+}
+
+#[tauri::command]
+fn backing_unload(engine: State<'_, Arc<DrumsEngine>>) {
+    engine.backing_unload();
+}
+
+#[tauri::command]
+fn backing_start(engine: State<'_, Arc<DrumsEngine>>) -> Result<BackingStartResult, String> {
+    engine.backing_start()
+}
+
+#[tauri::command]
+fn backing_stop(engine: State<'_, Arc<DrumsEngine>>) {
+    engine.backing_stop();
+}
+
+#[tauri::command]
+fn backing_seek(engine: State<'_, Arc<DrumsEngine>>, track_time_sec: f64) {
+    engine.backing_seek(track_time_sec);
+}
+
+#[tauri::command]
+fn backing_set_loop(
+    engine: State<'_, Arc<DrumsEngine>>,
+    loop_range: Option<BackingLoopRange>,
+) {
+    engine.backing_set_loop(loop_range);
+}
+
+#[tauri::command]
+fn backing_set_rate(engine: State<'_, Arc<DrumsEngine>>, rate: f64) {
+    engine.backing_set_rate(rate);
+}
+
+#[tauri::command]
+fn backing_set_stem_mix(engine: State<'_, Arc<DrumsEngine>>, mix: BackingStemMix) {
+    engine.backing_set_stem_mix(mix);
+}
+
+#[tauri::command]
+fn backing_set_click_style(engine: State<'_, Arc<DrumsEngine>>, style: BackingClickStyle) {
+    engine.backing_set_click_style(style);
+}
+
+#[tauri::command]
 fn wake_lock_acquire(engine: State<'_, Arc<DrumsEngine>>) -> Result<u64, String> {
     engine.wake_lock_acquire()
 }
@@ -185,7 +246,17 @@ pub fn run() {
             audio_get_routing,
             audio_set_output_device,
             audio_set_click_assignment,
+            audio_set_backing_assignment,
             audio_play_test_tone,
+            backing_load,
+            backing_unload,
+            backing_start,
+            backing_stop,
+            backing_seek,
+            backing_set_loop,
+            backing_set_rate,
+            backing_set_stem_mix,
+            backing_set_click_style,
             clock_subscribe,
             clock_start,
             clock_stop,

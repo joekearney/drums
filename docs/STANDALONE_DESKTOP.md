@@ -71,11 +71,10 @@ flowchart LR
 - `AudioBusRouter` (`crates/drums-engine/src/router.rs`) with `AudioBusId::Click` active (and `BackingTrack`, `Cue`, `Stems` reserved for M3): per-device stereo pair or mono channel assignment, graceful fallback to default stereo/mono when a device or channel disappears (while preserving saved mappings), wait-free SPSC live channel switching, and a 600 ms **Test Tone** (opening a transient stream if stopped).
 - Capability-gated UI (`capabilities.multiChannelAudio`) in `OptionsDrawer` and `DebugDrawer` exposing device selector with channel counts, `Stereo pair | Mono` toggle, channel dropdown, fallback warning banner, and Test Tone button; persisted in `drums.clockPrefs.v1` under optional `clickChannelMappings` while leaving the web app UI untouched.
 
-### Desktop M3 (Later) — Backing Tracks, Home-Server Plex, Drumless Stems & Optional Remote Tablet UI
+### Desktop M3 (In Progress) — Backing Tracks, Home-Server Plex, Drumless Stems & Optional Remote Tablet UI
 
-- Expand `AudioBusRouter` into a full multi-bus CoreAudio mixer (`backingTrack`, `click`, optional `cue`, optional `stems`) running on one shared hardware clock, aligned to song beat maps.
-- Add the location-independent `MediaStemService` HTTP client for browsing Plex, requesting/caching Demucs stems, and downloading audio locally prior to playback.
-- Optionally add an `axum` HTTP/WebSocket endpoint around `drums-engine` so a tablet mounted on the drum kit can drive the Mac wirelessly via a `remotePlatform.ts` adapter.
+- [x] **Multi-bus CoreAudio mixer (Phase A I3):** `crates/drums-engine/` adds `beat_map.rs`, `backing_audio.rs` (`symphonia` off-RT FLAC/WAV/AAC/MP3 decode + zero-alloc stereo linear interpolation & 5 ms loop crossfade), `AudioBusId::BackingTrack` (`Playback 1–2`) alongside `AudioBusId::Click` (`Playback 3–4` / mono `Ch 3`) on shared `mach_absolute_time` with non-RT resource drop, 10 `backing_*` / `audio_set_backing_assignment` Tauri IPC commands, and `TauriBackingTrackClock`.
+- [ ] Add local track library (`I5`), Click Approval workbench (`I6`), and (Phase B) location-independent `MediaStemService` HTTP client + optional `axum` WS remote tablet UI.
 
 ## Why Native CoreAudio (Instead of the macOS "7.1 Surround" Browser Hack)
 

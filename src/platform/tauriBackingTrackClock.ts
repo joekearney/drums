@@ -1,0 +1,426 @@
+import {
+  BeatMapTimeline,
+  DEFAULT_TIME_SIGNATURE,
+  clampPlaybackRate,
+  type AudioClockOptions,
+  type BackingTrackClock,
+  type BackingTrackLoopRange,
+  type BackingTrackStemMix,
+  type BeatEvent,
+  type BeatListener,
+  type BeatMapV1,
+  type BeatSnapshot,
+  type BpmChangeListener,
+  type ClickSubdivision,
+  type ClockDiagnostics,
+  type ClockMode,
+  type ClockState,
+  type ClockStateListener,
+} from '../core/clock';
+import type { TauriIpcClient } from './tauriIpc';
+import type { ClockBridge, NativeClockIpcEvent } from './tauriPlatform';
+
+export interface TauriBackingLoadRequest {
+  readonly beatMap: BeatMapV1;
+  readonly originalPath?: string | null;
+  readonly noDrumsPath?: string | null;
+  readonly drumsPath?: string | null;
+  readonly playbackRate?: number;
+  readonly stemMix?: Partial<BackingTrackStemMix>;
+  readonly startTrackSec?: number;
+}
+
+interface NativeBackingStartResultDto {
+  readonly startEngineMs: number;
+  readonly startTrackSec: number;
+  readonly playbackRate: number;
+  readonly sampleRate: number;
+  readonly hardwareLatencyMs: number;
+}
+
+/**
+ * Thin desktop IPC adapter driving `crates/drums-engine/` multi-bus backing playback
+ * (`Playback 1–2` backing track + `Playback 3–4` / mono click) on shared `mach_absolute_time`.
+ */
+export class TauriBackingTrackClock implements BackingTrackClock {
+  readonly mode: ClockMode = 'backing-track';
+
+  private readonly ipc: TauriIpcClient;
+  private readonly clockBridge: ClockBridge;
+  private readonly beatListeners = new Set<BeatListener>();
+  private readonly bpmListeners = new Set<BpmChangeListener>();
+  private readonly stateListeners = new Set<ClockStateListener>();
+
+  private timeline: BeatMapTimeline | null = null;
+  private isRunning = false;
+  private disposed = false;
+  private playbackRate = 1;
+  private loopRange: BackingTrackLoopRange | null = null;
+  private stemMix: BackingTrackStemMix = {
+    original: 0,
+    noDrums: 1,
+    drums: 0,
+    click: 0.8,
+  };
+  private subdivision: ClickSubdivision = 1;
+  private accentDownbeat = false;
+  private muteInFlaggedSilence = true;
+  private volume: number;
+  private muted: boolean;
+  private manualOffsetMs: number;
+  private autoLatencyMs = 0;
+  private sinkId: string;
+  private sampleRate: number | null = null;
+
+  private anchorStartPerfMs = 0;
+  private anchorTrackSec = 0;
+  private currentBar = 1;
+  private currentBeatInBar = 1;
+  private lastBpm = 120;
+  private subscribedPromise: Promise<void> | null = null;
+
+  constructor(ipc: TauriIpcClient, clockBridge: ClockBridge, options?: AudioClockOptions) {
+    this.ipc = ipc;
+    this.clockBridge = clockBridge;
+    this.accentDownbeat = options?.accentDownbeat ?? false;
+    this.volume = Math.max(0, Math.min(1, options?.volume ?? 0.8));
+    this.muted = options?.muted ?? false;
+    this.manualOffsetMs = options?.manualOffsetMs ?? 0;
+    this.sinkId = options?.sinkId ?? '';
+    this.ensureSubscribed();
+  }
+
+  async loadTrack(req: TauriBackingLoadRequest): Promise<void> {
+    this.playbackRate = clampPlaybackRate(req.playbackRate ?? this.playbackRate);
+    this.stemMix = {
+      original: req.stemMix?.original ?? this.stemMix.original,
+      noDrums: req.stemMix?.noDrums ?? this.stemMix.noDrums,
+      drums: req.stemMix?.drums ?? this.stemMix.drums,
+      click: req.stemMix?.click ?? this.stemMix.click,
+    };
+    this.anchorTrackSec = req.startTrackSec ?? 0;
+    this.timeline = new BeatMapTimeline(req.beatMap, this.playbackRate);
+    this.lastBpm = req.beatMap.gridInfo.medianBpm || 120;
+
+    await this.ipc.invoke('backing_load', {
+      request: {
+        beatMapJson: JSON.stringify(req.beatMap),
+        originalPath: req.originalPath ?? null,
+        noDrumsPath: req.noDrumsPath ?? null,
+        drumsPath: req.drumsPath ?? null,
+        playbackRate: this.playbackRate,
+        stemMix: this.stemMix,
+        clickStyle: {
+          accentDownbeat: this.accentDownbeat,
+          muteInFlaggedSilence: this.muteInFlaggedSilence,
+          volume: this.volume,
+          muted: this.muted,
+        },
+        startTrackSec: this.anchorTrackSec,
+      },
+    });
+    this.notifyState();
+  }
+
+  unload(): void {
+    this.stop();
+    this.timeline = null;
+    this.anchorTrackSec = 0;
+    void this.ipc.invoke('backing_unload').catch(() => {});
+    this.notifyState();
+  }
+
+  async start(): Promise<void> {
+    if (this.isRunning || this.disposed || !this.timeline) {
+      return;
+    }
+    this.ensureSubscribed();
+    if (this.subscribedPromise) {
+      await this.subscribedPromise;
+    }
+    const res = await this.ipc.invoke<NativeBackingStartResultDto>('backing_start');
+    if (this.disposed) return;
+    if (res && typeof res.startEngineMs === 'number') {
+      this.anchorStartPerfMs = this.clockBridge.engineMsToPerfMs(res.startEngineMs);
+      this.anchorTrackSec = res.startTrackSec;
+      this.playbackRate = res.playbackRate;
+      this.timeline.setPlaybackRate(res.playbackRate);
+      this.sampleRate = res.sampleRate;
+      this.autoLatencyMs = Math.round(res.hardwareLatencyMs * 10) / 10;
+      this.isRunning = true;
+      this.notifyState();
+    }
+  }
+
+  stop(): void {
+    if (!this.isRunning) {
+      return;
+    }
+    this.anchorTrackSec = this.getTrackTimeSec();
+    this.isRunning = false;
+    void this.ipc.invoke('backing_stop').catch(() => {});
+    this.notifyState();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.stop();
+  }
+
+  seek(trackTimeSec: number): void {
+    this.anchorTrackSec = Number.isFinite(trackTimeSec) ? trackTimeSec : 0;
+    if (this.isRunning) {
+      this.anchorStartPerfMs = performance.now();
+    }
+    void this.ipc.invoke('backing_seek', { trackTimeSec: this.anchorTrackSec }).catch(() => {});
+    this.notifyState();
+  }
+
+  setPlaybackRate(rate: number): void {
+    const clamped = clampPlaybackRate(rate);
+    if (this.isRunning) {
+      this.anchorTrackSec = this.getTrackTimeSec();
+      this.anchorStartPerfMs = performance.now();
+    }
+    this.playbackRate = clamped;
+    this.timeline?.setPlaybackRate(clamped);
+    void this.ipc.invoke('backing_set_rate', { rate: clamped }).catch(() => {});
+    this.notifyState();
+  }
+
+  setLoop(loop: BackingTrackLoopRange | null): void {
+    this.loopRange = loop;
+    const nativeLoop =
+      loop && this.timeline
+        ? {
+            startSec: this.timeline.getTimeSecForBeat(loop.startBeat),
+            endSec: this.timeline.getTimeSecForBeat(loop.endBeat),
+          }
+        : null;
+    void this.ipc.invoke('backing_set_loop', { loopRange: nativeLoop }).catch(() => {});
+    this.notifyState();
+  }
+
+  setStemMix(mix: Partial<BackingTrackStemMix>): void {
+    this.stemMix = {
+      original: mix.original ?? this.stemMix.original,
+      noDrums: mix.noDrums ?? this.stemMix.noDrums,
+      drums: mix.drums ?? this.stemMix.drums,
+      click: mix.click ?? this.stemMix.click,
+    };
+    void this.ipc.invoke('backing_set_stem_mix', { mix: this.stemMix }).catch(() => {});
+    this.notifyState();
+  }
+
+  setMuteInFlaggedSilence(enabled: boolean): void {
+    this.muteInFlaggedSilence = enabled;
+    this.pushClickStyle();
+    this.notifyState();
+  }
+
+  getTrackTimeSec(): number {
+    if (!this.isRunning) {
+      return this.anchorTrackSec;
+    }
+    const elapsedSec = Math.max(0, (performance.now() - this.anchorStartPerfMs) / 1000);
+    return this.anchorTrackSec + elapsedSec * this.playbackRate;
+  }
+
+  getPlaybackRate(): number {
+    return this.playbackRate;
+  }
+
+  getStemMix(): BackingTrackStemMix {
+    return this.stemMix;
+  }
+
+  getLoop(): BackingTrackLoopRange | null {
+    return this.loopRange;
+  }
+
+  setBpm(): void {}
+  setTimeSignature(): void {}
+  setSubdivision(subdivision: ClickSubdivision): void {
+    this.subdivision = subdivision;
+    this.notifyState();
+  }
+
+  setAccentDownbeat(enabled: boolean): void {
+    this.accentDownbeat = enabled;
+    this.pushClickStyle();
+    this.notifyState();
+  }
+
+  setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(1, volume));
+    this.pushClickStyle();
+    this.notifyState();
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.pushClickStyle();
+    this.notifyState();
+  }
+
+  setManualOffsetMs(offsetMs: number): void {
+    this.manualOffsetMs = Number.isFinite(offsetMs) ? Math.max(-250, Math.min(250, offsetMs)) : 0;
+    void this.ipc.invoke('clock_set_manual_offset_ms', { offsetMs: this.manualOffsetMs }).catch(() => {});
+    this.notifyState();
+  }
+
+  async setSinkId(sinkId: string): Promise<void> {
+    this.sinkId = sinkId;
+    await this.ipc.invoke('audio_set_output_device', { deviceId: sinkId }).catch(() => {});
+    this.notifyState();
+  }
+
+  getBeatAtTimestamp(tsMs: number): BeatSnapshot {
+    if (!this.timeline) {
+      return {
+        isRunning: this.isRunning,
+        beatPosition: 0,
+        barIndex: 0,
+        beatInBar: 1,
+        bpm: this.lastBpm,
+        beatDurationMs: 60000 / this.lastBpm,
+        timeSignature: DEFAULT_TIME_SIGNATURE,
+      };
+    }
+    const effectivePerfMs = tsMs - this.manualOffsetMs;
+    const trackTimeSec = this.isRunning
+      ? this.anchorTrackSec + ((effectivePerfMs - this.anchorStartPerfMs) / 1000) * this.playbackRate
+      : this.anchorTrackSec;
+    return this.timeline.getSnapshotAtTrackTimeSec(trackTimeSec, this.isRunning);
+  }
+
+  getState(): ClockState {
+    const snap = this.getBeatAtTimestamp(this.anchorStartPerfMs);
+    return {
+      mode: this.mode,
+      isRunning: this.isRunning,
+      bpm: snap.bpm,
+      timeSignature: snap.timeSignature,
+      subdivision: this.subdivision,
+      accentDownbeat: this.accentDownbeat,
+      volume: this.volume,
+      muted: this.muted,
+      manualOffsetMs: this.manualOffsetMs,
+      autoLatencyMs: this.autoLatencyMs,
+      sinkId: this.sinkId,
+      supportsSetSinkId: true,
+      midiOutputId: '',
+      resolvedMidiOutputName: null,
+      externalSyncStatus: 'idle',
+      detectedBpm: null,
+      currentBar: this.currentBar,
+      currentBeatInBar: this.currentBeatInBar,
+    };
+  }
+
+  getDiagnostics(): ClockDiagnostics {
+    return {
+      mode: this.mode,
+      contextState: this.isRunning ? 'running (CoreAudio)' : 'stopped (CoreAudio)',
+      sampleRate: this.sampleRate,
+      currentTimeSec: null,
+      baseLatencyMs: null,
+      outputLatencyMs: this.autoLatencyMs,
+      autoLatencyMs: this.autoLatencyMs,
+      manualOffsetMs: this.manualOffsetMs,
+      sinkId: this.sinkId,
+      perfNowMs: Math.round(performance.now() * 100) / 100,
+      outputTimestampContextTimeSec: null,
+      outputTimestampPerfTimeMs: null,
+      timelineStartPerfMs: this.anchorStartPerfMs,
+      startAudioTimeSec: null,
+      startAnchorDriftMs: 0,
+    };
+  }
+
+  onBeat(listener: BeatListener): () => void {
+    this.beatListeners.add(listener);
+    return () => {
+      this.beatListeners.delete(listener);
+    };
+  }
+
+  onBpmChange(listener: BpmChangeListener): () => void {
+    this.bpmListeners.add(listener);
+    return () => {
+      this.bpmListeners.delete(listener);
+    };
+  }
+
+  onStateChange(listener: ClockStateListener): () => void {
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
+    };
+  }
+
+  private pushClickStyle(): void {
+    void this.ipc
+      .invoke('backing_set_click_style', {
+        style: {
+          accentDownbeat: this.accentDownbeat,
+          muteInFlaggedSilence: this.muteInFlaggedSilence,
+          volume: this.volume,
+          muted: this.muted,
+        },
+      })
+      .catch(() => {});
+  }
+
+  private ensureSubscribed(): void {
+    if (this.subscribedPromise) {
+      return;
+    }
+    const onEvent = this.ipc.createChannel<NativeClockIpcEvent>((ev) => {
+      if (this.disposed) return;
+      if (ev.kind === 'backingStarted') {
+        this.anchorStartPerfMs = this.clockBridge.engineMsToPerfMs(ev.startEngineMs);
+        this.anchorTrackSec = ev.startTrackSec;
+        this.playbackRate = ev.playbackRate;
+        this.sampleRate = ev.sampleRate;
+        this.autoLatencyMs = Math.round(ev.hardwareLatencyMs * 10) / 10;
+        this.isRunning = true;
+        this.notifyState();
+      } else if (ev.kind === 'backingPosition') {
+        this.anchorTrackSec = ev.trackTimeSec;
+        this.anchorStartPerfMs = this.clockBridge.engineMsToPerfMs(ev.engineMs);
+        if (Math.abs(ev.bpm - this.lastBpm) >= 0.1) {
+          this.lastBpm = ev.bpm;
+          for (const l of this.bpmListeners) l(ev.bpm);
+        }
+      } else if (ev.kind === 'stopped') {
+        this.isRunning = false;
+        this.notifyState();
+      } else if (ev.kind === 'beat') {
+        const beatEvent: BeatEvent = {
+          beatIndex: ev.beatIndex,
+          barIndex: ev.barIndex,
+          beatInBar: ev.beatInBar,
+          subdivisionIndex: ev.subdivisionIndex,
+          subdivision: Math.max(1, Math.min(4, ev.subdivision)) as ClickSubdivision,
+          accent: ev.accent,
+          bpm: ev.bpm,
+          audiblePerfTimeMs: this.clockBridge.engineMsToPerfMs(ev.audibleEngineMs),
+        };
+        this.currentBar = ev.barIndex + 1;
+        this.currentBeatInBar = ev.beatInBar;
+        for (const l of this.beatListeners) l(beatEvent);
+        this.notifyState();
+      }
+    });
+    this.subscribedPromise = this.ipc.invoke<void>('clock_subscribe', { onEvent }).catch(() => {
+      this.subscribedPromise = null;
+    });
+  }
+
+  private notifyState(): void {
+    for (const listener of this.stateListeners) {
+      listener();
+    }
+  }
+}

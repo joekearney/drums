@@ -22,6 +22,11 @@ export { NoopHardwareSyncAdapter, type HardwareSyncAdapter } from './hardwareSyn
 export { MidiClockIn, type MidiClockInOptions } from './midiClockIn';
 export { MIDI_CLOCK_PPQN, MidiClockOut, type MidiClockOutOptions } from './midiClockOut';
 export { MockClock, type MockClockOptions } from './mockClock';
+export {
+  WebAudioBackingTrackClock,
+  type WebAudioBackingTrackBuffers,
+  type WebAudioBackingTrackClockOptions,
+} from './webAudioBackingTrackClock';
 export { WebAudioClock, type WebAudioClockOptions } from './webAudioClock';
 export type {
   BeatMapAnchor,

@@ -35,6 +35,7 @@ import {
   IndexedDbSessionStore,
   LocalStorageSettingsStore,
 } from '../core/storage';
+import { TauriBackingTrackClock } from './tauriBackingTrackClock';
 import { createRealTauriIpc, type TauriIpcClient } from './tauriIpc';
 import type { PlatformServices, TakeStorageHandle, WakeLockAdapter } from './types';
 
@@ -114,6 +115,21 @@ export type NativeClockIpcEvent =
       readonly accent: BeatAccent;
       readonly bpm: number;
       readonly audibleEngineMs: number;
+    }
+  | {
+      readonly kind: 'backingStarted';
+      readonly startEngineMs: number;
+      readonly startTrackSec: number;
+      readonly playbackRate: number;
+      readonly sampleRate: number;
+      readonly hardwareLatencyMs: number;
+    }
+  | {
+      readonly kind: 'backingPosition';
+      readonly trackTimeSec: number;
+      readonly beatPosition: number;
+      readonly bpm: number;
+      readonly engineMs: number;
     }
   | { readonly kind: 'routingChanged'; readonly routing: NativeBusRouteResolutionDto }
   | { readonly kind: 'testToneState'; readonly playing: boolean };
@@ -896,9 +912,12 @@ export async function createTauriPlatform(customIpc?: TauriIpcClient): Promise<P
       supportsAudioOutputSelection: true,
       supportsWakeLock: true,
       multiChannelAudio: true,
+      supportsBackingTrack: true,
+      supportsLocalStemCache: true,
     },
     createMidiTransport: () => new TauriCoreMidiTransport(ipc, clockBridge),
     createAudioClock: (options) => new TauriCoreAudioClock(ipc, clockBridge, options),
+    createBackingTrackClock: (options) => new TauriBackingTrackClock(ipc, clockBridge, options),
     createDrumSynth: (options) => new WebAudioDrumSynth(options),
     audioOutputs,
     createTakeStorage: createDesktopTakeStorage,
