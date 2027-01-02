@@ -113,9 +113,9 @@ export function PlexBrowserPanel({
                     ? styles.pillApproved
                     : styles.pillDraft
                 }`}
+                title={`BeatMap revision ${prepared.activeBeatMapRevision}`}
               >
-                {prepared.activeBeatMapStatus === 'approved' ? 'APPROVED' : 'DRAFT'} r
-                {prepared.activeBeatMapRevision}
+                {prepared.activeBeatMapStatus === 'approved' ? 'Approved' : 'Draft'}
               </span>
               <button
                 type="button"

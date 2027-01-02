@@ -65,6 +65,7 @@ export interface TrackStemInfo {
 export interface PlexSourceProvenance {
   readonly serverMachineId: string;
   readonly ratingKey: string;
+  readonly parentRatingKey?: string;
   readonly guid?: string;
   readonly partId: string;
   readonly partSizeBytes?: number;
@@ -277,6 +278,12 @@ export interface PlexCatalogService {
   listAlbumTracks(albumRatingKey: string): Promise<readonly PlexTrackItem[]>;
   importTrack(ratingKey: string): Promise<TrackManifest>;
   getThumbDataUrl?(thumbPath: string): Promise<string | null>;
+  openAlbumInWeb?(opts: {
+    readonly trackId?: string;
+    readonly serverMachineId: string;
+    readonly ratingKey: string;
+    readonly parentRatingKey?: string | null;
+  }): Promise<string>;
 }
 
 export interface PlatformServices {

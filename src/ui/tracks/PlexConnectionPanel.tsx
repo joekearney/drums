@@ -189,7 +189,8 @@ export function PlexConnectionPanel({ plex }: PlexConnectionPanelProps) {
                     Sign in with Plex
                   </button>
                   <span className={styles.muted}>
-                    Opens plex.tv in your browser. Tokens are stored in macOS Keychain.
+                    Opens plex.tv in your browser. Tokens are stored locally with owner-only (0600)
+                    permissions.
                   </span>
                 </div>
               )}

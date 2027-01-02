@@ -15,6 +15,7 @@ import {
   type TrackManifest,
 } from '../platform';
 import {
+  buildPlexWebAlbumUrl,
   findPreparedTrackForPlexItem,
   formatConnectionKindLabel,
   formatConnectionOrigin,
@@ -39,6 +40,7 @@ export type {
 };
 
 export {
+  buildPlexWebAlbumUrl,
   findPreparedTrackForPlexItem,
   formatConnectionKindLabel,
   formatConnectionOrigin,
@@ -99,6 +101,7 @@ export interface PlexCatalogControllerState {
 
   readonly importingRatingKeys: ReadonlySet<string>;
   readonly importTrack: (ratingKey: string) => Promise<TrackManifest | null>;
+  readonly openAlbumInWeb: (source: PlexSourceProvenance, trackId?: string) => Promise<void>;
 }
 
 const EMPTY_ARTISTS_PAGE: PlexPagedArtists = { items: [], totalSize: 0, offset: 0 };
@@ -624,6 +627,27 @@ export function usePlexCatalog(options?: UsePlexCatalogOptions): PlexCatalogCont
     [onTrackImported, plexCatalog],
   );
 
+  const openAlbumInWeb = useCallback(
+    async (source: PlexSourceProvenance, trackId?: string): Promise<void> => {
+      if (plexCatalog.openAlbumInWeb) {
+        try {
+          await plexCatalog.openAlbumInWeb({
+            ...(trackId ? { trackId } : {}),
+            serverMachineId: source.serverMachineId,
+            ratingKey: source.ratingKey,
+            parentRatingKey: source.parentRatingKey ?? null,
+          });
+        } catch (err) {
+          setError(errorMessage(err));
+        }
+        return;
+      }
+      const url = buildPlexWebAlbumUrl(source, connectionState);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    },
+    [connectionState, plexCatalog],
+  );
+
   return {
     supported: plexCatalog.supported,
     connectionState,
@@ -665,5 +689,6 @@ export function usePlexCatalog(options?: UsePlexCatalogOptions): PlexCatalogCont
     backToAlbums,
     importingRatingKeys,
     importTrack,
+    openAlbumInWeb,
   };
 }

@@ -506,6 +506,23 @@ async fn plex_get_thumb_data_url(
     plex.get_thumb_data_url(&thumb_path).await
 }
 
+#[tauri::command]
+async fn plex_open_album_web(
+    plex: State<'_, Arc<PlexManager>>,
+    track_id: Option<String>,
+    server_machine_id: String,
+    rating_key: String,
+    parent_rating_key: Option<String>,
+) -> Result<String, String> {
+    plex.open_album_in_web(
+        track_id.as_deref(),
+        &server_machine_id,
+        &rating_key,
+        parent_rating_key.as_deref(),
+    )
+    .await
+}
+
 fn wire_device_listener(app: AppHandle, engine: Arc<DrumsEngine>) {
     engine.set_audio_devices_listener(Arc::new(move |payload| {
         let _ = app.emit("audio-outputs-changed", payload);
@@ -590,6 +607,7 @@ pub fn run() {
             plex_list_album_tracks,
             plex_import_track,
             plex_get_thumb_data_url,
+            plex_open_album_web,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Drums — Timing Coach desktop app");

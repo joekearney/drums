@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ExtractionJobEvent, PlexTrackItem, TrackSummary } from '../platform';
 import {
+  buildPlexWebAlbumUrl,
   findPreparedTrackForPlexItem,
   formatConnectionKindLabel,
   formatConnectionOrigin,
@@ -253,5 +254,43 @@ describe('plexHelpers', () => {
         customServerUrl: 'http://gen10:32400',
       }),
     ).toBe('Your configured Server URL');
+  });
+
+  it('builds Plex Web album URLs preferring parentRatingKey and encoding path components', () => {
+    const baseSource = {
+      serverMachineId: 'srv/1',
+      ratingKey: '42',
+      partId: '99',
+      audioCodec: 'flac',
+      container: 'flac',
+      importedAt: '2027-01-02T00:00:00Z',
+    };
+
+    expect(buildPlexWebAlbumUrl({ ...baseSource, parentRatingKey: '777' })).toBe(
+      'https://app.plex.tv/desktop/#!/server/srv%2F1/details?key=%2Flibrary%2Fmetadata%2F777',
+    );
+    expect(buildPlexWebAlbumUrl(baseSource)).toBe(
+      'https://app.plex.tv/desktop/#!/server/srv%2F1/details?key=%2Flibrary%2Fmetadata%2F42',
+    );
+    expect(
+      buildPlexWebAlbumUrl(
+        { ...baseSource, serverMachineId: 'srv-1', parentRatingKey: '777' },
+        {
+          authStatus: 'signed-in',
+          accountName: null,
+          selectedServerId: 'srv-1',
+          selectedServerName: 'Home',
+          selectedLibraryId: '10',
+          customServerUrl: 'http://gen10:32400',
+          activeBaseUrl: 'http://gen10:32400/',
+          connectionKind: 'custom',
+          allowRelay: false,
+          relayApprovalRequired: false,
+          lastError: null,
+        },
+      ),
+    ).toBe(
+      'http://gen10:32400/web/index.html#!/server/srv-1/details?key=%2Flibrary%2Fmetadata%2F777',
+    );
   });
 });

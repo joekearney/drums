@@ -8,11 +8,20 @@ import {
   type TrackManifest,
   type TrackSummary,
 } from '../platform';
+import {
+  filterTracks,
+  formatTrackBpm,
+  formatTrackDuration,
+  formatTrackStemLabel,
+  type TrackLibraryViewMode,
+} from './trackLibraryHelpers';
 
+export { filterTracks, formatTrackBpm, formatTrackDuration, formatTrackStemLabel };
 export type {
   ExtractionJobEvent,
   LocalStemPaths,
   ResolveBeatMapRequest,
+  TrackLibraryViewMode,
   TrackManifest,
   TrackSummary,
 };
@@ -29,6 +38,10 @@ export interface TrackLibraryControllerState {
   readonly isLoading: boolean;
   readonly isImporting: boolean;
   readonly busyTrackIds: ReadonlySet<string>;
+  readonly viewMode: TrackLibraryViewMode;
+  readonly setViewMode: (mode: TrackLibraryViewMode) => void;
+  readonly filterQuery: string;
+  readonly setFilterQuery: (query: string) => void;
   readonly error: string | null;
   readonly exportResult: V51ExportResult | null;
   readonly clearError: () => void;
@@ -40,7 +53,10 @@ export interface TrackLibraryControllerState {
   readonly getBeatMap: (trackId: string, rev?: number | 'latest') => Promise<BeatMapV1 | null>;
   readonly saveBeatMap: (beatMap: BeatMapV1) => Promise<BeatMapV1>;
   readonly resolveBeatMap: (req: ResolveBeatMapRequest) => Promise<BeatMapV1>;
-  readonly startStemSeparation: (trackId: string, tier?: 'quality' | 'preview') => Promise<string | null>;
+  readonly startStemSeparation: (
+    trackId: string,
+    tier?: 'quality' | 'preview',
+  ) => Promise<string | null>;
   readonly exportV51Wav: (
     trackId: string,
     opts?: { readonly accentDownbeat?: boolean; readonly outDir?: string },
@@ -62,6 +78,8 @@ export function useTrackLibrary(): TrackLibraryControllerState {
   const [isLoading, setIsLoading] = useState(true);
   const [isImporting, setIsImporting] = useState(false);
   const [busyTrackIds, setBusyTrackIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [viewMode, setViewMode] = useState<TrackLibraryViewMode>('cards');
+  const [filterQuery, setFilterQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [exportResult, setExportResult] = useState<V51ExportResult | null>(null);
 
@@ -146,10 +164,7 @@ export function useTrackLibrary(): TrackLibraryControllerState {
     [refresh, trackLibrary],
   );
 
-  const getTrack = useCallback(
-    (trackId: string) => trackLibrary.getTrack(trackId),
-    [trackLibrary],
-  );
+  const getTrack = useCallback((trackId: string) => trackLibrary.getTrack(trackId), [trackLibrary]);
 
   const getBeatMap = useCallback(
     (trackId: string, rev?: number | 'latest') => trackLibrary.getBeatMap(trackId, rev),
@@ -248,6 +263,10 @@ export function useTrackLibrary(): TrackLibraryControllerState {
     isLoading,
     isImporting,
     busyTrackIds,
+    viewMode,
+    setViewMode,
+    filterQuery,
+    setFilterQuery,
     error,
     exportResult,
     clearError: useCallback(() => setError(null), []),

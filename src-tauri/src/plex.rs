@@ -3,7 +3,8 @@
 //! - Owner account only in v1 (no Plex Home / managed user switching).
 //! - Primary auth: Plex PIN OAuth (`plex.tv/api/v2/pins` + `/api/v2/resources`).
 //! - Fallback auth: Manual Server URL (e.g. Tailscale / LAN) + `X-Plex-Token`.
-//! - All tokens are stored exclusively in macOS Keychain (never in JSON config,
+//! - All tokens are stored exclusively in an owner-only (`chmod 0600`) local file
+//!   `~/Library/Application Support/Drums/plex_secrets.json` (never in JSON config,
 //!   `manifest.json`, `source_ref.json`, query strings, or WebView image URLs).
 //! - Connection priority: Custom/Tailscale URL → Local direct (+ HTTP fallback
 //!   for `*.plex.direct` DNS-rebind failures) → Remote direct → Relay (only
@@ -12,9 +13,11 @@
 //!   exactly 1 `Part`, 1–2 channels, `(audioCodec, container)` in
 //!   `{ flac/flac, pcm/wav, wav/wav, aac/mp4, aac/m4a, mp3/mp3 }`.
 
-use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -38,10 +41,8 @@ use crate::track_library::{
     ExtractionJobEventDto, Sha256,
 };
 
-const KEYCHAIN_SERVICE: &str = "ch.joekearney.drums.plex";
-const KEYCHAIN_SECRETS_BUNDLE: &str = "plex_secrets_v1";
-const KEYCHAIN_AUTH_TOKEN: &str = "auth_token";
-const KEYCHAIN_MANUAL_TOKEN: &str = "manual_token";
+const SECRETS_FILE_NAME: &str = "plex_secrets.json";
+const SECRETS_BUNDLE_KEY: &str = "plex_secrets_v1";
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -168,7 +169,7 @@ pub struct PlexPagedArtistsDto {
 }
 
 // ---------------------------------------------------------------------------
-// Secret storage abstraction (macOS Keychain in production, memory in tests)
+// Secret storage abstraction (`0600` local file in production, memory in tests)
 // ---------------------------------------------------------------------------
 
 pub trait SecretStore: Send + Sync {
@@ -177,39 +178,101 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, key: &str) -> Result<(), String>;
 }
 
-struct KeychainSecretStore;
+struct FileSecretStore {
+    path: PathBuf,
+    io_lock: Mutex<()>,
+}
 
-impl SecretStore for KeychainSecretStore {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, key)
-            .map_err(|e| format!("Keychain entry error: {e}"))?;
-        match entry.get_password() {
-            Ok(val) => Ok(Some(val)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(format!("Failed to read secret from Keychain: {e}")),
+impl FileSecretStore {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            io_lock: Mutex::new(()),
         }
     }
 
-    fn set(&self, key: &str, value: &str) -> Result<(), String> {
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, key)
-            .map_err(|e| format!("Keychain entry error: {e}"))?;
-        entry
-            .set_password(value)
-            .map_err(|e| format!("Failed to save secret in Keychain: {e}"))
+    fn read_map_locked(&self) -> Result<BTreeMap<String, String>, String> {
+        match fs::read_to_string(&self.path) {
+            Ok(raw) => Ok(serde_json::from_str::<BTreeMap<String, String>>(&raw).unwrap_or_default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(e) => Err(format!("Failed to read Plex secrets file: {e}")),
+        }
     }
 
-    fn delete(&self, key: &str) -> Result<(), String> {
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, key)
-            .map_err(|e| format!("Keychain entry error: {e}"))?;
-        match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(format!("Failed to delete secret from Keychain: {e}")),
+    fn write_map_locked(&self, map: &BTreeMap<String, String>) -> Result<(), String> {
+        if map.is_empty() {
+            return match fs::remove_file(&self.path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(format!("Failed to remove Plex secrets file: {e}")),
+            };
         }
+
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create Plex secrets directory: {e}"))?;
+        }
+
+        let bytes = serde_json::to_vec_pretty(map)
+            .map_err(|e| format!("Failed to serialize Plex secrets file: {e}"))?;
+        let tmp_path = self
+            .path
+            .with_extension(format!("json.tmp-{}", next_temp_suffix()));
+
+        let write_result = (|| -> Result<(), String> {
+            let mut opts = OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            opts.mode(0o600);
+            let mut file = opts
+                .open(&tmp_path)
+                .map_err(|e| format!("Failed to create Plex secrets temp file: {e}"))?;
+            file.write_all(&bytes)
+                .map_err(|e| format!("Failed to write Plex secrets temp file: {e}"))?;
+            file.sync_all()
+                .map_err(|e| format!("Failed to sync Plex secrets temp file: {e}"))?;
+            drop(file);
+            #[cfg(unix)]
+            fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))
+                .map_err(|e| format!("Failed to set 0600 permissions on Plex secrets file: {e}"))?;
+            fs::rename(&tmp_path, &self.path)
+                .map_err(|e| format!("Failed to save Plex secrets file: {e}"))?;
+            Ok(())
+        })();
+
+        if write_result.is_err() {
+            let _ = fs::remove_file(&tmp_path);
+        }
+        write_result
     }
 }
 
-fn server_token_key(machine_id: &str) -> String {
-    format!("server_token:{machine_id}")
+impl SecretStore for FileSecretStore {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        let _guard = self.io_lock.lock().expect("plex secrets io mutex");
+        let map = self.read_map_locked()?;
+        Ok(map.get(key).cloned())
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        let _guard = self.io_lock.lock().expect("plex secrets io mutex");
+        let mut map = self.read_map_locked()?;
+        map.insert(key.to_string(), value.to_string());
+        self.write_map_locked(&map)
+    }
+
+    fn delete(&self, key: &str) -> Result<(), String> {
+        let _guard = self.io_lock.lock().expect("plex secrets io mutex");
+        let mut map = self.read_map_locked()?;
+        if map.remove(key).is_some() {
+            self.write_map_locked(&map)?;
+        }
+        Ok(())
+    }
+}
+
+fn secrets_path() -> PathBuf {
+    resolve_app_data_root().join(SECRETS_FILE_NAME)
 }
 
 // ---------------------------------------------------------------------------
@@ -978,7 +1041,7 @@ impl Default for PlexManager {
 impl PlexManager {
     pub fn new() -> Self {
         let cfg_file = config_path();
-        Self::with_dependencies(Arc::new(KeychainSecretStore), cfg_file)
+        Self::with_dependencies(Arc::new(FileSecretStore::new(secrets_path())), cfg_file)
     }
 
     pub fn with_dependencies(secrets: Arc<dyn SecretStore>, config_file: PathBuf) -> Self {
@@ -1119,45 +1182,17 @@ impl PlexManager {
     }
 
     fn ensure_secrets_loaded(&self) -> Result<PlexSecretBundle, String> {
-        let selected_server_id = {
+        {
             let guard = self.state.lock().expect("plex state mutex");
             if guard.secrets_loaded {
                 return Ok(guard.secrets_cache.clone());
             }
-            guard.config.selected_server_id.clone()
-        };
+        }
 
-        let mut bundle = if let Some(raw) = self.secrets.get(KEYCHAIN_SECRETS_BUNDLE)? {
+        let mut bundle = if let Some(raw) = self.secrets.get(SECRETS_BUNDLE_KEY)? {
             serde_json::from_str::<PlexSecretBundle>(&raw).unwrap_or_default()
         } else {
-            // One-time migration from legacy separate Keychain entries into the single bundle.
-            let mut migrated = PlexSecretBundle::default();
-            let mut found_legacy = false;
-            if let Some(tok) = self.secrets.get(KEYCHAIN_AUTH_TOKEN)? {
-                migrated.auth_token = Some(tok);
-                found_legacy = true;
-            }
-            if let Some(tok) = self.secrets.get(KEYCHAIN_MANUAL_TOKEN)? {
-                migrated.manual_token = Some(tok);
-                found_legacy = true;
-            }
-            if let Some(sid) = selected_server_id.as_deref() {
-                if let Some(tok) = self.secrets.get(&server_token_key(sid))? {
-                    migrated.server_tokens.insert(sid.to_string(), tok);
-                    found_legacy = true;
-                }
-            }
-            if found_legacy {
-                let serialized = serde_json::to_string(&migrated)
-                    .map_err(|e| format!("Failed to serialize Plex secrets: {e}"))?;
-                self.secrets.set(KEYCHAIN_SECRETS_BUNDLE, &serialized)?;
-                let _ = self.secrets.delete(KEYCHAIN_AUTH_TOKEN);
-                let _ = self.secrets.delete(KEYCHAIN_MANUAL_TOKEN);
-                if let Some(sid) = selected_server_id.as_deref() {
-                    let _ = self.secrets.delete(&server_token_key(sid));
-                }
-            }
-            migrated
+            PlexSecretBundle::default()
         };
 
         // Never leave empty whitespace tokens in cache.
@@ -1192,25 +1227,20 @@ impl PlexManager {
         mutate(&mut bundle);
         let serialized = serde_json::to_string(&bundle)
             .map_err(|e| format!("Failed to serialize Plex secrets: {e}"))?;
-        self.secrets.set(KEYCHAIN_SECRETS_BUNDLE, &serialized)?;
+        self.secrets.set(SECRETS_BUNDLE_KEY, &serialized)?;
         let mut guard = self.state.lock().expect("plex state mutex");
         guard.secrets_cache = bundle;
         guard.secrets_loaded = true;
         Ok(())
     }
 
-    fn clear_secrets(&self, extra_server_ids: &[String]) {
+    fn clear_secrets(&self) {
         {
             let mut guard = self.state.lock().expect("plex state mutex");
             guard.secrets_cache = PlexSecretBundle::default();
             guard.secrets_loaded = true;
         }
-        let _ = self.secrets.delete(KEYCHAIN_SECRETS_BUNDLE);
-        let _ = self.secrets.delete(KEYCHAIN_AUTH_TOKEN);
-        let _ = self.secrets.delete(KEYCHAIN_MANUAL_TOKEN);
-        for id in extra_server_ids {
-            let _ = self.secrets.delete(&server_token_key(id));
-        }
+        let _ = self.secrets.delete(SECRETS_BUNDLE_KEY);
     }
 
     fn current_pms_context(&self) -> Result<(String, String, String, Option<String>), String> {
@@ -1319,6 +1349,18 @@ impl PlexManager {
         };
 
         if cfg.auth_mode == "manual" {
+            if self.ensure_secrets_loaded()?.manual_token.is_none() {
+                let mut guard = self.state.lock().expect("plex state mutex");
+                guard.config.auth_mode = "none".to_string();
+                guard.active_base_url = None;
+                guard.connection_kind = None;
+                guard.last_error = Some(
+                    "Plex credentials not found locally. Please sign in once to save your session."
+                        .to_string(),
+                );
+                let _ = save_config(&self.config_file, &guard.config);
+                return Ok(self.snapshot_state_locked(&guard));
+            }
             let Some(custom_url) = cfg.custom_server_url.clone() else {
                 let mut guard = self.state.lock().expect("plex state mutex");
                 guard.last_error = Some("No manual Plex server URL configured.".to_string());
@@ -1367,7 +1409,10 @@ impl PlexManager {
             } else {
                 let mut guard = self.state.lock().expect("plex state mutex");
                 guard.config.auth_mode = "none".to_string();
-                guard.last_error = Some("Plex token missing from Keychain. Please sign in again.".to_string());
+                guard.last_error = Some(
+                    "Plex credentials not found locally. Please sign in once to save your session."
+                        .to_string(),
+                );
                 let _ = save_config(&self.config_file, &guard.config);
                 return Ok(self.snapshot_state_locked(&guard));
             }
@@ -1624,19 +1669,7 @@ impl PlexManager {
     }
 
     pub fn disconnect(&self) -> Result<(), String> {
-        let server_ids: Vec<String> = {
-            let guard = self.state.lock().expect("plex state mutex");
-            let mut ids: Vec<String> = guard
-                .servers
-                .iter()
-                .map(|s| s.client_identifier.clone())
-                .collect();
-            if let Some(sel) = &guard.config.selected_server_id {
-                ids.push(sel.clone());
-            }
-            ids
-        };
-        self.clear_secrets(&server_ids);
+        self.clear_secrets();
 
         let mut guard = self.state.lock().expect("plex state mutex");
         let client_id = guard.config.client_identifier.clone();
@@ -1949,6 +1982,7 @@ impl PlexManager {
             .or_else(|| value_as_string(raw_track.get("grandparentTitle")))
             .unwrap_or_else(|| "Unknown Artist".to_string());
         let album = value_as_string(raw_track.get("parentTitle")).unwrap_or_default();
+        let parent_rating_key = value_as_string(raw_track.get("parentRatingKey"));
         let guid = value_as_string(raw_track.get("guid"));
         let thumb_path = value_as_string(raw_track.get("thumb"))
             .or_else(|| value_as_string(raw_track.get("parentThumb")));
@@ -2147,6 +2181,9 @@ impl PlexManager {
         if let Some(g) = guid.as_deref() {
             plex_source_meta["guid"] = json!(g);
         }
+        if let Some(pk) = parent_rating_key.as_deref() {
+            plex_source_meta["parentRatingKey"] = json!(pk);
+        }
 
         let app_clone = app.clone();
         let track_id_clone = track_id.clone();
@@ -2165,6 +2202,146 @@ impl PlexManager {
         .await
         .map_err(|e| format!("plex import extraction task failed: {e}"))?
     }
+
+    pub async fn open_album_in_web(
+        &self,
+        track_id: Option<&str>,
+        server_machine_id: &str,
+        rating_key: &str,
+        parent_rating_key: Option<&str>,
+    ) -> Result<String, String> {
+        let server_id = server_machine_id.trim();
+        let track_key = rating_key.trim();
+        let mut target_key = parent_rating_key
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+
+        if target_key.is_none() && !track_key.is_empty() {
+            let needs_resolve = {
+                let guard = self.state.lock().expect("plex state mutex");
+                guard.active_base_url.is_none() && guard.config.auth_mode != "none"
+            };
+            if needs_resolve {
+                let _ = self.resolve_connection_and_library().await;
+            }
+            if let Ok((client_id, base_url, token, _)) = self.current_pms_context() {
+                let meta_url = format!("{base_url}/library/metadata/{track_key}");
+                if let Ok(meta_json) = self.get_json(&meta_url, &client_id, Some(&token)).await {
+                    let resolved = meta_json
+                        .get("MediaContainer")
+                        .and_then(|mc| mc.get("Metadata"))
+                        .and_then(|v| v.as_array())
+                        .and_then(|arr| arr.first())
+                        .and_then(|raw| value_as_string(raw.get("parentRatingKey")));
+                    if let Some(pk) = resolved {
+                        if let Some(tid) = track_id.map(str::trim).filter(|s| !s.is_empty()) {
+                            let _ = backfill_manifest_parent_rating_key(
+                                &resolve_tracks_root(),
+                                tid,
+                                &pk,
+                            );
+                        }
+                        target_key = Some(pk);
+                    }
+                }
+            }
+        }
+
+        let final_key = target_key.unwrap_or_else(|| track_key.to_string());
+        let manual_base_url = {
+            let guard = self.state.lock().expect("plex state mutex");
+            if guard.config.auth_mode == "manual" {
+                guard
+                    .active_base_url
+                    .clone()
+                    .or_else(|| guard.config.custom_server_url.clone())
+            } else {
+                None
+            }
+        };
+
+        let url = build_plex_web_details_url(server_id, &final_key, manual_base_url.as_deref())?;
+
+        #[cfg(target_os = "macos")]
+        {
+            Command::new("/usr/bin/open")
+                .arg(&url)
+                .spawn()
+                .map_err(|e| format!("Failed to open Plex Web URL: {e}"))?;
+        }
+
+        Ok(url)
+    }
+}
+
+fn build_plex_web_details_url(
+    server_machine_id: &str,
+    metadata_key: &str,
+    manual_base_url: Option<&str>,
+) -> Result<String, String> {
+    let server_id = server_machine_id.trim();
+    let key = metadata_key.trim();
+    if server_id.is_empty() {
+        return Err("Missing Plex server ID".to_string());
+    }
+    if key.is_empty() {
+        return Err("Missing Plex metadata key".to_string());
+    }
+
+    let encoded_server = urlencoding_component(server_id);
+    let encoded_meta_path = urlencoding_component(&format!("/library/metadata/{key}"));
+    let url = match manual_base_url.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(base) => {
+            let trimmed = base.trim_end_matches('/');
+            format!("{trimmed}/web/index.html#!/server/{encoded_server}/details?key={encoded_meta_path}")
+        }
+        None => format!(
+            "https://app.plex.tv/desktop/#!/server/{encoded_server}/details?key={encoded_meta_path}"
+        ),
+    };
+
+    let parsed = Url::parse(&url).map_err(|e| format!("Invalid Plex Web URL: {e}"))?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("Unsupported Plex Web URL scheme".to_string());
+    }
+    Ok(url)
+}
+
+fn backfill_manifest_parent_rating_key(
+    tracks_root: &Path,
+    track_id: &str,
+    parent_rating_key: &str,
+) -> Result<(), String> {
+    track_library::validate_track_id(track_id)?;
+    let pk = parent_rating_key.trim();
+    if pk.is_empty() {
+        return Ok(());
+    }
+    let manifest_path = tracks_root.join(track_id).join("manifest.json");
+    let Some(mut manifest) = read_json_file(&manifest_path)? else {
+        return Ok(());
+    };
+    let should_write = manifest
+        .get("plexSource")
+        .and_then(|v| v.as_object())
+        .map(|src| {
+            src.get("parentRatingKey")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().is_empty())
+                .unwrap_or(true)
+        })
+        .unwrap_or(false);
+    if should_write {
+        if let Some(src) = manifest
+            .get_mut("plexSource")
+            .and_then(|v| v.as_object_mut())
+        {
+            src.insert("parentRatingKey".to_string(), json!(pk));
+            atomic_write_json(&manifest_path, &manifest)?;
+        }
+    }
+    Ok(())
 }
 
 fn urlencoding_component(raw: &str) -> String {
@@ -2172,7 +2349,7 @@ fn urlencoding_component(raw: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Unit tests (pure helpers + config/Keychain isolation)
+// Unit tests (pure helpers + config/secret-store isolation)
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
@@ -2519,47 +2696,167 @@ mod tests {
     }
 
     #[test]
-    fn config_never_persists_tokens_caches_single_bundle_migrates_legacy_and_clears() {
+    fn config_never_persists_tokens_caches_single_bundle_and_clears() {
         let dir = std::env::temp_dir().join(format!("drums-plex-cfg-{}", next_temp_suffix()));
         fs::create_dir_all(&dir).unwrap();
         let cfg_path = dir.join("plex_config.json");
         let secrets = Arc::new(InMemorySecretStore::new());
         let mgr = PlexManager::with_dependencies(secrets.clone(), cfg_path.clone());
 
-        // Seed legacy separate Keychain entries and verify one-time migration into single bundle.
-        secrets.set(KEYCHAIN_AUTH_TOKEN, "super-secret-auth").unwrap();
-        secrets
-            .set(&server_token_key("srv-1"), "super-secret-srv")
-            .unwrap();
+        mgr.update_secrets(|bundle| {
+            bundle.auth_token = Some("super-secret-auth".to_string());
+            bundle
+                .server_tokens
+                .insert("srv-1".to_string(), "super-secret-srv".to_string());
+        })
+        .unwrap();
         {
             let mut guard = mgr.state.lock().unwrap();
             guard.config.auth_mode = "pin".to_string();
             guard.config.selected_server_id = Some("srv-1".to_string());
             guard.active_base_url = Some("http://gen10:32400".to_string());
+            guard.secrets_loaded = false;
+            guard.secrets_cache = PlexSecretBundle::default();
             save_config(&mgr.config_file, &guard.config).unwrap();
         }
         let disk_text = fs::read_to_string(&cfg_path).unwrap();
         assert!(!disk_text.contains("super-secret"));
         assert!(!disk_text.to_lowercase().contains("token"));
 
+        let calls_before_first_load = secrets.get_call_count();
         let (_, _, tok1, _) = mgr.current_pms_context().unwrap();
         assert_eq!(tok1, "super-secret-srv");
         let calls_after_first_load = secrets.get_call_count();
-        assert!(calls_after_first_load > 0);
-        // Subsequent context lookups must hit the in-memory cache (0 Keychain reads).
+        assert!(calls_after_first_load > calls_before_first_load);
+        // Subsequent context lookups must hit the in-memory cache (0 extra store reads).
         let (_, _, tok2, _) = mgr.current_pms_context().unwrap();
         assert_eq!(tok2, "super-secret-srv");
         assert_eq!(secrets.get_call_count(), calls_after_first_load);
-        // Legacy keys removed; single bundle persisted.
-        assert!(secrets.map.lock().unwrap().contains_key(KEYCHAIN_SECRETS_BUNDLE));
-        assert!(!secrets.map.lock().unwrap().contains_key(KEYCHAIN_AUTH_TOKEN));
-        assert!(!secrets.map.lock().unwrap().contains_key(&server_token_key("srv-1")));
+        assert!(secrets.map.lock().unwrap().contains_key(SECRETS_BUNDLE_KEY));
 
         let orig_client_id = mgr.current_client_id();
         mgr.disconnect().unwrap();
         assert_eq!(mgr.current_client_id(), orig_client_id);
         assert!(secrets.map.lock().unwrap().is_empty());
         assert_eq!(mgr.snapshot_state().auth_status, "signed-out");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_secret_store_enforces_0600_persists_and_deletes_file_when_empty() {
+        let dir = std::env::temp_dir().join(format!("drums-plex-secrets-{}", next_temp_suffix()));
+        fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("plex_config.json");
+        let secrets_file = dir.join(SECRETS_FILE_NAME);
+
+        let store = Arc::new(FileSecretStore::new(secrets_file.clone()));
+        let mgr = PlexManager::with_dependencies(store, cfg_path.clone());
+        mgr.update_secrets(|bundle| {
+            bundle.auth_token = Some("auth-tok-1".to_string());
+            bundle
+                .server_tokens
+                .insert("srv-1".to_string(), "srv-tok-1".to_string());
+        })
+        .unwrap();
+        {
+            let mut guard = mgr.state.lock().unwrap();
+            guard.config.auth_mode = "pin".to_string();
+            guard.config.selected_server_id = Some("srv-1".to_string());
+            save_config(&mgr.config_file, &guard.config).unwrap();
+        }
+
+        assert!(secrets_file.exists());
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(&secrets_file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        // Update again and verify atomic rewrite preserves 0600 permissions.
+        mgr.update_secrets(|bundle| {
+            bundle
+                .server_tokens
+                .insert("srv-1".to_string(), "srv-tok-2".to_string());
+        })
+        .unwrap();
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(&secrets_file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        let cfg_text = fs::read_to_string(&cfg_path).unwrap();
+        assert!(!cfg_text.contains("auth-tok-1"));
+        assert!(!cfg_text.contains("srv-tok-2"));
+
+        // Fresh manager instance simulating app restart loads persisted tokens cleanly.
+        let reloaded_store = Arc::new(FileSecretStore::new(secrets_file.clone()));
+        let reloaded = PlexManager::with_dependencies(reloaded_store, cfg_path.clone());
+        {
+            let mut guard = reloaded.state.lock().unwrap();
+            guard.active_base_url = Some("http://gen10:32400".to_string());
+        }
+        let (_, _, tok, _) = reloaded.current_pms_context().unwrap();
+        assert_eq!(tok, "srv-tok-2");
+
+        // Disconnect removes the secrets file completely.
+        reloaded.disconnect().unwrap();
+        assert!(!secrets_file.exists());
+        assert_eq!(reloaded.snapshot_state().auth_status, "signed-out");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn build_plex_web_details_url_supports_hosted_and_manual_servers() {
+        assert_eq!(
+            build_plex_web_details_url("srv/1", "12345", None).unwrap(),
+            "https://app.plex.tv/desktop/#!/server/srv%2F1/details?key=%2Flibrary%2Fmetadata%2F12345"
+        );
+        assert_eq!(
+            build_plex_web_details_url("srv-1", "99", Some("http://gen10:32400/")).unwrap(),
+            "http://gen10:32400/web/index.html#!/server/srv-1/details?key=%2Flibrary%2Fmetadata%2F99"
+        );
+        assert!(build_plex_web_details_url("", "99", None).is_err());
+        assert!(build_plex_web_details_url("srv-1", "   ", None).is_err());
+    }
+
+    #[test]
+    fn backfill_manifest_parent_rating_key_preserves_fields_and_rejects_traversal() {
+        let dir = std::env::temp_dir().join(format!("drums-plex-backfill-{}", next_temp_suffix()));
+        let track_id = "trk-0123456789abcdef";
+        let bundle = dir.join(track_id);
+        fs::create_dir_all(&bundle).unwrap();
+        let manifest_path = bundle.join("manifest.json");
+        atomic_write_json(
+            &manifest_path,
+            &json!({
+                "schemaVersion": 1,
+                "trackId": track_id,
+                "plexSource": {
+                    "serverMachineId": "srv-1",
+                    "ratingKey": "42",
+                    "partId": "99",
+                    "audioCodec": "flac",
+                    "container": "flac",
+                    "importedAt": "2027-01-02T00:00:00Z"
+                }
+            }),
+        )
+        .unwrap();
+
+        backfill_manifest_parent_rating_key(&dir, track_id, "777").unwrap();
+        let updated = read_json_file(&manifest_path).unwrap().unwrap();
+        assert_eq!(updated["plexSource"]["parentRatingKey"], json!("777"));
+        assert_eq!(updated["plexSource"]["ratingKey"], json!("42"));
+
+        // Must not overwrite an already-populated parentRatingKey.
+        backfill_manifest_parent_rating_key(&dir, track_id, "888").unwrap();
+        let unchanged = read_json_file(&manifest_path).unwrap().unwrap();
+        assert_eq!(unchanged["plexSource"]["parentRatingKey"], json!("777"));
+
+        assert!(backfill_manifest_parent_rating_key(&dir, "../etc", "777").is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

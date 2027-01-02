@@ -2,6 +2,7 @@ import type {
   ExtractionJobEvent,
   PlexConnectionKind,
   PlexConnectionState,
+  PlexSourceProvenance,
   PlexTrackItem,
   TrackSummary,
 } from '../platform';
@@ -174,4 +175,28 @@ export function formatConnectionOrigin(state: PlexConnectionState | null): strin
 
 export function isPlexConnected(state: PlexConnectionState | null): boolean {
   return state?.authStatus === 'signed-in' && Boolean(state.activeBaseUrl);
+}
+
+/**
+ * Build a Plex Web URL targeting the track's album/release (`parentRatingKey`),
+ * falling back to `ratingKey` when album key isn't persisted yet.
+ */
+export function buildPlexWebAlbumUrl(
+  plexSource: PlexSourceProvenance,
+  connectionState?: PlexConnectionState | null,
+): string {
+  const key = plexSource.parentRatingKey?.trim() || plexSource.ratingKey.trim();
+  const encodedServer = encodeURIComponent(plexSource.serverMachineId.trim());
+  const encodedKey = encodeURIComponent(`/library/metadata/${key}`);
+
+  if (
+    connectionState?.connectionKind === 'custom' &&
+    connectionState.accountName === null &&
+    connectionState.activeBaseUrl
+  ) {
+    const base = connectionState.activeBaseUrl.trim().replace(/\/+$/, '');
+    return `${base}/web/index.html#!/server/${encodedServer}/details?key=${encodedKey}`;
+  }
+
+  return `https://app.plex.tv/desktop/#!/server/${encodedServer}/details?key=${encodedKey}`;
 }

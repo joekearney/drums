@@ -427,7 +427,13 @@ describe('tauriPlatform (M1 mock IPC)', () => {
         calls.push(cmd);
         if (cmd === 'engine_ping') return 1000;
         if (cmd === 'backing_load') {
-          return { durationSec: 4, beatCount: 4, hasOriginal: false, hasNoDrums: true, hasDrums: false };
+          return {
+            durationSec: 4,
+            beatCount: 4,
+            hasOriginal: false,
+            hasNoDrums: true,
+            hasDrums: false,
+          };
         }
         if (cmd === 'backing_start') {
           return {
@@ -462,14 +468,53 @@ describe('tauriPlatform (M1 mock IPC)', () => {
         status: 'approved',
         durationSec: 4,
         globalOffsetMs: 0,
-        extractionConfig: { tracker: 'beat-this-final0', solver: 'drift-guard-v1', inputSource: 'full_mix', resampler: 'soxr_hq' },
-        solverKnobs: { modeOverride: 'auto', bpmHint: null, octaveMode: 'auto', meterOverride: 'auto', downbeatPhaseOffset: 0, stiffness: 140, defaultClickStyle: { accentDownbeat: false, countInBars: 1, muteInFlaggedSilence: true, volume: 0.8 } },
-        gridInfo: { autoMode: 'constant-grid', chosenMode: 'constant-grid', snappedBpm: 120, snappedToInteger: true, medianBpm: 120, hcResMedMs: 2, hcResP95Ms: 5, driftBpmPerMin: 0 },
-        downbeatInfo: { meter: 4, phase: 0, phaseMargin: 0.9, meterScores: { '4': 0.9 }, ambiguousBars: [] },
+        extractionConfig: {
+          tracker: 'beat-this-final0',
+          solver: 'drift-guard-v1',
+          inputSource: 'full_mix',
+          resampler: 'soxr_hq',
+        },
+        solverKnobs: {
+          modeOverride: 'auto',
+          bpmHint: null,
+          octaveMode: 'auto',
+          meterOverride: 'auto',
+          downbeatPhaseOffset: 0,
+          stiffness: 140,
+          defaultClickStyle: {
+            accentDownbeat: false,
+            countInBars: 1,
+            muteInFlaggedSilence: true,
+            volume: 0.8,
+          },
+        },
+        gridInfo: {
+          autoMode: 'constant-grid',
+          chosenMode: 'constant-grid',
+          snappedBpm: 120,
+          snappedToInteger: true,
+          medianBpm: 120,
+          hcResMedMs: 2,
+          hcResP95Ms: 5,
+          driftBpmPerMin: 0,
+        },
+        downbeatInfo: {
+          meter: 4,
+          phase: 0,
+          phaseMargin: 0.9,
+          meterScores: { '4': 0.9 },
+          ambiguousBars: [],
+        },
         tempoCandidates: [],
         sectionSplits: [],
         timeSignatures: [{ startBeatIndex: 0, numerator: 4, denominator: 4 }],
-        beats: [0.5, 1.0, 1.5, 2.0].map((t, i) => ({ timeSec: t, confidence: 1, isDownbeat: i === 0, barIndex: 0, beatInBar: i })),
+        beats: [0.5, 1.0, 1.5, 2.0].map((t, i) => ({
+          timeSec: t,
+          confidence: 1,
+          isDownbeat: i === 0,
+          barIndex: 0,
+          beatInBar: i,
+        })),
         anchors: [],
         flaggedRegions: [],
         localBpmCurve1Hz: [120],
@@ -530,7 +575,13 @@ describe('tauriPlatform (M1 mock IPC)', () => {
         hcResP95Ms: 5,
         driftBpmPerMin: 0,
       },
-      downbeatInfo: { meter: 4, phase: 0, phaseMargin: 0.9, meterScores: { '4': 0.9 }, ambiguousBars: [] },
+      downbeatInfo: {
+        meter: 4,
+        phase: 0,
+        phaseMargin: 0.9,
+        meterScores: { '4': 0.9 },
+        ambiguousBars: [],
+      },
       tempoCandidates: [],
       sectionSplits: [],
       timeSignatures: [{ startBeatIndex: 0, numerator: 4, denominator: 4 }],
@@ -588,9 +639,14 @@ describe('tauriPlatform (M1 mock IPC)', () => {
         }
         if (cmd === 'library_resolve_beatmap') return sampleBeatMap;
         if (cmd === 'library_start_separation') return 'job-sep-1';
-        if (cmd === 'library_export_v51_wav') return ['/tmp/Home_at_La.wav', '/tmp/Home_at_La_Click.wav'];
+        if (cmd === 'library_export_v51_wav')
+          return ['/tmp/Home_at_La.wav', '/tmp/Home_at_La_Click.wav'];
         if (cmd === 'library_get_local_stem_paths') {
-          return { sourcePath: '/Music/Home.flac', noDrumsPath: '/cache/no_drums.flac', drumsPath: null };
+          return {
+            sourcePath: '/Music/Home.flac',
+            noDrumsPath: '/cache/no_drums.flac',
+            drumsPath: null,
+          };
         }
         if (cmd === 'library_read_peaks') return [12, 244, 60, 196];
         return undefined;
@@ -613,9 +669,15 @@ describe('tauriPlatform (M1 mock IPC)', () => {
     expect(saved.revision).toBe(2);
     expect(saved.status).toBe('approved');
 
-    const jobId = await platform.trackLibrary.startStemSeparation('trk-0123456789abcdef', 'preview');
+    const jobId = await platform.trackLibrary.startStemSeparation(
+      'trk-0123456789abcdef',
+      'preview',
+    );
     expect(jobId).toBe('job-sep-1');
-    const hqJobId = await platform.trackLibrary.startStemSeparation('trk-0123456789abcdef', 'quality');
+    const hqJobId = await platform.trackLibrary.startStemSeparation(
+      'trk-0123456789abcdef',
+      'quality',
+    );
     expect(hqJobId).toBe('job-sep-1');
 
     const exported = await platform.trackLibrary.exportV51Wav('trk-0123456789abcdef', {
@@ -703,7 +765,9 @@ describe('tauriPlatform (M1 mock IPC)', () => {
           };
         }
         if (cmd === 'plex_list_artist_albums') {
-          return [{ ratingKey: '2', title: 'Kind of Blue', artistTitle: 'Miles Davis', year: 1959 }];
+          return [
+            { ratingKey: '2', title: 'Kind of Blue', artistTitle: 'Miles Davis', year: 1959 },
+          ];
         }
         if (cmd === 'plex_list_album_tracks') {
           return [];
@@ -721,6 +785,9 @@ describe('tauriPlatform (M1 mock IPC)', () => {
         }
         if (cmd === 'plex_get_thumb_data_url') {
           return 'data:image/jpeg;base64,abcd';
+        }
+        if (cmd === 'plex_open_album_web') {
+          return 'https://app.plex.tv/desktop/#!/server/srv-1/details?key=%2Flibrary%2Fmetadata%2F777';
         }
         return undefined;
       },
@@ -754,7 +821,23 @@ describe('tauriPlatform (M1 mock IPC)', () => {
     expect(imported.trackId).toBe('trk-0123456789abcdef');
     const thumb = await platform.plexCatalog.getThumbDataUrl?.('/library/metadata/2/thumb/1');
     expect(thumb).toBe('data:image/jpeg;base64,abcd');
+    const albumUrl = await platform.plexCatalog.openAlbumInWeb?.({
+      trackId: 'trk-0123456789abcdef',
+      serverMachineId: 'srv-1',
+      ratingKey: '42',
+      parentRatingKey: '777',
+    });
+    expect(albumUrl).toContain('777');
     await platform.plexCatalog.disconnect();
+
+    expect(
+      mock.calls.some(
+        (c) =>
+          c.cmd === 'plex_open_album_web' &&
+          c.args?.serverMachineId === 'srv-1' &&
+          c.args?.parentRatingKey === '777',
+      ),
+    ).toBe(true);
 
     expect(mock.calls.some((c) => c.cmd === 'plex_set_allow_relay' && c.args?.allow === true)).toBe(
       true,

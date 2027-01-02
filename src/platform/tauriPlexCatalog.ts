@@ -115,4 +115,18 @@ export class TauriPlexCatalog implements PlexCatalogService {
     const res = await this.ipc.invoke<string | null>('plex_get_thumb_data_url', { thumbPath });
     return res ?? null;
   }
+
+  async openAlbumInWeb(opts: {
+    readonly trackId?: string;
+    readonly serverMachineId: string;
+    readonly ratingKey: string;
+    readonly parentRatingKey?: string | null;
+  }): Promise<string> {
+    return this.ipc.invoke<string>('plex_open_album_web', {
+      trackId: opts.trackId ?? null,
+      serverMachineId: opts.serverMachineId,
+      ratingKey: opts.ratingKey,
+      parentRatingKey: opts.parentRatingKey ?? null,
+    });
+  }
 }
