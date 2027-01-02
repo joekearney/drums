@@ -1,6 +1,7 @@
 import type {
   BackingTrackStemMix,
   BeatMapAnchor,
+  BeatMapFlagKind,
   BeatMapFlaggedRegion,
 } from '../core/clock';
 
@@ -58,6 +59,30 @@ export function computeTapBpm(tapTimestampsMs: readonly number[]): number | null
     return null;
   }
   return Math.round(Math.max(40, Math.min(240, bpm)) * 10) / 10;
+}
+
+/**
+ * Map internal BeatMap flag kind identifiers to concise, drummer-friendly labels.
+ */
+export function formatFlagKindLabel(kind: BeatMapFlagKind): string {
+  switch (kind) {
+    case 'intro_silence':
+      return 'Intro silence';
+    case 'trailing_silence':
+      return 'Outro silence';
+    case 'octave_ambiguity':
+      return 'Half / double-time?';
+    case 'low_confidence':
+      return 'Quiet / dropout';
+    case 'tempo_jump':
+      return 'Tempo jump';
+    case 'downbeat_uncertainty':
+      return 'Beat 1 drift';
+    case 'phase_mismatch':
+      return 'Grid off-beat';
+    case 'tempo_change':
+      return 'Tempo shift';
+  }
 }
 
 /**

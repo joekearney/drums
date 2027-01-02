@@ -12,6 +12,7 @@ import {
   computeTapBpm,
   deleteAnchorNear,
   filterVisibleFlags,
+  formatFlagKindLabel,
   hasWarningFlags,
   toggleAnchorList,
   type AuditionPreset,
@@ -73,7 +74,8 @@ export function ClickApprovalView({
   const [isDirty, setIsDirty] = useState(false);
   const [lastSolveMs, setLastSolveMs] = useState<number | null>(null);
 
-  const [adjustOpen, setAdjustOpen] = useState(false);
+  const [helpEnabled, setHelpEnabled] = useState(false);
+  const [fineTuneOpen, setFineTuneOpen] = useState(false);
   const [pinMode, setPinMode] = useState(false);
   const [showDownbeatFlags, setShowDownbeatFlags] = useState(false);
   const [activeFlagId, setActiveFlagId] = useState<string | null>(null);
@@ -133,7 +135,7 @@ export function ClickApprovalView({
 
         setLastSolveMs(bm.solveTimeMs ?? null);
         setViewWindow({ startSec: 0, endSec: Math.max(1, bm.durationSec) });
-        setAdjustOpen(hasWarningFlags(bm.flaggedRegions));
+        setFineTuneOpen(hasWarningFlags(bm.flaggedRegions));
         setCountInBars(bm.solverKnobs.defaultClickStyle.countInBars);
         setActivePreset(stemPaths.noDrumsPath ? 'drumless' : 'orig');
 
@@ -352,6 +354,11 @@ export function ClickApprovalView({
     return filterVisibleFlags(beatMap.flaggedRegions, clock.accentDownbeat, showDownbeatFlags);
   }, [beatMap, clock.accentDownbeat, showDownbeatFlags]);
 
+  const activeFlag = useMemo(() => {
+    if (!activeFlagId) return null;
+    return visibleFlags.find((f) => f.id === activeFlagId) ?? null;
+  }, [activeFlagId, visibleFlags]);
+
   const jumpToFlag = useCallback(
     (flagId: string) => {
       if (!beatMap) return;
@@ -367,9 +374,24 @@ export function ClickApprovalView({
           endBeat: tl.getBeatAtTimeSec(flag.endSec),
         });
       }
-      showToast(`Looped: ${flag.reason}`);
     },
-    [beatMap, showToast, visibleFlags],
+    [beatMap, visibleFlags],
+  );
+
+  const stepFlag = useCallback(
+    (delta: 1 | -1) => {
+      if (visibleFlags.length === 0) return;
+      const curIdx = visibleFlags.findIndex((f) => f.id === activeFlagId);
+      const nextIdx =
+        curIdx < 0
+          ? delta === 1
+            ? 0
+            : visibleFlags.length - 1
+          : (curIdx + delta + visibleFlags.length) % visibleFlags.length;
+      const target = visibleFlags[nextIdx];
+      if (target) jumpToFlag(target.id);
+    },
+    [activeFlagId, jumpToFlag, visibleFlags],
   );
 
   const loopBoundsSec = useMemo(() => {
@@ -410,13 +432,18 @@ export function ClickApprovalView({
     }
   }, [runResolve, showToast, tapTimestamps]);
 
-  // Keyboard shortcuts: Space, L, P, [, ], Cmd/Ctrl+Z.
+  // Keyboard shortcuts: Space, L, P, [, ], ?, Cmd/Ctrl+Z.
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (shouldIgnoreShortcut(ev.target)) return;
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z') {
         ev.preventDefault();
         handleUndo();
+        return;
+      }
+      if (!ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key === '?') {
+        ev.preventDefault();
+        setHelpEnabled((prev) => !prev);
         return;
       }
       if (ev.code === 'Space') {
@@ -434,18 +461,12 @@ export function ClickApprovalView({
       } else if (ev.key === '[' || ev.key === ']') {
         if (visibleFlags.length === 0) return;
         ev.preventDefault();
-        const curIdx = visibleFlags.findIndex((f) => f.id === activeFlagId);
-        const nextIdx =
-          ev.key === ']'
-            ? (curIdx + 1) % visibleFlags.length
-            : (curIdx - 1 + visibleFlags.length) % visibleFlags.length;
-        const target = visibleFlags[nextIdx];
-        if (target) jumpToFlag(target.id);
+        stepFlag(ev.key === ']' ? 1 : -1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeFlagId, handleToggleAnchor, handleToggleLoop, handleUndo, jumpToFlag, visibleFlags]);
+  }, [handleToggleAnchor, handleToggleLoop, handleUndo, stepFlag, visibleFlags.length]);
 
   const handlePreset = (preset: AuditionPreset) => {
     setActivePreset(preset);
@@ -486,8 +507,8 @@ export function ClickApprovalView({
 
   const modes: ReadonlyArray<{ value: BeatMapModeOverride; label: string }> = [
     { value: 'auto', label: 'Auto' },
-    { value: 'constant-grid', label: 'Constant' },
-    { value: 'adaptive-tempo', label: 'Adaptive' },
+    { value: 'constant-grid', label: 'Studio Grid' },
+    { value: 'adaptive-tempo', label: 'Live Tempo' },
   ];
 
   const handleCandidateClick = (bpm: number, octaveFactor: number) => {
@@ -502,7 +523,7 @@ export function ClickApprovalView({
 
   return (
     <section className={styles.workbench} aria-label="Click Approval Workbench">
-      {/* 1. Header Bar */}
+      {/* Zone 1: Document Header */}
       <div className={styles.headerBar}>
         <div className={styles.headerLeft}>
           <button type="button" onClick={onBackToTracks} className={styles.btn}>
@@ -518,35 +539,29 @@ export function ClickApprovalView({
               >
                 {beatMap.status === 'approved' ? 'APPROVED' : 'DRAFT'} r{beatMap.revision}
               </span>
-              {lastSolveMs !== null && (
-                <span className={styles.solveMeta}>Drift-Guard · {lastSolveMs.toFixed(1)} ms</span>
-              )}
             </div>
             <p className={styles.subtitle}>
               {manifest?.artist ? `${manifest.artist} · ` : ''}
               {formatTime(beatMap.durationSec)} ·{' '}
-              {hasNoDrums ? 'Drumless ready' : sepRunning ? `Separating stems ${sepPct}%` : 'Original only'}
+              {hasNoDrums
+                ? 'Drumless ready'
+                : sepRunning
+                  ? `Separating stems ${sepPct}%`
+                  : 'Original only'}
             </p>
           </div>
         </div>
 
         <div className={styles.headerActions}>
-          <div className={styles.segmented} role="group" aria-label="Solver mode">
-            {modes.map((m) => (
-              <button
-                key={m.value}
-                type="button"
-                disabled={isResolving}
-                aria-pressed={beatMap.solverKnobs.modeOverride === m.value}
-                onClick={() => void runResolve({ modeOverride: m.value }, `Mode → ${m.label}`)}
-                className={`${styles.segBtn} ${
-                  beatMap.solverKnobs.modeOverride === m.value ? styles.segBtnActive : ''
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            aria-pressed={helpEnabled}
+            onClick={() => setHelpEnabled((prev) => !prev)}
+            title="Toggle contextual help (?)"
+            className={`${styles.btn} ${helpEnabled ? styles.btnPrimary : ''}`}
+          >
+            ? Help
+          </button>
           {isDirty && (
             <button
               type="button"
@@ -580,212 +595,263 @@ export function ClickApprovalView({
         </div>
       </div>
 
-      {/* 2. Secondary Solver Strip */}
-      <div className={styles.solverStrip}>
-        <div className={styles.solverGroup}>
-          <span className={styles.mutedLabel}>Tempo:</span>
-          <span className={styles.bpmSummary}>
-            {isAdaptive
-              ? `~${baseBpm.toFixed(1)} BPM (${Math.round(bpmMin)}–${Math.round(bpmMax)})`
-              : `${baseBpm.toFixed(1)} BPM (locked)`}
-          </span>
-          {beatMap.tempoCandidates.slice(0, 4).map((c) => {
-            const isNear = Math.abs(c.bpm - baseBpm) < 1.5;
-            return (
-              <button
-                key={`${c.bpm}-${c.octaveFactor}`}
-                type="button"
-                disabled={isResolving}
-                onClick={() => handleCandidateClick(c.bpm, c.octaveFactor)}
-                className={`${styles.chip} ${styles.chipMono} ${isNear ? styles.chipActive : ''}`}
-              >
-                {c.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className={styles.solverGroup}>
-          <button
-            type="button"
-            aria-pressed={!pinMode}
-            onClick={() => setPinMode(false)}
-            className={`${styles.chip} ${!pinMode ? styles.chipActive : ''}`}
-          >
-            Click: Seek
-          </button>
-          <button
-            type="button"
-            aria-pressed={pinMode}
-            onClick={() => setPinMode(true)}
-            className={`${styles.chip} ${pinMode ? styles.chipActive : ''}`}
-          >
-            Pin Mode
-          </button>
-          <button
-            type="button"
-            aria-expanded={adjustOpen}
-            onClick={() => setAdjustOpen((open) => !open)}
-            className={styles.btn}
-          >
-            {adjustOpen ? 'Adjust ▴' : 'Adjust ▾'}
-          </button>
-        </div>
-      </div>
-
-      {/* Collapsible Adjust Drawer (Option A) */}
-      {adjustOpen && (
-        <div className={styles.adjustDrawer}>
-          <div className={styles.adjustGroup}>
-            <span className={styles.mutedLabel}>Offset:</span>
-            <button
-              type="button"
-              onClick={() => handleNudgeOffset(-5)}
-              className={`${styles.btn} ${styles.btnSmall}`}
-            >
-              −5 ms
-            </button>
-            <span className={styles.offsetReadout}>
-              {beatMap.globalOffsetMs > 0 ? '+' : ''}
-              {Math.round(beatMap.globalOffsetMs)} ms
-            </span>
-            <button
-              type="button"
-              onClick={() => handleNudgeOffset(5)}
-              className={`${styles.btn} ${styles.btnSmall}`}
-            >
-              +5 ms
-            </button>
-          </div>
-
-          <label className={styles.adjustGroup}>
-            <span className={styles.mutedLabel}>Stiffness</span>
-            <input
-              type="range"
-              min={40}
-              max={280}
-              step={10}
-              value={beatMap.solverKnobs.stiffness}
-              onChange={(e) =>
-                void runResolve({ stiffness: Number(e.target.value) }, 'Updated stiffness')
-              }
-              className={styles.slider}
-            />
-            <span className={styles.solveMeta}>{beatMap.solverKnobs.stiffness}</span>
-          </label>
-
-          <div
-            className={`${styles.adjustGroup} ${
-              !clock.accentDownbeat ? styles.adjustGroupMuted : ''
-            }`}
-          >
-            <span className={styles.mutedLabel}>Meter:</span>
-            <select
-              aria-label="Meter override"
-              disabled={!clock.accentDownbeat || isResolving}
-              value={String(beatMap.solverKnobs.meterOverride)}
-              onChange={(e) => {
-                const raw = e.target.value;
-                const val: BeatMapMeterOverride =
-                  raw === 'auto' ? 'auto' : (Number(raw) as BeatMapMeterOverride);
-                void runResolve({ meterOverride: val }, `Meter → ${raw}`);
-              }}
-              className={styles.select}
-            >
-              {METER_OPTIONS.map((m) => (
-                <option key={String(m)} value={String(m)}>
-                  {m === 'auto' ? `Auto (${beatMap.downbeatInfo.meter}/4)` : `${m}/4`}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              disabled={!clock.accentDownbeat || isResolving}
-              title="Shift Beat 1 left"
-              onClick={() =>
-                void runResolve(
-                  { downbeatPhaseOffset: beatMap.solverKnobs.downbeatPhaseOffset - 1 },
-                  'Shifted Beat 1 left',
-                )
-              }
-              className={`${styles.btn} ${styles.btnSmall}`}
-            >
-              ←
-            </button>
-            <button
-              type="button"
-              disabled={!clock.accentDownbeat || isResolving}
-              title="Shift Beat 1 right"
-              onClick={() =>
-                void runResolve(
-                  { downbeatPhaseOffset: beatMap.solverKnobs.downbeatPhaseOffset + 1 },
-                  'Shifted Beat 1 right',
-                )
-              }
-              className={`${styles.btn} ${styles.btnSmall}`}
-            >
-              →
-            </button>
-            {!clock.accentDownbeat && (
-              <span className={styles.mutedLabel}>(enable Accent Beat 1)</span>
-            )}
-          </div>
-
-          <div className={styles.adjustRight}>
-            <button
-              type="button"
-              disabled={isResolving}
-              onClick={() => {
-                const t = clock.trackTimeSec;
-                const nextSplits = [...beatMap.sectionSplits, { timeSec: t }].sort(
-                  (a, b) => a.timeSec - b.timeSec,
-                );
-                void runResolve(
-                  { sectionSplits: nextSplits },
-                  `Added section split at ${formatTime(t, true)}`,
-                );
-              }}
-              className={`${styles.btn} ${styles.btnSmall}`}
-            >
-              Split Section
-            </button>
-            <button
-              type="button"
-              disabled={isResolving}
-              onClick={handleTapBpm}
-              className={`${styles.btn} ${styles.btnSmall}`}
-              title="Tap 4–8 beats to set a soft ±14% tempo prior"
-            >
-              Tap BPM{tapTimestamps.length > 0 && tapTimestamps.length < 4 ? ` (${tapTimestamps.length}/4)` : ''}
-            </button>
-            <button
-              type="button"
-              disabled={undoStack.length === 0}
-              onClick={handleUndo}
-              className={`${styles.btn} ${styles.btnSmall}`}
-            >
-              Undo
-            </button>
-            <button
-              type="button"
-              disabled={beatMap.anchors.length === 0 || isResolving}
-              onClick={() => void runResolve({ anchors: [] }, 'Cleared pinned anchors')}
-              className={`${styles.btn} ${styles.btnSmall}`}
-            >
-              Clear Pins
-            </button>
-          </div>
+      {helpEnabled && (
+        <div className={styles.helpBanner} role="note">
+          <strong>30-Second Verify:</strong> 1. Press <kbd className={styles.kbd}>Space</kbd> to
+          audition the click against the track &nbsp;→&nbsp; 2. Click amber flags below to jump &amp;
+          loop tricky spots &nbsp;→&nbsp; 3. Hit <strong>Approve &amp; Practice</strong> when it
+          locks in.
         </div>
       )}
 
-      {/* 3. Main Body */}
+      {/* Zone 2: Tempo & Click Setup */}
+      <div className={styles.tempoZone}>
+        <div className={styles.tempoPrimaryRow}>
+          <div className={styles.controlGroup}>
+            <div className={styles.segmented} role="group" aria-label="Tempo tracking mode">
+              {modes.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  disabled={isResolving}
+                  aria-pressed={beatMap.solverKnobs.modeOverride === m.value}
+                  onClick={() => void runResolve({ modeOverride: m.value }, `Mode → ${m.label}`)}
+                  className={`${styles.segBtn} ${
+                    beatMap.solverKnobs.modeOverride === m.value ? styles.segBtnActive : ''
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <span className={styles.bpmSummary}>
+              {isAdaptive
+                ? `~${baseBpm.toFixed(1)} BPM (${Math.round(bpmMin)}–${Math.round(bpmMax)})`
+                : `${baseBpm.toFixed(1)} BPM`}
+            </span>
+            {beatMap.tempoCandidates.slice(0, 4).map((c) => {
+              const isNear = Math.abs(c.bpm - baseBpm) < 1.5;
+              return (
+                <button
+                  key={`${c.bpm}-${c.octaveFactor}`}
+                  type="button"
+                  disabled={isResolving}
+                  onClick={() => handleCandidateClick(c.bpm, c.octaveFactor)}
+                  className={`${styles.chip} ${styles.chipMono} ${isNear ? styles.chipActive : ''}`}
+                >
+                  {c.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className={styles.controlGroup}>
+            <button
+              type="button"
+              aria-pressed={clock.accentDownbeat}
+              onClick={() => clock.setAccentDownbeat(!clock.accentDownbeat)}
+              className={`${styles.chip} ${clock.accentDownbeat ? styles.chipActive : ''}`}
+            >
+              Accent Beat 1
+            </button>
+            <button
+              type="button"
+              aria-expanded={fineTuneOpen}
+              onClick={() => setFineTuneOpen((open) => !open)}
+              className={styles.btn}
+            >
+              {fineTuneOpen ? 'Fine-tune ▴' : 'Fine-tune ▾'}
+            </button>
+          </div>
+        </div>
+
+        {helpEnabled && (
+          <p className={styles.helpInline}>
+            <strong>Studio Grid</strong> locks to one steady BPM (programmed or click-tracked songs).{' '}
+            <strong>Live Tempo</strong> follows natural human push and pull. Use{' '}
+            <strong>½× / 2×</strong> chips if the click feels twice as fast or half as slow.{' '}
+            <strong>Accent Beat 1</strong> is off by default for uniform, unaccented clicks.
+          </p>
+        )}
+
+        {fineTuneOpen && (
+          <div className={styles.fineTuneDrawer}>
+            <div className={styles.fineTuneGrid}>
+              {/* Sub-group 1: Timing & Feel */}
+              <div className={styles.fineTuneSection}>
+                <span className={styles.sectionLabel}>Timing &amp; Feel</span>
+                <div className={styles.fineTuneRow}>
+                  <span className={styles.mutedLabel}>Offset</span>
+                  <button
+                    type="button"
+                    onClick={() => handleNudgeOffset(-5)}
+                    className={`${styles.btn} ${styles.btnSmall}`}
+                  >
+                    −5 ms
+                  </button>
+                  <span className={styles.offsetReadout}>
+                    {beatMap.globalOffsetMs > 0 ? '+' : ''}
+                    {Math.round(beatMap.globalOffsetMs)} ms
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleNudgeOffset(5)}
+                    className={`${styles.btn} ${styles.btnSmall}`}
+                  >
+                    +5 ms
+                  </button>
+                </div>
+                <div className={styles.fineTuneRow}>
+                  <label className={styles.inlineSliderLabel}>
+                    <span className={styles.mutedLabel}>Stiffness</span>
+                    {helpEnabled && <span className={styles.hintTag}>Loose</span>}
+                    <input
+                      type="range"
+                      min={40}
+                      max={280}
+                      step={10}
+                      value={beatMap.solverKnobs.stiffness}
+                      onChange={(e) =>
+                        void runResolve({ stiffness: Number(e.target.value) }, 'Updated stiffness')
+                      }
+                      className={styles.slider}
+                    />
+                    {helpEnabled && <span className={styles.hintTag}>Rigid</span>}
+                    <span className={styles.monoValue}>{beatMap.solverKnobs.stiffness}</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={isResolving}
+                    onClick={handleTapBpm}
+                    className={`${styles.btn} ${styles.btnSmall}`}
+                    title="Tap 4–8 beats to set a soft tempo prior"
+                  >
+                    Tap BPM
+                    {tapTimestamps.length > 0 && tapTimestamps.length < 4
+                      ? ` (${tapTimestamps.length}/4)`
+                      : ''}
+                  </button>
+                </div>
+              </div>
+
+              {/* Sub-group 2: Bar & Meter */}
+              <div className={styles.fineTuneSection}>
+                <span className={styles.sectionLabel}>Bar &amp; Meter</span>
+                {clock.accentDownbeat ? (
+                  <div className={styles.fineTuneRow}>
+                    <select
+                      aria-label="Meter override"
+                      disabled={isResolving}
+                      value={String(beatMap.solverKnobs.meterOverride)}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const val: BeatMapMeterOverride =
+                          raw === 'auto' ? 'auto' : (Number(raw) as BeatMapMeterOverride);
+                        void runResolve({ meterOverride: val }, `Meter → ${raw}`);
+                      }}
+                      className={styles.select}
+                    >
+                      {METER_OPTIONS.map((m) => (
+                        <option key={String(m)} value={String(m)}>
+                          {m === 'auto' ? `Auto (${beatMap.downbeatInfo.meter}/4)` : `${m}/4`}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={isResolving}
+                      title="Shift Beat 1 left"
+                      onClick={() =>
+                        void runResolve(
+                          { downbeatPhaseOffset: beatMap.solverKnobs.downbeatPhaseOffset - 1 },
+                          'Shifted Beat 1 left',
+                        )
+                      }
+                      className={`${styles.btn} ${styles.btnSmall}`}
+                    >
+                      Shift Beat 1 ←
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isResolving}
+                      title="Shift Beat 1 right"
+                      onClick={() =>
+                        void runResolve(
+                          { downbeatPhaseOffset: beatMap.solverKnobs.downbeatPhaseOffset + 1 },
+                          'Shifted Beat 1 right',
+                        )
+                      }
+                      className={`${styles.btn} ${styles.btnSmall}`}
+                    >
+                      →
+                    </button>
+                  </div>
+                ) : (
+                  <div className={styles.fineTuneRow}>
+                    <span className={styles.mutedLabel}>Meter &amp; Beat 1 hidden</span>
+                    <button
+                      type="button"
+                      onClick={() => clock.setAccentDownbeat(true)}
+                      className={`${styles.btn} ${styles.btnSmall}`}
+                    >
+                      Enable Accent Beat 1
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Sub-group 3: Playback Defaults */}
+              <div className={styles.fineTuneSection}>
+                <span className={styles.sectionLabel}>Playback Defaults</span>
+                <div className={styles.fineTuneRow}>
+                  <label className={styles.checkLabel}>
+                    <input
+                      type="checkbox"
+                      checked={clock.muteInFlaggedSilence}
+                      onChange={(e) => clock.setMuteInFlaggedSilence(e.target.checked)}
+                    />
+                    Mute in silence
+                  </label>
+                  <label className={styles.inlineSliderLabel}>
+                    <span className={styles.mutedLabel}>Count-in</span>
+                    <select
+                      aria-label="Count-in bars"
+                      value={countInBars}
+                      onChange={(e) => setCountInBars(Number(e.target.value) as 0 | 1 | 2)}
+                      className={styles.select}
+                    >
+                      <option value={0}>0 bars</option>
+                      <option value={1}>1 bar</option>
+                      <option value={2}>2 bars</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {helpEnabled && (
+              <p className={styles.helpInline}>
+                <strong>Offset</strong> nudges the entire click earlier/later if it consistently
+                leads or drags. <strong>Stiffness</strong> controls how tightly Live Tempo smooths
+                over fills (higher = steadier). <strong>Tap BPM</strong> only needs 4–8 taps to
+                nudge the tempo estimate—no need to tap the whole song. <strong>Mute in silence</strong>{' '}
+                silences clicks during intro/outro dead air.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Zone 3: Timeline & Flag Review */}
       <div className={styles.mainBody}>
         {isTrackLoading && clock.backingLoadProgress && (
           <div className={styles.loadBar} role="progressbar">
             <div className={styles.progressTrack}>
               <div
                 className={styles.progressFill}
-                style={{ width: `${Math.round(Math.max(2, clock.backingLoadProgress.progress01 * 100))}%` }}
+                style={{
+                  width: `${Math.round(Math.max(2, clock.backingLoadProgress.progress01 * 100))}%`,
+                }}
               />
             </div>
             <span>
@@ -795,11 +861,11 @@ export function ClickApprovalView({
           </div>
         )}
 
-        {/* Flagged-regions chip strip */}
+        {/* Flag Review Strip */}
         <div className={styles.flagBar}>
-          <span className={styles.mutedLabel}>Flags:</span>
+          <span className={styles.mutedLabel}>Review spots:</span>
           {visibleFlags.length === 0 ? (
-            <span className={`${styles.pill} ${styles.pillApproved}`}>No active flags</span>
+            <span className={`${styles.pill} ${styles.pillApproved}`}>No flagged spots</span>
           ) : (
             visibleFlags.map((flag) => (
               <button
@@ -815,26 +881,133 @@ export function ClickApprovalView({
                       : ''
                 }`}
               >
-                {flag.kind.replace(/_/g, ' ')} · {formatTime(flag.startSec)}
+                {formatFlagKindLabel(flag.kind)} · {formatTime(flag.startSec)}
               </button>
             ))
           )}
-          <label className={styles.flagCheck}>
-            <input
-              type="checkbox"
-              checked={showDownbeatFlags}
-              onChange={(e) => setShowDownbeatFlags(e.target.checked)}
-            />
-            Show bar/downbeat warnings
-          </label>
+          {!clock.accentDownbeat && (
+            <label className={styles.flagCheck}>
+              <input
+                type="checkbox"
+                checked={showDownbeatFlags}
+                onChange={(e) => setShowDownbeatFlags(e.target.checked)}
+              />
+              Show Beat 1 warnings
+            </label>
+          )}
         </div>
 
-        {/* Waveform & Tempo Sparkline Card */}
+        {activeFlag && (
+          <div className={styles.activeFlagBar} role="region" aria-label="Selected flag details">
+            <div className={styles.controlGroup}>
+              <span
+                className={`${styles.pill} ${
+                  activeFlag.severity === 'info' ? '' : styles.pillDraft
+                }`}
+              >
+                {formatFlagKindLabel(activeFlag.kind)}
+              </span>
+              <span className={styles.monoValue}>
+                {formatTime(activeFlag.startSec)} – {formatTime(activeFlag.endSec)}
+              </span>
+              <span className={styles.flagReason}>{activeFlag.reason}</span>
+            </div>
+            <div className={styles.controlGroup}>
+              <button
+                type="button"
+                disabled={visibleFlags.length < 2}
+                onClick={() => stepFlag(-1)}
+                className={`${styles.btn} ${styles.btnSmall}`}
+              >
+                Prev [
+              </button>
+              <button
+                type="button"
+                disabled={visibleFlags.length < 2}
+                onClick={() => stepFlag(1)}
+                className={`${styles.btn} ${styles.btnSmall}`}
+              >
+                Next ]
+              </button>
+              <button
+                type="button"
+                disabled={clock.loopRange === null}
+                onClick={() => clock.setLoop(null)}
+                className={`${styles.btn} ${styles.btnSmall}`}
+              >
+                Clear Loop
+              </button>
+            </div>
+          </div>
+        )}
+
+        {helpEnabled && (
+          <p className={styles.helpInline}>
+            <strong>Amber flags</strong> mark spots worth checking (tempo shifts, dropouts, possible
+            half/double-time). <strong>Grey flags</strong> are informational (intro/outro silence).
+            Clicking any flag zooms in and loops that section.
+          </p>
+        )}
+
+        {/* Waveform Card */}
         <div className={styles.canvasCard}>
           <div className={styles.canvasHeader}>
-            <span className={styles.canvasTitle}>Tempo curve &amp; waveform</span>
-            <div className={styles.adjustGroup}>
-              <span className={styles.solveMeta}>
+            <div className={styles.controlGroup}>
+              <div className={styles.segmented} role="group" aria-label="Waveform click tool">
+                <button
+                  type="button"
+                  aria-pressed={!pinMode}
+                  onClick={() => setPinMode(false)}
+                  className={`${styles.segBtn} ${!pinMode ? styles.segBtnActive : ''}`}
+                >
+                  Seek
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={pinMode}
+                  onClick={() => setPinMode(true)}
+                  className={`${styles.segBtn} ${pinMode ? styles.segBtnActive : ''}`}
+                >
+                  Pin Beats
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={isResolving}
+                onClick={() => {
+                  const t = clock.trackTimeSec;
+                  const nextSplits = [...beatMap.sectionSplits, { timeSec: t }].sort(
+                    (a, b) => a.timeSec - b.timeSec,
+                  );
+                  void runResolve(
+                    { sectionSplits: nextSplits },
+                    `Added section split at ${formatTime(t, true)}`,
+                  );
+                }}
+                className={`${styles.btn} ${styles.btnSmall}`}
+              >
+                Split Section
+              </button>
+              <button
+                type="button"
+                disabled={undoStack.length === 0}
+                onClick={handleUndo}
+                className={`${styles.btn} ${styles.btnSmall}`}
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                disabled={beatMap.anchors.length === 0 || isResolving}
+                onClick={() => void runResolve({ anchors: [] }, 'Cleared pinned anchors')}
+                className={`${styles.btn} ${styles.btnSmall}`}
+              >
+                Clear Pins
+              </button>
+            </div>
+
+            <div className={styles.controlGroup}>
+              <span className={styles.monoValue}>
                 View: {formatTime(viewWindow.startSec)} – {formatTime(viewWindow.endSec)}
               </span>
               <button
@@ -898,15 +1071,49 @@ export function ClickApprovalView({
             onChangeViewWindow={setViewWindow}
           />
 
+          {helpEnabled && (
+            <div className={styles.canvasHelpStrip}>
+              <div className={styles.legendRow}>
+                <span className={styles.legendItem}>
+                  <span className={`${styles.swatch} ${styles.swatchAccent}`} />
+                  Tempo curve
+                </span>
+                <span className={styles.legendItem}>
+                  <span className={`${styles.swatch} ${styles.swatchSuccess}`} />
+                  Pinned anchor
+                </span>
+                <span className={styles.legendItem}>
+                  <span className={`${styles.swatch} ${styles.swatchCustom}`} />
+                  Section split
+                </span>
+                <span className={styles.legendItem}>
+                  <span className={`${styles.swatch} ${styles.swatchWarning}`} />
+                  Flagged region
+                </span>
+                <span className={styles.legendItem}>
+                  <span className={`${styles.swatch} ${styles.swatchMuted}`} />
+                  Silence / info
+                </span>
+              </div>
+              <span>
+                Click to seek (or pin in Pin Beats) · Double-click to pin/unpin · Right-click pin to
+                delete · Scroll to zoom · Shift+Scroll to pan
+              </span>
+            </div>
+          )}
+
           <div className={styles.canvasFooter}>
             <span>
               {pinMode
-                ? 'Pin Mode: Click = pin/remove anchor · Shift+Click = seek'
-                : 'Click = seek · Double-click = pin/remove anchor · Right-click anchor = delete'}
+                ? 'Pin Beats active: click waveform to drop/remove a beat anchor (Shift+Click to seek)'
+                : 'Seek active: click to move playhead · Double-click to pin a beat anchor'}
             </span>
             <div className={styles.monoStats}>
               <span>Pins: {beatMap.anchors.length}</span>
               <span>Splits: {beatMap.sectionSplits.length}</span>
+              {lastSolveMs !== null && isDirty && (
+                <span>Resolved in {lastSolveMs.toFixed(1)} ms</span>
+              )}
               <span>{formatTime(clock.trackTimeSec, true)}</span>
             </div>
           </div>
@@ -926,10 +1133,10 @@ export function ClickApprovalView({
         )}
       </div>
 
-      {/* 4. Bottom Docked Audition Mixer & Transport */}
+      {/* Zone 4: Audition Transport & Mix */}
       <div className={styles.mixerDock}>
         <div className={styles.transportRow}>
-          <div className={styles.solverGroup}>
+          <div className={styles.controlGroup}>
             <button
               type="button"
               disabled={isTrackLoading}
@@ -978,7 +1185,7 @@ export function ClickApprovalView({
             </div>
           </div>
 
-          <div className={styles.solverGroup}>
+          <div className={styles.controlGroup}>
             <span className={styles.mutedLabel}>Audition:</span>
             <button
               type="button"
@@ -1062,39 +1269,38 @@ export function ClickApprovalView({
               />
             </label>
           </div>
-
-          <div className={styles.fadersGroup}>
-            <label className={styles.checkLabel}>
-              <input
-                type="checkbox"
-                checked={clock.accentDownbeat}
-                onChange={(e) => clock.setAccentDownbeat(e.target.checked)}
-              />
-              Accent Beat 1
-            </label>
-            <label className={styles.faderLabel}>
-              <input
-                type="checkbox"
-                checked={clock.muteInFlaggedSilence}
-                onChange={(e) => clock.setMuteInFlaggedSilence(e.target.checked)}
-              />
-              Mute in silence
-            </label>
-            <label className={styles.faderLabel}>
-              Count-in
-              <select
-                aria-label="Count-in bars"
-                value={countInBars}
-                onChange={(e) => setCountInBars(Number(e.target.value) as 0 | 1 | 2)}
-                className={styles.select}
-              >
-                <option value={0}>0</option>
-                <option value={1}>1 bar</option>
-                <option value={2}>2 bars</option>
-              </select>
-            </label>
-          </div>
         </div>
+
+        {helpEnabled && (
+          <div className={styles.mixerHelp}>
+            <p className={styles.helpInline}>
+              Compare <strong>Orig + Click</strong> or <strong>Drums + Click</strong> first to
+              confirm the click matches the real drummer, then switch to{' '}
+              <strong>Drumless + Click</strong> to preview your practice track.
+            </p>
+            <div className={styles.shortcutStrip}>
+              <span>
+                <kbd className={styles.kbd}>Space</kbd> Play/Stop
+              </span>
+              <span>
+                <kbd className={styles.kbd}>L</kbd> Loop
+              </span>
+              <span>
+                <kbd className={styles.kbd}>P</kbd> Pin at playhead
+              </span>
+              <span>
+                <kbd className={styles.kbd}>[</kbd> / <kbd className={styles.kbd}>]</kbd> Prev/Next
+                flag
+              </span>
+              <span>
+                <kbd className={styles.kbd}>⌘Z</kbd> Undo
+              </span>
+              <span>
+                <kbd className={styles.kbd}>?</kbd> Help
+              </span>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

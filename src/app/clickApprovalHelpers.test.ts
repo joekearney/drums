@@ -7,6 +7,7 @@ import {
   computeTapBpm,
   deleteAnchorNear,
   filterVisibleFlags,
+  formatFlagKindLabel,
   hasWarningFlags,
   toggleAnchorList,
 } from './clickApprovalHelpers';
@@ -94,6 +95,17 @@ describe('clickApprovalHelpers', () => {
 
     const miss = deleteAnchorNear(added2.anchors, 50, 0.5);
     expect(miss.removed).toBe(false);
+  });
+
+  it('maps flag kinds to drummer-friendly labels', () => {
+    expect(formatFlagKindLabel('intro_silence')).toBe('Intro silence');
+    expect(formatFlagKindLabel('trailing_silence')).toBe('Outro silence');
+    expect(formatFlagKindLabel('octave_ambiguity')).toBe('Half / double-time?');
+    expect(formatFlagKindLabel('low_confidence')).toBe('Quiet / dropout');
+    expect(formatFlagKindLabel('tempo_jump')).toBe('Tempo jump');
+    expect(formatFlagKindLabel('downbeat_uncertainty')).toBe('Beat 1 drift');
+    expect(formatFlagKindLabel('phase_mismatch')).toBe('Grid off-beat');
+    expect(formatFlagKindLabel('tempo_change')).toBe('Tempo shift');
   });
 
   it('builds audition preset stem mixes cleanly', () => {
