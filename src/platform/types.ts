@@ -97,6 +97,8 @@ export interface TrackSummary {
   readonly hasNoDrumsStem: boolean;
   readonly hasDrumsStem: boolean;
   readonly hasSourceAudio: boolean;
+  readonly stemTier?: 'preview' | 'quality' | null;
+  readonly stemSeparator?: string | null;
   readonly activeContentHash?: string;
   readonly updatedAt?: string;
 }

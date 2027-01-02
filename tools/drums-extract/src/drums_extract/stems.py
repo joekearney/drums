@@ -1,4 +1,9 @@
-"""Stem separation (BS-Roformer-SW native_fp16 overlap=2 quality / demucs-mlx preview)."""
+"""Stem separation (demucs-mlx htdemucs fp32 default / BS-Roformer-SW native_fp16 quality).
+
+`demucs-mlx` is Apple Silicon–only (installed via a PEP 508 platform marker). On non-Mac
+hosts where `demucs_mlx` is unavailable, the default `preview` tier falls back cleanly to
+PyTorch `htdemucs_ft` via `audio-separator`.
+"""
 
 from __future__ import annotations
 
@@ -28,7 +33,9 @@ from .bundle import load_manifest, save_manifest, write_peaks
 
 TARGET_SR = 44100
 ROFORMER_MODEL = "BS-Roformer-SW.ckpt"
+PYTORCH_DEMUCS_MODEL = "htdemucs_ft.yaml"
 NON_DRUM_STEMS = ("bass", "other", "vocals", "guitar", "piano")
+DEMUCS_NON_DRUM_STEMS = ("bass", "other", "vocals")
 
 
 def _match_stem_name(filename: str) -> str | None:
@@ -44,18 +51,82 @@ def _hash_stems_key(source_hash: str, separator: str, method: str) -> str:
     return h[:16]
 
 
+def _separate_with_audio_separator(
+    mix_scaled: np.ndarray,
+    *,
+    model_filename: str,
+    expected_stems: tuple[str, ...],
+    use_native_fp16: bool,
+) -> dict[str, np.ndarray]:
+    from audio_separator.separator import Separator
+
+    stems: dict[str, np.ndarray] = {}
+    with tempfile.TemporaryDirectory(prefix="drums-sep-") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        in_wav = tmp_path / "input_44k.wav"
+        out_dir = tmp_path / "out"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        write_wav_32f(in_wav, mix_scaled, TARGET_SR)
+
+        model_dir = os.environ.get(
+            "DRUMS_SEPARATOR_MODEL_DIR",
+            str(Path.home() / ".cache" / "drums-extract" / "models"),
+        )
+        Path(model_dir).mkdir(parents=True, exist_ok=True)
+
+        extra_kwargs: dict[str, Any] = {}
+        if model_filename == ROFORMER_MODEL:
+            extra_kwargs["mdxc_params"] = {
+                "segment_size": 256,
+                "override_model_segment_size": False,
+                "batch_size": 1,
+                "overlap": 2,  # MANDATORY — never overlap=1!
+                "pitch_shift": 0,
+            }
+
+        with contextlib.redirect_stdout(sys.stderr):
+            sep = Separator(
+                model_file_dir=model_dir,
+                output_dir=str(out_dir),
+                output_format="WAV",
+                normalization_threshold=1.0,
+                sample_rate=TARGET_SR,
+                use_native_fp16=use_native_fp16,
+                **extra_kwargs,
+            )
+            sep.load_model(model_filename=model_filename)
+            output_files = sep.separate(str(in_wav))
+
+        for f in output_files:
+            fp = Path(f)
+            if not fp.is_absolute():
+                fp = out_dir / fp
+            stem_name = _match_stem_name(fp.name)
+            if stem_name is None:
+                continue
+            data, sr_out = sf.read(str(fp), dtype="float32", always_2d=True)
+            if sr_out != TARGET_SR:
+                data = resample_soxr_hq(data, int(sr_out), TARGET_SR)
+            stems[stem_name] = to_stereo(data)
+
+    missing = [s for s in expected_stems if s not in stems]
+    if missing:
+        raise RuntimeError(f"Expected stems {expected_stems} from {model_filename}, missing: {missing}")
+    return stems
+
+
 def separate_stems(
     source_path: Path,
     bundle_dir: Path,
     *,
-    tier: str = "quality",
+    tier: str = "preview",
     source_hash: str | None = None,
     progress_cb: Callable[[float, str], None] | None = None,
 ) -> dict[str, Any]:
     """Separate stems after mandatory soxr_hq 44.1 kHz resampling and archive FLAC 24-bit L8."""
     t_total0 = time.perf_counter()
     if tier not in ("quality", "preview"):
-        raise ValueError(f"Unsupported stem tier: {tier!r} (expected 'quality' or 'preview')")
+        raise ValueError(f"Unsupported stem tier: {tier!r} (expected 'preview' or 'quality')")
 
     if progress_cb:
         progress_cb(0.05, "Decoding source audio")
@@ -74,64 +145,20 @@ def separate_stems(
             str(source_path.name).encode("utf-8")
         ).hexdigest()
 
-    stems: dict[str, np.ndarray] = {}
     separator_id = ""
     t_sep0 = time.perf_counter()
 
     if tier == "quality":
         separator_id = "bs-roformer-sw"
         if progress_cb:
-            progress_cb(0.15, "Running BS-Roformer-SW (native fp16, overlap=2)")
+            progress_cb(0.15, "Running BS-Roformer-SW (High Quality, native fp16, overlap=2)")
 
-        from audio_separator.separator import Separator
-
-        with tempfile.TemporaryDirectory(prefix="drums-sep-") as tmp_dir:
-            tmp_path = Path(tmp_dir)
-            in_wav = tmp_path / "input_44k.wav"
-            out_dir = tmp_path / "out"
-            out_dir.mkdir(parents=True, exist_ok=True)
-            write_wav_32f(in_wav, mix_scaled, TARGET_SR)
-
-            model_dir = os.environ.get(
-                "DRUMS_SEPARATOR_MODEL_DIR",
-                str(Path.home() / ".cache" / "drums-extract" / "models"),
-            )
-            Path(model_dir).mkdir(parents=True, exist_ok=True)
-
-            with contextlib.redirect_stdout(sys.stderr):
-                sep = Separator(
-                    model_file_dir=model_dir,
-                    output_dir=str(out_dir),
-                    output_format="WAV",
-                    normalization_threshold=1.0,
-                    sample_rate=TARGET_SR,
-                    use_native_fp16=True,
-                    mdxc_params={
-                        "segment_size": 256,
-                        "override_model_segment_size": False,
-                        "batch_size": 1,
-                        "overlap": 2,  # MANDATORY — never overlap=1!
-                        "pitch_shift": 0,
-                    },
-                )
-                sep.load_model(model_filename=ROFORMER_MODEL)
-                output_files = sep.separate(str(in_wav))
-
-            for f in output_files:
-                fp = Path(f)
-                if not fp.is_absolute():
-                    fp = out_dir / fp
-                stem_name = _match_stem_name(fp.name)
-                if stem_name is None:
-                    continue
-                data, sr_out = sf.read(str(fp), dtype="float32", always_2d=True)
-                if sr_out != TARGET_SR:
-                    data = resample_soxr_hq(data, int(sr_out), TARGET_SR)
-                stems[stem_name] = to_stereo(data)
-
-        missing = [s for s in ("drums",) + NON_DRUM_STEMS if s not in stems]
-        if missing:
-            raise RuntimeError(f"Expected 6 BS-Roformer-SW stems, missing: {missing}")
+        stems = _separate_with_audio_separator(
+            mix_scaled,
+            model_filename=ROFORMER_MODEL,
+            expected_stems=("drums",) + NON_DRUM_STEMS,
+            use_native_fp16=True,
+        )
 
         # Direct 5-stem sum (beats mix - drums by +4.23 dB on cymbals).
         n_samples = min(stems[s].shape[0] for s in ("drums",) + NON_DRUM_STEMS)
@@ -142,27 +169,48 @@ def separate_stems(
         bass = stems["bass"][:n_samples]
 
     else:
-        separator_id = "demucs-mlx-htdemucs"
-        if progress_cb:
-            progress_cb(0.15, "Running demucs-mlx htdemucs (fp32 attention)")
         try:
             import demucs_mlx  # type: ignore[import-not-found]
-        except ImportError as exc:
-            raise RuntimeError(
-                "Preview tier requires the optional 'preview' extra: "
-                "uv sync --directory tools/drums-extract --extra preview"
-            ) from exc
-
-        # Run demucs-mlx directly on our soxr_hq 44.1 kHz array (never mlx_audio_io loader).
-        with contextlib.redirect_stdout(sys.stderr):
-            sep = demucs_mlx.Separator(model="htdemucs", attention_precision="fp32")
-            _, separated = sep.separate_tensor(mix_scaled.T, samplerate=TARGET_SR)
-        drums = np.ascontiguousarray(np.asarray(separated["drums"], dtype=np.float32).T)
-        bass = np.ascontiguousarray(np.asarray(separated["bass"], dtype=np.float32).T)
-        no_drums = np.zeros_like(drums)
-        for s in ("bass", "other", "vocals"):
-            if s in separated:
-                no_drums += np.asarray(separated[s], dtype=np.float32).T
+        except ImportError:
+            # Non-Apple-Silicon fallback: run PyTorch htdemucs_ft on our soxr_hq 44.1 kHz array.
+            separator_id = "htdemucs-pytorch"
+            if progress_cb:
+                progress_cb(0.15, "Running PyTorch htdemucs_ft (fallback)")
+            stems = _separate_with_audio_separator(
+                mix_scaled,
+                model_filename=PYTORCH_DEMUCS_MODEL,
+                expected_stems=("drums",) + DEMUCS_NON_DRUM_STEMS,
+                use_native_fp16=False,
+            )
+            n_samples = min(stems[s].shape[0] for s in ("drums",) + DEMUCS_NON_DRUM_STEMS)
+            no_drums = np.zeros((n_samples, 2), dtype=np.float32)
+            for s in DEMUCS_NON_DRUM_STEMS:
+                no_drums += stems[s][:n_samples]
+            drums = stems["drums"][:n_samples]
+            bass = stems["bass"][:n_samples]
+        else:
+            separator_id = "demucs-mlx-htdemucs"
+            if progress_cb:
+                progress_cb(0.15, "Running demucs-mlx htdemucs (fp32 attention)")
+            # Run demucs-mlx directly on our soxr_hq 44.1 kHz array (never mlx_audio_io loader).
+            # `separate_tensor` expects shape (channels, samples) already at sep.samplerate (44.1 kHz).
+            mix_ch_first = np.ascontiguousarray(mix_scaled.T, dtype=np.float32)
+            with contextlib.redirect_stdout(sys.stderr):
+                sep = demucs_mlx.Separator(model="htdemucs", attention_precision="fp32")
+                _, separated = sep.separate_tensor(mix_ch_first)
+            missing = [s for s in ("drums",) + DEMUCS_NON_DRUM_STEMS if s not in separated]
+            if missing:
+                raise RuntimeError(f"Expected 4 htdemucs stems from demucs-mlx, missing: {missing}")
+            drums = np.ascontiguousarray(np.asarray(separated["drums"], dtype=np.float32).T)
+            bass = np.ascontiguousarray(np.asarray(separated["bass"], dtype=np.float32).T)
+            n_samples = min(
+                np.asarray(separated[s]).shape[-1] for s in ("drums",) + DEMUCS_NON_DRUM_STEMS
+            )
+            no_drums = np.zeros((n_samples, 2), dtype=np.float32)
+            for s in DEMUCS_NON_DRUM_STEMS:
+                no_drums += np.asarray(separated[s], dtype=np.float32).T[:n_samples]
+            drums = drums[:n_samples]
+            bass = bass[:n_samples]
 
     t_sep = time.perf_counter() - t_sep0
 

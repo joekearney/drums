@@ -170,7 +170,7 @@ export function useTrackLibrary(): TrackLibraryControllerState {
   );
 
   const startStemSeparation = useCallback(
-    async (trackId: string, tier: 'quality' | 'preview' = 'quality'): Promise<string | null> => {
+    async (trackId: string, tier: 'quality' | 'preview' = 'preview'): Promise<string | null> => {
       setError(null);
       setTrackBusy(trackId, true);
       try {

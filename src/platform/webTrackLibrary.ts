@@ -48,6 +48,8 @@ export class WebLocalTrackLibrary implements TrackLibraryService {
         hasNoDrumsStem: false,
         hasDrumsStem: false,
         hasSourceAudio: false,
+        stemTier: manifest.stems?.tier ?? null,
+        stemSeparator: manifest.stems?.separator ?? null,
         activeContentHash: manifest.activeContentHash,
         updatedAt: manifest.updatedAt,
       });

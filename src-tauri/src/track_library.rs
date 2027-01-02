@@ -45,6 +45,8 @@ pub struct TrackSummaryDto {
     pub has_no_drums_stem: bool,
     pub has_drums_stem: bool,
     pub has_source_audio: bool,
+    pub stem_tier: Option<String>,
+    pub stem_separator: Option<String>,
     pub active_content_hash: Option<String>,
     pub updated_at: Option<String>,
 }
@@ -619,6 +621,16 @@ pub fn list_tracks_in_dir(tracks_root: &Path) -> Result<Vec<TrackSummaryDto>, St
         let has_no_drums_stem = resolve_stem_file(&bundle_dir, &manifest, "noDrums").is_some();
         let has_drums_stem = resolve_stem_file(&bundle_dir, &manifest, "drums").is_some();
         let has_source_audio = read_source_ref_local_path(&bundle_dir).is_some();
+        let stem_tier = manifest
+            .get("stems")
+            .and_then(|s| s.get("tier"))
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let stem_separator = manifest
+            .get("stems")
+            .and_then(|s| s.get("separator"))
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
 
         summaries.push(TrackSummaryDto {
             track_id,
@@ -636,6 +648,8 @@ pub fn list_tracks_in_dir(tracks_root: &Path) -> Result<Vec<TrackSummaryDto>, St
             has_no_drums_stem,
             has_drums_stem,
             has_source_audio,
+            stem_tier,
+            stem_separator,
             active_content_hash,
             updated_at,
         });
@@ -989,9 +1003,9 @@ fn spawn_background_separation(
             status: "running".to_string(),
             progress01: 0.02,
             message: if tier == "preview" {
-                "Queued rapid preview separation…".to_string()
+                "Queued Demucs MLX stem separation…".to_string()
             } else {
-                "Queued BS-Roformer-SW stem separation…".to_string()
+                "Queued BS-Roformer-SW (High Quality) stem separation…".to_string()
             },
             error: None,
         },
@@ -1057,7 +1071,7 @@ pub fn import_local_file(app: &AppHandle, source_path: &str) -> Result<Value, St
     let manifest = get_track_in_dir(&tracks_root, &track_id)?
         .ok_or_else(|| format!("extract-beatmap completed without writing manifest.json for {track_id}"))?;
 
-    // Kick off Stage 1 quality drumless separation in the background if missing.
+    // Kick off Stage 1 default fast separation (demucs-mlx on Apple Silicon; PyTorch htdemucs fallback).
     let has_no_drums = resolve_stem_file(&bundle_dir, &manifest, "noDrums").is_some();
     if !has_no_drums {
         let _ = spawn_background_separation(
@@ -1065,7 +1079,7 @@ pub fn import_local_file(app: &AppHandle, source_path: &str) -> Result<Value, St
             track_id,
             source_path.to_string(),
             bundle_dir,
-            "quality".to_string(),
+            "preview".to_string(),
         );
     }
 
@@ -1307,6 +1321,8 @@ mod tests {
         assert!(list[0].has_no_drums_stem);
         assert!(!list[0].has_drums_stem);
         assert!(list[0].has_source_audio);
+        assert_eq!(list[0].stem_tier.as_deref(), Some("quality"));
+        assert_eq!(list[0].stem_separator.as_deref(), Some("bs-roformer-sw"));
         assert_eq!(list[0].bpm_min, Some(112.4));
         assert_eq!(list[0].bpm_max, Some(120.2));
 

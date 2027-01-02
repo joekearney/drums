@@ -525,6 +525,8 @@ describe('tauriPlatform (M1 mock IPC)', () => {
               hasNoDrumsStem: true,
               hasDrumsStem: true,
               hasSourceAudio: true,
+              stemTier: 'preview',
+              stemSeparator: 'demucs-mlx-htdemucs',
             },
           ];
         }
@@ -571,8 +573,10 @@ describe('tauriPlatform (M1 mock IPC)', () => {
     expect(saved.revision).toBe(2);
     expect(saved.status).toBe('approved');
 
-    const jobId = await platform.trackLibrary.startStemSeparation('trk-0123456789abcdef', 'quality');
+    const jobId = await platform.trackLibrary.startStemSeparation('trk-0123456789abcdef', 'preview');
     expect(jobId).toBe('job-sep-1');
+    const hqJobId = await platform.trackLibrary.startStemSeparation('trk-0123456789abcdef', 'quality');
+    expect(hqJobId).toBe('job-sep-1');
 
     const exported = await platform.trackLibrary.exportV51Wav('trk-0123456789abcdef', {
       accentDownbeat: false,

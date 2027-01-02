@@ -38,6 +38,19 @@ function stageLabel(job: ExtractionJobEvent): string {
   }
 }
 
+function stemTierLabel(track: TrackSummary): string {
+  if (track.stemTier === 'quality' || track.stemSeparator === 'bs-roformer-sw') {
+    return 'High Quality · BS-Roformer';
+  }
+  if (track.stemSeparator === 'htdemucs-pytorch') {
+    return 'Demucs (PyTorch)';
+  }
+  if (track.stemTier === 'preview' || track.stemSeparator === 'demucs-mlx-htdemucs') {
+    return 'Demucs MLX';
+  }
+  return track.hasDrumsStem ? 'No Drums + Drums' : 'No Drums';
+}
+
 export interface TrackLibraryViewProps {
   readonly library: TrackLibraryControllerState;
   readonly onBackToLive: () => void;
@@ -145,8 +158,9 @@ export function TrackLibraryView({
           <p className={styles.emptyTitle}>No backing tracks imported yet</p>
           <p className={styles.emptyText}>
             Import a local audio file (FLAC, M4A, WAV, or MP3) to extract its BeatMap in ~1.5 s so
-            you can verify click alignment right away while BS-Roformer-SW builds drumless stems in
-            the background.
+            you can verify click alignment right away while fast demucs-mlx builds drumless stems
+            in the background (~6 s on Apple Silicon; optional High Quality BS-Roformer-SW upgrade
+            available per track).
           </p>
           {supportsLocalExtraction && (
             <button
@@ -221,11 +235,7 @@ export function TrackLibraryView({
                           track.hasNoDrumsStem ? styles.pillReady : styles.pillDraft
                         }`}
                       >
-                        {track.hasNoDrumsStem
-                          ? track.hasDrumsStem
-                            ? 'No Drums + Drums'
-                            : 'No Drums'
-                          : 'Needs separation'}
+                        {track.hasNoDrumsStem ? stemTierLabel(track) : 'Needs separation'}
                       </span>
                     )}
                   </div>
@@ -237,6 +247,28 @@ export function TrackLibraryView({
                       <span className={styles.stemMsg}>{job.message}</span>
                     </>
                   ) : !track.hasNoDrumsStem && track.hasSourceAudio && supportsLocalExtraction ? (
+                    <div className={styles.cardActions}>
+                      <button
+                        type="button"
+                        onClick={() => void library.startStemSeparation(track.trackId, 'preview')}
+                        className={styles.btn}
+                        disabled={isBusy}
+                      >
+                        Separate Stems
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void library.startStemSeparation(track.trackId, 'quality')}
+                        className={styles.btn}
+                        disabled={isBusy}
+                      >
+                        High Quality (BS-Roformer)
+                      </button>
+                    </div>
+                  ) : track.hasNoDrumsStem &&
+                    track.stemTier !== 'quality' &&
+                    track.hasSourceAudio &&
+                    supportsLocalExtraction ? (
                     <div>
                       <button
                         type="button"
@@ -244,7 +276,7 @@ export function TrackLibraryView({
                         className={styles.btn}
                         disabled={isBusy}
                       >
-                        Separate Stems
+                        Re-separate (High Quality)
                       </button>
                     </div>
                   ) : null}

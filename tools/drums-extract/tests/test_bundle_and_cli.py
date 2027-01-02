@@ -12,7 +12,7 @@ from drums_extract.bundle import (
     save_source_ref,
     write_logits,
 )
-from drums_extract.cli import main
+from drums_extract.cli import build_parser, main
 from drums_extract.drift_guard import DEFAULT_FPS, solve_drift_guard
 
 
@@ -78,3 +78,11 @@ def test_cli_resolve_and_export_jsonl_stdout(tmp_path: Path, capsys) -> None:
     assert lines2[-1]["accentDownbeat"] is False
     assert len(lines2[-1]["files"]) == 2
     assert load_manifest(bundle) is not None
+
+
+def test_cli_separate_stems_defaults_to_preview_tier() -> None:
+    parser = build_parser()
+    args = parser.parse_args(["separate-stems", "in.flac", "--out-dir", "out"])
+    assert args.tier == "preview"
+    args_q = parser.parse_args(["separate-stems", "in.flac", "--out-dir", "out", "--tier", "quality"])
+    assert args_q.tier == "quality"

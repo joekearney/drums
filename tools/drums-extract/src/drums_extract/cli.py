@@ -295,7 +295,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_sep = sub.add_parser("separate-stems", help="Separate drumless stems to FLAC 24-bit L8.")
     p_sep.add_argument("source", help="Input audio file")
     p_sep.add_argument("--out-dir", required=True, help="Bundle directory")
-    p_sep.add_argument("--tier", choices=("quality", "preview"), default="quality")
+    p_sep.add_argument(
+        "--tier",
+        choices=("preview", "quality"),
+        default="preview",
+        help=(
+            "preview (default): fast demucs-mlx htdemucs fp32 on Apple Silicon "
+            "(falls back to PyTorch htdemucs on non-Mac hosts); "
+            "quality: slower BS-Roformer-SW native fp16"
+        ),
+    )
     p_sep.set_defaults(func=_cmd_separate_stems)
 
     p_res = sub.add_parser("resolve", help="Pure CPU re-solve using cached f16 logits.")
